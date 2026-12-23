@@ -51,6 +51,15 @@ fn cai_that(im: bool, tv: bool) -> Result<(), String> {
     if nut::giong(&nut_f, &exe) { return Ok(()); }       // nut y het dang nam san: khoi bat dong Word
     kien_nhan(im, || nut::tao(&nut_f, &exe))
 }
+/// Bo cai do chinh MT Nhanh tai ve: nguoi dung da bam Cap nhat nen khong hoi lai, giu nguyen lua chon tieng Viet cu
+pub fn cap_nhat() -> i32 {
+    // cho cua so cu dong han
+    if let Ok(exe) = cho().map(|g| g.join("MT-Nhanh.exe")) { for _ in 0..50 { if !exe.exists() || fs::OpenOptions::new().write(true).open(&exe).is_ok() { break; } std::thread::sleep(std::time::Duration::from_millis(100)); } }
+    match cai_that(false, viet::da_cai()) {
+        Ok(()) => { cuaso::bao(&format!("Đã cập nhật MT Nhanh lên v{BAN}.\n\nMở lại Word là dùng được."), false); if let Ok(g) = cho() { let _ = std::process::Command::new(g.join("MT-Nhanh.exe")).current_dir(&g).spawn(); } 0 }
+        Err(e) => { cuaso::bao(&format!("Chưa cập nhật xong: {e}"), true); 2 }
+    }
+}
 pub fn cai(im: bool, mut tv: bool) -> i32 {
     if !im {
         let thieu = if sap() { "" } else { "\n\nCHÚ Ý: máy này chưa thấy MathType 7. Vẫn cài được, nhưng phải có MathType 7 thì chương trình mới chạy." };
@@ -68,7 +77,7 @@ pub fn go(im: bool) -> i32 {
         kien_nhan(im, || match fs::remove_file(&n) { Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(if ban(&e) { "Word đang mở. Hãy đóng hết Word rồi thử lại.\n\nNếu không thấy cửa sổ Word nào thì có Word chạy ngầm: hãy khởi động lại máy rồi gỡ lại.".into() } else { e.to_string() }), _ => Ok(()) })?;
         for l in loi_tat() { let _ = fs::remove_file(l); }
         viet::go();
-        if let Some(d) = std::env::var_os("LOCALAPPDATA") { for f in fs::read_dir(PathBuf::from(&d).join("MTNhanh")).into_iter().flatten().flatten() { if f.file_name().to_string_lossy().starts_with("congthuc-") { let _ = fs::remove_file(f.path()); } } let _ = fs::remove_dir(PathBuf::from(d).join("MTNhanh")); }
+        if let Some(d) = std::env::var_os("LOCALAPPDATA") { for f in fs::read_dir(PathBuf::from(&d).join("MTNhanh")).into_iter().flatten().flatten() { if f.file_name().to_string_lossy().starts_with("congthuc-") || f.file_name().to_string_lossy().starts_with("MT-Nhanh-Setup-v") || f.file_name() == crate::capnhat::SO { let _ = fs::remove_file(f.path()); } } let _ = fs::remove_dir(PathBuf::from(d).join("MTNhanh")); }
         unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, w(KHOA).as_ptr()); }
         // exe dang chay khong tu xoa duoc: nho cmd xoa sau vai giay
         let g = cho()?; let exe = g.join("MT-Nhanh.exe");

@@ -90,6 +90,7 @@ pub fn co_font() -> bool {
     })
 }
 fn cho() -> Result<PathBuf, String> { Ok(PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("không thấy LOCALAPPDATA")?).join(r"Microsoft\Windows\Fonts")) }
+pub fn da_cai() -> bool { cho().is_ok_and(|g| FONT.iter().all(|t| g.join(format!("{t}.ttf")).exists())) }
 /// MathType, Word dang mo cung nhan ra font ngay
 fn bao_font() { unsafe { SendMessageTimeoutW(HWND_BROADCAST, WM_FONTCHANGE, 0, 0, SMTO_ABORTIFHUNG, 1000, null_mut()); } }
 fn muc(k: usize) -> String { format!("{} (TrueType)", FONT[k]) }

@@ -8,7 +8,7 @@ fn i16_(b: &[u8], i: usize) -> Option<i32> { u16_(b, i).map(|x| x as u16 as i16 
 
 // ---------------------------------------------------------------- MTEF
 /// (het phan dau cua ban ghi, co danh sach con khong)
-fn ban_ghi(m: &[u8], mut i: usize) -> Option<(usize, bool)> {
+pub fn ban_ghi(m: &[u8], mut i: usize) -> Option<(usize, bool)> {
     let g = |i: usize| m.get(i).copied();
     let day = |i: &mut usize, o: u8| -> Option<()> { if o & 8 != 0 { let x = (g(*i)?, g(*i + 1)?); *i += 2; if x == (128, 128) { *i += 4 } } Some(()) };
     let thuoc = |i: &mut usize| -> Option<()> { if g(*i)? == 7 { *i += 1 } let n = g(*i)? as usize; *i += 1 + 3 * n; Some(()) };
@@ -37,7 +37,7 @@ fn ban_ghi(m: &[u8], mut i: usize) -> Option<(usize, bool)> {
     }
     if i > m.len() { None } else { Some((i, ds)) }
 }
-fn het(m: &[u8], i: usize) -> Option<usize> {
+pub fn het(m: &[u8], i: usize) -> Option<usize> {
     let (mut j, ds) = ban_ghi(m, i)?;
     if ds { while *m.get(j)? != 0 { j = het(m, j)? } j += 1 }
     Some(j)
@@ -62,6 +62,8 @@ pub fn than(m: &[u8]) -> Option<(Vec<u8>, u8)> {
             8 | 17 | 18 | 19 => return None,
             16 => { if m[i + 1] != 0 || m[i + 2..j].iter().any(|&x| x != 0) { return None; } }      // chi bo khai bao mau den
             15 | 9 => {}
+            3 if matches!(m[i + 2], 36 | 37) => return None,                 // khung va gach cheo lan voi khung xep: ve le
+            5 if m[j - 1] != 0 || m[j - 2] != 0 => return None,
             _ => o.extend(&m[i..j]),
         }
         if ds { sau += 1 } i = j;

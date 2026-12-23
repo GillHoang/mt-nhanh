@@ -17,6 +17,13 @@
 
 Tải `MT-Nhanh-Setup-v….exe` ở mục **Releases**, đóng hết Word rồi chạy. Trong Word: lưu file, bấm **Chuẩn Euclid 12** ở cuối thẻ Home. Chi tiết: [HUONG-DAN.md](HUONG-DAN.md).
 
+Ngoài ra:
+
+- Ngoặc gõ trần `( )`, `[ ]`, `|x|` tự thành khuôn ngoặc MathType, cao theo nội dung.
+- Nút **Theo màu, cỡ chữ**: công thức lấy màu và cỡ chữ đang đặt trong Word.
+- Báo công thức dài hơn dòng hoặc hơn ô bảng.
+- Có bản mới thì hiện nút **Cập nhật** trong cửa sổ MT Nhanh. Chương trình chỉ hỏi GitHub số bản mới nhất, không gửi thông tin của bạn.
+
 Bộ cài chưa có chữ ký số nên Windows SmartScreen có thể cảnh báo.
 
 ## Tự biên dịch

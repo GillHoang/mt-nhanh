@@ -16,11 +16,17 @@ const SYM: &[(&str, u16, u8)] = &[
     ("\\nabla", 0x2207, 0xd1), ("\\propto", 0x221d, 0xb5), ("\\div", 0xf7, 0xb8), ("\\cong", 0x2245, 0x40), ("\\wedge", 0x2227, 0xd9), ("\\vee", 0x2228, 0xda),
     ("\\neg", 0xac, 0xd8), ("\\leftarrow", 0x2190, 0xac), ("\\uparrow", 0x2191, 0xad), ("\\downarrow", 0x2193, 0xaf), ("\\leftrightarrow", 0x2194, 0xab),
     ("\\Leftarrow", 0x21d0, 0xdc), ("\\therefore", 0x2234, 0x5c), ("\\circ", 0x2218, 0xb0), ("\\oplus", 0x2295, 0xc5), ("\\otimes", 0x2297, 0xc4)];
+/// Ky hieu o font Euclid Extra (kieu MTExtra cua MathType)
+const EX: &[(&str, u16, u8)] = &[
+    ("\\vdots", 0x22ee, 0x4d), ("\\cdots", 0x22ef, 0x4c), ("\\ddots", 0x22f1, 0x4f), ("\\nearrow", 0x2197, 0x5a), ("\\searrow", 0x2198, 0x5d), ("\\nwarrow", 0x2196, 0x5e), ("\\swarrow", 0x2199, 0x5b),
+    ("\\mp", 0x2213, 0x6d), ("\\ell", 0x2113, 0x6c), ("\\ll", 0x226a, 0x3d), ("\\gg", 0x226b, 0x3f), ("\\prec", 0x227a, 0x70), ("\\succ", 0x227b, 0x66), ("\\mapsto", 0x21a6, 0x61), ("\\because", 0x2235, 0x51),
+    ("\\square", 0x25a1, 0x57)];
 const DONG_NGHIA: &[(&str, &str)] = &[
     ("\\leq", "\\le"), ("\\geq", "\\ge"), ("\\leqslant", "\\le"), ("\\geqslant", "\\ge"), ("\\neq", "\\ne"), ("\\mid", "|"), ("\\vert", "|"), ("\\backslash", "\\setminus"), ("\\bot", "\\perp"),
     ("\\bar", "\\overline"), ("\\emptyset", "\\varnothing"), ("\\dfrac", "\\frac"), ("\\tfrac", "\\frac"), ("\\rightarrow", "\\to"), ("\\longrightarrow", "\\to"), ("\\dots", "\\ldots"),
-    ("\\cdots", "\\ldots"), ("\\hat", "\\widehat"), ("\\triangle", "\\Delta"), ("\\iff", "\\Leftrightarrow"), ("\\implies", "\\Rightarrow"), ("\\land", "\\wedge"), ("\\lor", "\\vee"),
+    ("\\hat", "\\widehat"), ("\\triangle", "\\Delta"), ("\\iff", "\\Leftrightarrow"), ("\\implies", "\\Rightarrow"), ("\\land", "\\wedge"), ("\\lor", "\\vee"),
     ("\\lbrack", "["), ("\\rbrack", "]"), ("\\lbrace", "\\{"), ("\\rbrace", "\\}"), ("\\operatorname", "\\mathrm"), ("\\textrm", "\\text"), ("\\rm", " "), ("\\displaystyle", " "),
+    ("\\textstyle", " "), ("\\textbf", "\\text"), ("\\textit", "\\text"), ("\\textnormal", "\\text"), ("\\mbox", "\\text"), ("\\operatorname*", "\\mathrm"), ("\\tilde", "\\widetilde"), ("\\backsim", "\\sim"), ("\\Box", "\\square"), ("\\mathscr", "\\mathcal"), ("\\wideparen", "\\overparen"), ("\\overarc", "\\overparen"), ("\\stackrel", "\\overset"), ("\\dbinom", "\\binom"), ("\\tbinom", "\\binom"), ("\\longmapsto", "\\mapsto"),
     ("\\;", "\\,"), ("\\:", "\\,"), ("\\ ", "\\,"), ("~", "\\,"), ("\\quad", "\\,"), ("\\qquad", "\\,"), ("\\!", " ")];
 const GR: &[(&str, char, u8)] = &[
     ("alpha", 'α', 0x61), ("beta", 'β', 0x62), ("gamma", 'γ', 0x67), ("delta", 'δ', 0x64), ("varepsilon", 'ε', 0x65), ("epsilon", 'ε', 0x65), ("theta", 'θ', 0x71), ("lambda", 'λ', 0x6c),
@@ -28,7 +34,7 @@ const GR: &[(&str, char, u8)] = &[
     ("xi", 'ξ', 0x78), ("psi", 'ψ', 0x79), ("nu", 'ν', 0x6e), ("kappa", 'κ', 0x6b), ("zeta", 'ζ', 0x7a), ("chi", 'χ', 0x63)];
 const GRH: &[(&str, char, u8)] = &[
     ("Delta", 'Δ', 0x44), ("Omega", 'Ω', 0x57), ("Gamma", 'Γ', 0x47), ("Theta", 'Θ', 0x51), ("Lambda", 'Λ', 0x4c), ("Xi", 'Ξ', 0x58), ("Pi", 'Π', 0x50), ("Sigma", 'Σ', 0x53), ("Phi", 'Φ', 0x46), ("Psi", 'Ψ', 0x59)];
-const HAM: &[&str] = &["arcsin", "arccos", "arctan", "sin", "cos", "tan", "cot", "lim", "log", "ln", "max", "min", "Max", "Min", "exp", "sinh", "cosh"];
+const HAM: &[&str] = &["arcsin", "arccos", "arctan", "sin", "cos", "tan", "cot", "lim", "log", "ln", "max", "min", "Max", "Min", "exp", "sinh", "cosh", "lg"];
 const NUL: &[u8] = &[1, 1];
 const CACH: &[u8] = &[2, 0, 0x98, 2, 0xef];
 
@@ -39,7 +45,7 @@ fn ch(tf: u8, mt: u16, pos: u8, opt: u8, emb: &[u8]) -> B {
 fn dong(b: &[u8]) -> B { [&[1, 0], b, &[0]].concat() }
 fn fc(c: u16) -> B { let m = c.to_le_bytes(); vec![2, 0, 0x96, m[0], m[1]] }
 fn tm(sel: u8, var: u8, b: &[u8]) -> B { [&[3, 0, sel, var, 0], b, &[0]].concat() }
-fn sym(k: &str) -> Option<B> { SYM.iter().find(|x| x.0 == k).map(|x| ch(0x86, x.1, x.2, 0, &[])) }
+fn sym(k: &str) -> Option<B> { SYM.iter().find(|x| x.0 == k).map(|x| ch(0x86, x.1, x.2, 0, &[])).or_else(|| EX.iter().find(|x| x.0 == k).map(|x| ch(0x8b, x.1, x.2, 0, &[]))) }
 fn ham(t: &str) -> B { t.chars().enumerate().flat_map(|(i, c)| ch(0x82, c as u16, c as u8, if i == 0 { 2 } else { 0 }, &[])).collect() }
 
 enum Muc { B(B), Mo(char), Dong(char) }
@@ -66,7 +72,7 @@ fn ghep(v: Vec<Muc>) -> B {
 
 /// Trang thai chung: co chu theo tang chi so, kieu font rieng da khai
 #[derive(Default)]
-struct Bo { cap: u8, kieu: Vec<(u8, u8)> }
+struct Bo { cap: u8, kieu: Vec<(u8, u8)>, mau: Vec<[u8; 3]>, dang: u8 }
 impl Bo {
     fn co(&self, them: u8) -> B { vec![[0x0a, 0x0b, 0x0c][(self.cap + them).min(2) as usize]] }
     fn ext(&mut self, font: u8, kieu: u8, mt: u16, pos: u8) -> B {
@@ -75,7 +81,8 @@ impl Bo {
             let mut i = font;
             if font > 5 {
                 let mut f: Vec<u8> = self.kieu.iter().map(|x| x.0).filter(|&x| x > 5).collect(); f.dedup(); i = 6 + f.len() as u8;
-                d.extend_from_slice(if font == 8 { b"\x11\x05MTNhanhViet\0" } else if font == 9 { b"\x11\x05MTNhanhHoa\0" } else if font == 6 { b"\x13EuclidMath2\0\x11\x07Euclid Math Two\0" } else { b"\x11\x05Cambria\0" });
+                let ma = 7 + f.iter().filter(|x| matches!(x, 6 | 10)).count() as u8;
+                d.extend_from_slice(if font == 8 { b"\x11\x05MTNhanhViet\0" } else if font == 9 { b"\x11\x05MTNhanhHoa\0" } else if font == 10 { b"\x13EuclidMath1\0\x11\x07Euclid Math One\0" } else if font == 6 { b"\x13EuclidMath2\0\x11\x07Euclid Math Two\0" } else { b"\x11\x05Cambria\0" }); if matches!(font, 6 | 10) { let k = d.iter().position(|&x| x == 0x11).unwrap(); d[k + 1] = ma }
             }
             self.kieu.push((font, kieu)); d.extend([8, i, kieu]);
         }
@@ -96,10 +103,21 @@ impl Bo {
         [match n { Some(n) => tm(10, 1, &[dong(than), self.co(1), dong(&n)].concat()), None => tm(10, 0, &[dong(than), self.co(1), NUL.into()].concat()) }, self.co(0)].concat()
     }
     fn lon(&self, k: char, lo: Option<B>, up: Option<B>, than: &[u8]) -> R<B> {
-        let (sel, var, mt, pos) = match k { '∫' => (15, 1, 0x222b, 0xf2), '∑' => (16, 0x40, 0x2211, 0xe5), '∏' => (17, 0x40, 0x220f, 0xd5), _ => return Err(format!("chưa hỗ trợ ký hiệu lớn {k}")) };
+        let (sel, var, mt, pos) = match k { '∫' => (15, 1, 0x222b, 0xf2), '∑' => (16, 0x40, 0x2211, 0xe5), '∏' => (17, 0x40, 0x220f, 0xd5), '⋃' => (19, 0x40, 0x22c3, 0x55), '⋂' => (20, 0x40, 0x22c2, 0x49), _ => return Err(format!("chưa hỗ trợ ký hiệu lớn {k}")) };
         let v = var | if lo.is_some() { 0x10 } else { 0 } | if up.is_some() { 0x20 } else { 0 };
         let d = |x: Option<B>| x.map_or(NUL.to_vec(), |b| dong(&b));
-        Ok([tm(sel, v, &[dong(than), self.co(1), d(lo), d(up), vec![if self.cap > 0 { 0x0e } else { 0x0d }], ch(0x86, mt, pos, 0, &[])].concat()), self.co(0)].concat())
+        Ok([tm(sel, v, &[dong(than), self.co(1), d(lo), d(up), vec![if self.cap > 0 { 0x0e } else { 0x0d }], ch(if sel > 17 { 0x8b } else { 0x86 }, mt, pos, 0, &[])].concat()), self.co(0)].concat())
+    }
+    /// Ngoac nhon nam ngang co chu thich
+    fn ngoac_ngang(&self, tren: bool, than: &[u8], n: Option<B>) -> B { [tm(24, tren as u8, &[dong(than), self.co(1), n.map_or(NUL.to_vec(), |b| dong(&b)), fc(if tren { 0xfe37 } else { 0xfe38 })].concat()), self.co(0)].concat() }
+    fn tren(&self, main: &[u8], dk: &[u8]) -> B { [tm(23, 0x20, &[dong(main), self.co(1), NUL.into(), dong(dk)].concat()), self.co(0)].concat() }
+    fn mui_ten(&self, tren: &[u8], duoi: Option<B>) -> B { let v = 0x24 | if duoi.is_some() { 8 } else { 0 }; [tm(14, v, &[self.co(1), dong(tren), duoi.map_or(NUL.to_vec(), |b| dong(&b)), self.co(0), fc(0x2192)].concat()), self.co(0)].concat() }
+    fn viet_tay(&mut self, c: char) -> B { self.ext(10, 0, 0xf100 + c as u16 - 0x41, c as u8) }
+    /// Bat mau, tra ve (ma bat, ma tra lai mau cu)
+    fn mau(&mut self, c: [u8; 3]) -> B {
+        if c == [0; 3] { self.dang = 0; return vec![15, 0]; }
+        let mut o = vec![]; let k = match self.mau.iter().position(|x| *x == c) { Some(k) => k, None => { o.extend([16, 0]); for x in c { o.extend(&((x as u32 * 1000 + 127) / 255).to_le_bytes()[..2]) } self.mau.push(c); self.mau.len() - 1 } };
+        self.dang = k as u8 + 1; o.extend([15, self.dang]); o
     }
     fn so_tap(&mut self, c: char) -> R<B> {
         let u = match c { 'Z' => 0x2124, 'R' => 0x211d, 'N' => 0x2115, 'Q' => 0x211a, 'C' => 0x2102, _ => return Err(format!("chưa hỗ trợ \\mathbb{{{c}}}")) };
@@ -110,9 +128,10 @@ impl Bo {
         if c.is_ascii_alphabetic() { return Some(ch(0x83, c as u16, c as u8, 0, &[])); }
         if c.is_ascii_digit() { return Some(ch(0x88, c as u16, c as u8, 0, &[])); }
         if ";,.%/!?()[]{}'\"&#@".contains(c) { return Some(ch(0x82, c as u16, c as u8, 0, &[])); }
-        let c = match c { '−' | '–' | '\u{2010}' | '\u{2011}' => '-', '∆' | '△' | '▵' => 'Δ', 'Ω' => 'Ω', 'µ' => 'μ', '·' | '∙' | '•' => '⋅', '∗' => '*', '∣' => '|', '⩾' | '≧' => '≥', '⩽' | '≦' => '≤', '⟶' => '→', '⟹' => '⇒', '⟺' => '⇔', '⋯' => '…', '\u{ba}' => '°', 'ε' | 'ϵ' => 'ε', '∅' | 'Ø' | 'ø' => '∅', '¬' => '¬', '∶' => ':', _ => c };
+        let c = match c { '−' | '–' | '\u{2010}' | '\u{2011}' => '-', '∆' | '△' | '▵' => 'Δ', 'Ω' => 'Ω', 'µ' => 'μ', '·' | '∙' | '•' => '⋅', '∗' => '*', '∣' => '|', '⩾' | '≧' => '≥', '⩽' | '≦' => '≤', '⟶' => '→', '⟹' => '⇒', '⟺' => '⇔', '\u{ba}' => '°', 'ε' | 'ϵ' => 'ε', '∅' | 'Ø' | 'ø' => '∅', '¬' => '¬', '∶' => ':', _ => c };
+        if let Some(x) = EX.iter().find(|x| x.1 as u32 == c as u32) { return Some(ch(0x8b, x.1, x.2, 0, &[])); }
         match c {
-            'ℝ' => return self.so_tap('R').ok(), 'ℤ' => return self.so_tap('Z').ok(), 'ℕ' => return self.so_tap('N').ok(), 'ℚ' => return self.so_tap('Q').ok(), 'ℂ' => return self.so_tap('C').ok(),
+            'ℓ' => return sym("\\ell"), '∽' => return self.ky('~'), 'ℝ' => return self.so_tap('R').ok(), 'ℤ' => return self.so_tap('Z').ok(), 'ℕ' => return self.so_tap('N').ok(), 'ℚ' => return self.so_tap('Q').ok(), 'ℂ' => return self.so_tap('C').ok(),
             '\\' | '∖' => return Some(ch(0x81, 0x5c, 0x5c, 0, &[])), '~' | '∼' => return Some(ch(0x82, 0x7e, 0x7e, 0, &[])),
             '∥' | '‖' => return Some(self.song_song()), '’' => return Some(ch(0x86, 0x2032, 0xa2, 0, &[])), 'ℎ' => return self.ky('h'),
             '\u{2061}'..='\u{2064}' | '\u{200b}'..='\u{200f}' | '\u{feff}' | '\n' | '\t' => return Some(vec![]),
@@ -147,10 +166,12 @@ impl Bo {
 }
 /// Chu ma font Euclid khong co
 pub fn tieng_viet(c: char) -> bool { matches!(c, '\u{100}'..='\u{24f}' | '\u{1e00}'..='\u{1eff}' | '\u{300}'..='\u{304}' | '\u{306}'..='\u{36f}') }
-fn bang(h: &[Vec<B>]) -> B {
+fn bang(h: &[Vec<B>]) -> B { bang_ke(h, &[], &[]) }
+/// ngang, doc: duong ke nam truoc hang / cot thu may
+fn bang_ke(h: &[Vec<B>], ngang: &[usize], doc: &[usize]) -> B {
     let (n, m) = (h.len(), h.iter().map(|r| r.len()).max().unwrap_or(1));
-    let vien = |k: usize| vec![0u8; (2 * (k + 1) + 7) / 8];
-    let mut b = [vec![5, 0, 1, 0, 1, n as u8, m as u8], vien(n), vien(m)].concat();
+    let vien = |k: usize, v: &[usize]| { let mut o = vec![0u8; (2 * (k + 1) + 7) / 8]; for &x in v { if x <= k { o[x / 4] |= 1 << (2 * (x % 4)) } } o };
+    let mut b = [vec![5, 0, 1, 0, 1, n as u8, m as u8], vien(n, ngang), vien(m, doc)].concat();
     for r in h { for j in 0..m { match r.get(j) { Some(x) => b.extend(dong(x)), None => b.extend(NUL) } } }
     b.push(0); b
 }
@@ -183,10 +204,33 @@ fn moi_truong(t: &str) -> R<String> {
         t = match (sr.and_then(|x| x.strip_prefix('.')), bo("\\{"), bo("[")) {
             (Some(s), Some(p), _) => format!("{p}\\he{{{th}}}{s}"),
             (Some(s), _, Some(p)) => format!("{p}\\hoac{{{th}}}{s}"),
+            _ if m.get(2).is_some_and(|x| x.as_str().contains('|')) || (ten != "cases" && th.contains("\\hline")) => {
+                let (mut ke, mut c) = (String::new(), 0); for x in m.get(2).map_or("", |x| x.as_str()).chars() { match x { '|' => if !ke.ends_with(&format!("{c},")) { ke += &format!("{c},") }, 'l' | 'c' | 'r' => c += 1, _ => {} } }
+                format!("{truoc}\\khung{{{ke}}}{{{th}}}{sau}")
+            }
             _ => { let (x, y) = match ten.as_str() { "cases" => ("\\he{", "}"), "pmatrix" => ("(\\bang{", "})"), "bmatrix" => ("[\\bang{", "}]"), "vmatrix" => ("\\tri{\\bang{", "}}"), _ => ("\\bang{", "}") }; format!("{truoc}{x}{th}{y}{sau}") }
         };
     }
     Ok(t)
+}
+
+/// \left. x \right| va \left\{ x \right. (khong phai moi truong): khuon ngoac mot ben
+fn mot_phia(t: &str) -> String {
+    static R: OnceLock<Regex> = OnceLock::new(); let r = R.get_or_init(|| Regex::new(r"\\(left|right)\s*(\\[a-zA-Z]+|\\.|[^\sa-zA-Z])").unwrap());
+    let mut t = t.to_string();
+    for _ in 0..50 {
+        let mut st: Vec<(std::ops::Range<usize>, String)> = vec![]; let mut thay = None;
+        for c in r.captures_iter(&t) {
+            let (g, d) = (c.get(0).unwrap().range(), c[2].to_string());
+            if &c[1] == "left" { st.push((g, d)); continue; }
+            let Some((a, m)) = st.pop() else { break };
+            if m != "." && d != "." { continue; }
+            let k = match (m.as_str(), d.as_str()) { (".", ".") => Some(""), (".", "|") => Some("\\motphia{>g}"), (".", "\\}") => Some("\\motphia{>r}"), (".", ")") => Some("\\motphia{>)}"), (".", "]") => Some("\\motphia{>]}"), ("|", ".") => Some("\\motphia{<g}"), ("\\{", ".") => Some("\\motphia{<l}"), ("(", ".") => Some("\\motphia{<(}"), ("[", ".") => Some("\\motphia{<[}"), _ => None };
+            if let Some(k) = k { thay = Some(format!("{}{k}{{{}}}{}", &t[..a.start], &t[a.end..g.start], &t[g.end..])); break; }
+        }
+        match thay { Some(x) => t = x, None => break }
+    }
+    t
 }
 
 /// Chu Viet go tran trong $..$ thi tu dua vao \text{..}: x=1 hoặc x=2. Tu khong dau dung canh ("không gian mẫu") di theo; chu mot ky tu, chu hoa (SA), ten ham van la toan
@@ -215,10 +259,13 @@ fn boc_viet(t: &str) -> String {
 
 fn chuan_hoa(t: &str) -> R<String> {
     let mut t = boc_viet(t).replace(['–', '−'], "-").replace("\\limits", "").replace("\\nolimits", "");
+    static R: OnceLock<[Regex; 4]> = OnceLock::new();
+    let r = R.get_or_init(|| [r"\\(?:big|Big|bigg|Bigg)[lrm]?([^a-zA-Z])", r"\\[lr]vert\b ?", r"\\(?:overset|stackrel)\s*(?:\{\s*\\(?:small)?frown\s*\}|\\(?:small)?frown\b)", r"\\(?:overset|stackrel)\s*(?:\{\s*\\(?:to|rightarrow|longrightarrow)\s*\}|\\(?:to|rightarrow|longrightarrow)\b)"].map(|x| Regex::new(x).unwrap()));
+    t = r[0].replace_all(&t, "$1").into_owned(); t = r[1].replace_all(&t, "|").into_owned(); t = r[2].replace_all(&t, "\\overparen ").into_owned(); t = r[3].replace_all(&t, "\\vec ").into_owned();
     t = rx(0).replace_all(&t, "\\parallel ").into_owned();
     let x = rx(1).replace_all(&t, "").into_owned();
     if x.contains("||") && !x.replace("||", "").contains('|') { t = rx(2).replace_all(&t, |m: &regex::Captures| m.get(1).map_or("\\parallel ".into(), |g| g.as_str().to_string())).into_owned() }
-    t = moi_truong(&t)?;
+    t = mot_phia(&moi_truong(&t)?);
     t = rx(9).replace_all(&t, "\\tri{").into_owned(); t = rx(10).replace_all(&t, "}").into_owned();
     t = rx(3).replace_all(&t, "\\tri{$1}").into_owned();
     t = rx(4).replace_all(&t, |m: &regex::Captures| if &m[2] == "." { String::new() } else if m[1].is_empty() && m[2].starts_with(|c: char| c.is_ascii_alphabetic()) { m[0].to_string() } else { m[2].to_string() }).into_owned();
@@ -226,6 +273,11 @@ fn chuan_hoa(t: &str) -> R<String> {
     Ok(rx(6).replace_all(&t, "°").into_owned())
 }
 
+/// red, blue, #FF0000...
+fn mau_ten(t: &str) -> Option<[u8; 3]> {
+    let t = t.trim().trim_start_matches('#').to_lowercase(); let h = |k: usize| u8::from_str_radix(t.get(k..k + 2)?, 16).ok();
+    Some(match t.as_str() { "red" | "đỏ" => [255, 0, 0], "blue" => [0, 0, 255], "green" => [0, 128, 0], "black" => [0; 3], "magenta" => [255, 0, 255], "cyan" => [0, 255, 255], "orange" => [255, 128, 0], "violet" | "purple" => [128, 0, 128], "brown" => [128, 64, 0], "gray" | "grey" => [128; 3], _ if t.len() == 6 => [h(0)?, h(2)?, h(4)?], _ => return None })
+}
 struct Tex { k: Vec<String>, i: usize, b: Bo }
 impl Tex {
     fn peek(&self) -> Option<&str> { self.k.get(self.i).map(|x| x.as_str()) }
@@ -248,17 +300,20 @@ impl Tex {
         let (mut o, mut sau) = (String::new(), 0);
         loop { let x = self.lay()?; if x == "{" { sau += 1; continue; } if x == "}" { if sau == 0 { return Ok(o); } sau -= 1; continue; } o += &x; }
     }
-    fn rows(&mut self) -> R<Vec<Vec<B>>> {
+    fn rows(&mut self) -> R<Vec<Vec<B>>> { Ok(self.rows_ke()?.0) }
+    /// Cac hang, va cac duong ke ngang \hline
+    fn rows_ke(&mut self) -> R<(Vec<Vec<B>>, Vec<usize>)> {
         self.trong();
         if self.lay()? != "{" { return Err("thiếu {".into()); }
-        let mut h = vec![vec![]];
+        let mut h: Vec<Vec<B>> = vec![vec![]]; let mut ke = vec![];
         loop {
+            if h.last().unwrap().is_empty() { loop { let s = self.i; self.trong(); if self.la("\\hline") { self.i += 1; ke.push(h.len() - 1) } else { self.i = s; break } } }
             let c = self.seq(&["\\\\", "}", "&"])?; h.last_mut().unwrap().push(c);
-            match self.lay()?.as_str() { "}" => return Ok(h), "&" => {} _ => h.push(vec![]) }
+            match self.lay()?.as_str() { "}" => { if h.len() > 1 && ke.contains(&(h.len() - 1)) && h.last().unwrap().iter().all(|x| x.is_empty()) { h.pop(); } return Ok((h, ke)) } "&" => {} _ => h.push(vec![]) }
         }
     }
     fn seq(&mut self, het: &[&str]) -> R<B> {
-        let mut o = vec![];
+        let mut o = vec![]; let mau = self.b.dang;
         while let Some(truoc) = self.peek().map(|x| x.to_string()) {
             if het.contains(&truoc.as_str()) { break; }
             let mut a = self.atom()?; let mut n = 0u8;
@@ -273,6 +328,7 @@ impl Tex {
             while self.la("_") || self.la("^") { let c = self.lay()?; let g = self.nho()?; if c == "_" { sub = Some(g) } else { sup = Some(g) } }
             o.push(a); them.extend(self.b.chi_so(sub, sup)); if !them.is_empty() { o.push(Muc::B(them)) }
         }
+        if self.b.dang != mau { self.b.dang = mau; o.push(Muc::B(vec![15, mau])) }
         Ok(ghep(o))
     }
     fn can_tren_duoi(&mut self) -> R<(Option<B>, Option<B>)> {
@@ -290,6 +346,35 @@ impl Tex {
             "\\he" => { let h = self.rows()?; mot_ben('{', &hang(&h)) }
             "\\hoac" => { let h = self.rows()?; mot_ben('[', &hang(&h)) }
             "\\bang" => { let h = self.rows()?; hang(&h) }
+            "\\khung" => { let d: Vec<usize> = self.tho()?.split(',').filter_map(|x| x.trim().parse().ok()).collect(); let (h, n) = self.rows_ke()?; bang_ke(&h, &n, &d) }
+            "\\motphia" => {
+                let k = self.tho()?; let g = self.grp()?; let v = if k.starts_with('<') { 1 } else { 2 };
+                let (s, c) = match &k[1..] { "g" => (4, if v == 1 { 0xec07 } else { 0xec08 }), "l" => (2, 0x7b), "r" => (2, 0x7d), "(" => (1, 0x28), ")" => (1, 0x29), "[" => (3, 0x5b), _ => (3, 0x5d) };
+                tm(s, v, &[dong(&g), fc(c)].concat())
+            }
+            "\\binom" => { let a = self.grp()?; let c = self.grp()?; tm(1, 3, &[dong(&chong(&[a, c])), fc(0x28), fc(0x29)].concat()) }
+            "\\underline" => { let g = self.grp()?; tm(12, 0, &dong(&g)) }
+            "\\overparen" => { let g = self.grp()?; tm(34, 0, &[dong(&g), fc(0x2322)].concat()) }
+            "\\widetilde" => { let g = self.grp()?; tm(32, 0, &[dong(&g), fc(0x303)].concat()) }
+            "\\overleftarrow" => { let g = self.grp()?; tm(31, 1, &[dong(&g), fc(0x20d6)].concat()) }
+            "\\overleftrightarrow" => { let g = self.grp()?; tm(31, 3, &[dong(&g), fc(0x20e1)].concat()) }
+            "\\boxed" | "\\fbox" => { let g = self.grp()?; tm(37, 0x1e, &dong(&g)) }
+            "\\cancel" | "\\bcancel" | "\\xcancel" => { let g = self.grp()?; tm(36, match k { "\\cancel" => 2, "\\bcancel" => 4, _ => 6 }, &dong(&g)) }
+            "\\overset" => { let dk = self.nho()?; let g = self.grp()?; self.b.tren(&g, &dk) }
+            "\\xrightarrow" => { self.trong(); let mut d = None; if self.la("[") { self.i += 1; self.b.cap += 1; let r = self.seq(&["]"]); self.b.cap -= 1; d = Some(r?); self.lay()?; } let g = self.nho()?; self.b.mui_ten(&g, d) }
+            "\\overbrace" | "\\underbrace" => { let g = self.grp()?; let (lo, up) = self.can_tren_duoi()?; self.b.ngoac_ngang(k == "\\overbrace", &g, up.or(lo)) }
+            "\\dot" | "\\ddot" => {
+                self.trong(); let nh = self.la("{"); let c = if nh { self.tho()? } else { self.lay()? }; let mut v = c.trim().chars();
+                match (v.next(), v.next()) { (Some(c), None) if c.is_ascii_alphabetic() => ch(0x83, c as u16, c as u8, 0, &[6, 0, if k == "\\dot" { 2 } else { 3 }, 0]), _ => return Err(format!("chưa hỗ trợ lệnh {k}")) }
+            }
+            "\\mathcal" => { self.trong(); let t = if self.la("{") { self.tho()? } else { self.lay()? }; let mut o = vec![]; for c in t.trim().chars().filter(|c| *c != ' ') { if !c.is_ascii_uppercase() { return Err(format!("chưa hỗ trợ \\mathcal{{{t}}}")); } o.extend(self.b.viet_tay(c)) } o }
+            "\\textcolor" | "\\color" => {
+                let c = self.tho()?; let c = mau_ten(&c).ok_or(format!("chưa hỗ trợ màu {c}"))?; self.trong();
+                if k == "\\color" && !self.la("{") { return Ok(Muc::B(self.b.mau(c))); }
+                let cu = self.b.dang; let a = self.b.mau(c); let g = self.grp()?; self.b.dang = cu; [a, g, vec![15, cu]].concat()
+            }
+            "\\hspace" | "\\hspace*" => { self.tho()?; CACH.to_vec() }
+            "\\bmod" => [CACH.to_vec(), ham("mod"), CACH.to_vec()].concat(),
             "\\frac" => { let a = self.grp()?; let c = self.grp()?; tm(11, 0, &[dong(&a), dong(&c)].concat()) }
             "\\sqrt" => {
                 self.trong(); let mut n = None;
@@ -299,7 +384,9 @@ impl Tex {
             "\\overline" => { let g = self.grp()?; tm(13, 0, &dong(&g)) }
             "\\overrightarrow" | "\\vec" => { let g = self.grp()?; tm(31, 2, &[dong(&g), fc(0x20d7)].concat()) }
             "\\widehat" => { let g = self.grp()?; tm(33, 0, &[dong(&g), fc(0x302)].concat()) }
-            "\\int" | "\\sum" | "\\prod" => { let (lo, up) = self.can_tren_duoi()?; let g = if self.la("{") { self.grp()? } else { vec![] }; self.b.lon(match k { "\\int" => '∫', "\\sum" => '∑', _ => '∏' }, lo, up, &g)? }
+            "\\int" | "\\sum" | "\\prod" | "\\bigcup" | "\\bigcap" => { let (lo, up) = self.can_tren_duoi()?; let g = if self.la("{") { self.grp()? } else { vec![] };
+                if k.starts_with("\\big") && lo.is_none() && up.is_none() { let c = if k == "\\bigcup" { ch(0x8b, 0x22c3, 0x55, 0, &[]) } else { ch(0x8b, 0x22c2, 0x49, 0, &[]) }; return Ok(Muc::B([c, g].concat())); }        // khuon khong can lam MathType sap
+                self.b.lon(match k { "\\int" => '∫', "\\sum" => '∑', "\\prod" => '∏', "\\bigcup" => '⋃', _ => '⋂' }, lo, up, &g)? }
             "\\underset" => { let dk = self.nho()?; let g = self.grp()?; self.b.duoi(&g, &dk) }
             "\\mathop" | "\\mathbf" | "\\boldsymbol" | "\\mathit" => self.grp()?,
             "\\mathbb" => { let t = self.tho()?; let mut c = t.trim().chars(); match (c.next(), c.next()) { (Some(c), None) => self.b.so_tap(c)?, _ => return Err(format!("\\mathbb{{{t}}} lạ")) } }
@@ -355,9 +442,10 @@ impl<'a> Om<'a> {
         if self.bat(i, "m:rPr", "m:nor") && !HAM.contains(&t.trim()) { o.push(Muc::B(self.b.chu(&t)?)); return Ok(()); }
         let thang = self.pr(i, "m:rPr", "m:sty").as_deref() == Some("p");
         let bb = self.pr(i, "m:rPr", "m:scr").as_deref() == Some("double-struck");
-        let v: Vec<char> = t.chars().collect(); let mut j = 0;
+        let vt = matches!(self.pr(i, "m:rPr", "m:scr").as_deref(), Some("script")); let v: Vec<char> = t.chars().collect(); let mut j = 0;
         while j < v.len() {
             let c = v[j];
+            if vt && c.is_ascii_uppercase() { let b = self.b.viet_tay(c); o.push(Muc::B(b)); j += 1; continue; }
             if c.is_ascii_alphabetic() && !bb {
                 let e = (j..v.len()).find(|&k| !v[k].is_ascii_alphabetic()).unwrap_or(v.len()); let w: String = v[j..e].iter().collect();
                 if let Some(h) = HAM.iter().find(|h| w == **h || (w.len() == h.len() + 1 && w.starts_with(**h))) { o.push(Muc::B(ham(h))); j += h.len(); continue; }
@@ -404,6 +492,7 @@ impl<'a> Om<'a> {
                 match (mo.as_str(), dg.as_str()) {
                     ("{", "") => mot_ben('{', &th), ("[", "") => mot_ben('[', &th),
                     ("|", "|") | ("∣", "∣") => tm(4, 3, &[dong(&th), fc(0xec07), fc(0xec08)].concat()),
+                    ("|", "") | ("∣", "") => tm(4, 1, &[dong(&th), fc(0xec07)].concat()), ("", "|") | ("", "∣") => tm(4, 2, &[dong(&th), fc(0xec08)].concat()), ("", "}") => tm(2, 2, &[dong(&th), fc(0x7d)].concat()),
                     ("", "") => th,
                     (a, z) if a.chars().count() <= 1 && z.chars().count() <= 1 => {
                         let kt = |s: &str| s.chars().next(); let mut v = vec![];
@@ -419,7 +508,7 @@ impl<'a> Om<'a> {
                 let k = self.pr(i, "m:naryPr", "m:chr").and_then(|x| x.chars().next()).unwrap_or('∫');
                 let lo = if self.bat(i, "m:naryPr", "m:subHide") { None } else { Some(self.nho(i, "m:sub")?).filter(|x| !x.is_empty()) };
                 let up = if self.bat(i, "m:naryPr", "m:supHide") { None } else { Some(self.nho(i, "m:sup")?).filter(|x| !x.is_empty()) };
-                let e = self.t(i, "m:e")?; self.b.lon(k, lo, up, &e)?
+                let e = self.t(i, "m:e")?; if matches!(k, '⋃' | '⋂') && lo.is_none() && up.is_none() { [self.b.ky(if k == '⋃' { '∪' } else { '∩' }).unwrap_or_default(), e].concat() } else { self.b.lon(k, lo, up, &e)? }
             }
             "m:func" => {
                 let f = self.c.con(i, "m:fName").map(|x| self.chu(x)).unwrap_or_default();
@@ -427,22 +516,29 @@ impl<'a> Om<'a> {
                 [f, self.t(i, "m:e")?].concat()
             }
             "m:limLow" => { let e = self.t(i, "m:e")?; let l = self.nho(i, "m:lim")?; self.b.duoi(&e, &l) }
-            "m:bar" => { let e = self.t(i, "m:e")?; if self.pr(i, "m:barPr", "m:pos").as_deref() != Some("top") { return Err("gạch dưới chưa hỗ trợ".into()); } tm(13, 0, &dong(&e)) }
+            "m:bar" => { let e = self.t(i, "m:e")?; tm(if self.pr(i, "m:barPr", "m:pos").as_deref() == Some("top") { 13 } else { 12 }, 0, &dong(&e)) }
             "m:acc" => {
                 let e = self.t(i, "m:e")?;
                 match self.pr(i, "m:accPr", "m:chr").and_then(|x| x.chars().next()).unwrap_or('\u{302}') {
                     '\u{302}' | '^' => tm(33, 0, &[dong(&e), fc(0x302)].concat()), '\u{20d7}' | '→' => tm(31, 2, &[dong(&e), fc(0x20d7)].concat()),
+                    '\u{303}' | '~' => tm(32, 0, &[dong(&e), fc(0x303)].concat()), '\u{311}' | '⏜' | '⌢' => tm(34, 0, &[dong(&e), fc(0x2322)].concat()), '\u{20d6}' => tm(31, 1, &[dong(&e), fc(0x20d6)].concat()), '\u{20e1}' => tm(31, 3, &[dong(&e), fc(0x20e1)].concat()),
                     '\u{305}' | '\u{304}' | '¯' => tm(13, 0, &dong(&e)), c => return Err(format!("dấu mũ U+{:04X} chưa hỗ trợ", c as u32)),
                 }
             }
             "m:groupChr" if self.pr(i, "m:groupChrPr", "m:chr").as_deref() == Some("→") && self.pr(i, "m:groupChrPr", "m:pos").as_deref() == Some("top") => { let e = self.t(i, "m:e")?; tm(31, 2, &[dong(&e), fc(0x20d7)].concat()) }
+            "m:groupChr" => {
+                let e = self.t(i, "m:e")?; let tren = self.pr(i, "m:groupChrPr", "m:pos").as_deref() == Some("top");
+                match (self.pr(i, "m:groupChrPr", "m:chr").as_deref(), tren) { (None | Some("⏟"), false) => self.b.ngoac_ngang(false, &e, None), (Some("⏞"), true) => self.b.ngoac_ngang(true, &e, None), (Some("⏜" | "⌢"), true) => tm(34, 0, &[dong(&e), fc(0x2322)].concat()), _ => return Err("có ký hiệu lạ trên đầu chữ".into()) }
+            }
+            "m:limUpp" => { let e = self.t(i, "m:e")?; let l = self.nho(i, "m:lim")?; self.b.tren(&e, &l) }
             "m:eqArr" => { let mut h = vec![]; for x in self.c.n[i].con.clone() { if self.c.ten(x) == "m:e" { h.push(self.day(x)?) } } chong(&h) }
             "m:m" => {
                 let mut h = vec![];
                 for r in self.c.n[i].con.clone() { if self.c.ten(r) == "m:mr" { let mut v = vec![]; for x in self.c.n[r].con.clone() { if self.c.ten(x) == "m:e" { v.push(self.day(x)?) } } h.push(v) } }
                 bang(&h)
             }
-            "m:box" | "m:borderBox" => self.t(i, "m:e")?,
+            "m:box" => self.t(i, "m:e")?,
+            "m:borderBox" => { let e = self.t(i, "m:e")?; tm(37, 0x1e, &dong(&e)) }
             "m:oMath" | "m:e" | "w:ins" | "w:smartTag" => self.day(i)?,
             t if t.ends_with("Pr") || t.starts_with("w:bookmark") || t.starts_with("w:proofErr") || t == "w:del" => return Ok(()),
             t => return Err(format!("chưa hỗ trợ <{t}>")),

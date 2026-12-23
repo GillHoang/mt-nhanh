@@ -144,7 +144,7 @@ impl Kho {
     pub fn mo() -> Self {
         let g = std::env::var_os("LOCALAPPDATA").map_or(std::env::temp_dir(), PathBuf::from).join("MTNhanh");
         let _ = fs::create_dir_all(&g);
-        let mut k = Kho { f: g.join("congthuc-4.kho"), ghi: None, m: HashMap::new(), khoa: crc32fast::hash(&fs::read(file_font()).unwrap_or_default()).to_le_bytes().to_vec() };
+        let mut k = Kho { f: g.join("congthuc-5.kho"), ghi: None, m: HashMap::new(), khoa: crc32fast::hash(&fs::read(file_font()).unwrap_or_default()).to_le_bytes().to_vec() };
         let b = fs::read(&k.f).unwrap_or_default(); let mut p = 0;
         while p + 12 <= b.len() {
             let (a, n) = (u32_(&b, p), u32_(&b, p + 4)); let d = p + 12;

@@ -12,6 +12,7 @@ pub fn cong_thuc(s: &str) -> String {
         else if e.contains("thiếu \\end") { "gõ thiếu phần kết thúc \\end{...}.".into() }
         else if let Some(x) = e.strip_prefix("chưa hỗ trợ ") { format!("có {x} mà chương trình chưa đọc được. Hãy gõ lại công thức này bằng MathType.") }
         else if co(e, &["chưa hỗ trợ", " lạ"]) { "có ký hiệu chương trình chưa đọc được. Hãy gõ lại công thức này bằng MathType.".into() }
+        else if e.contains("sai kích thước") { "quá dài, MathType không vẽ nổi. Hãy tách làm hai công thức.".into() }
         else if co(e, &["thiếu", "thừa"]) { "gõ thiếu hoặc thừa dấu ngoặc.".into() }
         else if co(e, &["CFB", "cụt", "mất ", "rỗng", "không có mã", "stream", "sector"]) { "đã bị hỏng sẵn trong file. Hãy gõ lại công thức này.".into() }
         else { String::from("MathType không đọc được. Hãy mở ra xem lại.") };

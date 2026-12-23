@@ -11,7 +11,19 @@ Public Sub MTNhanh_Bam(control As Object)
     MTNhanh_Chay
 End Sub
 
+Public Sub MTNhanh_Theo(control As Object)
+    MTNhanh_TheoChu
+End Sub
+
 Public Sub MTNhanh_Chay()
+    Lam ""
+End Sub
+
+Public Sub MTNhanh_TheoChu()
+    Lam " --theo"
+End Sub
+
+Private Sub Lam(them As String)
     Dim d As Document, f As String, l As String, vt As Double, tl As Long, kieu As Long, m As Document
     If dangChay Then Exit Sub
     If Documents.Count = 0 Then Bao "Chưa mở file nào.": Exit Sub
@@ -39,7 +51,7 @@ Public Sub MTNhanh_Chay()
     Set d = Nothing
     On Error GoTo LoiChay
     Dim p As Object
-    Set p = CreateObject("WScript.Shell").Exec("""" & EXE() & """ --word """ & f & """")
+    Set p = CreateObject("WScript.Shell").Exec("""" & EXE() & """ --word """ & f & """" & them)
     Do While p.Status = 0
         DoEvents
         Sleep 40
