@@ -28,7 +28,7 @@ fn ghi_so(exe: &Path) -> Result<(), String> {
     let e = exe.to_string_lossy(); let mut k: HKEY = null_mut();
     unsafe {
         if RegCreateKeyExW(HKEY_CURRENT_USER, w(KHOA).as_ptr(), 0, null(), 0, KEY_WRITE, null(), &mut k, null_mut()) != 0 { return Err("không ghi được mục gỡ cài đặt".into()); }
-        for (t, v) in [("DisplayName", "MT Nhanh (MathType Euclid 12)".to_string()), ("DisplayVersion", BAN.into()), ("Publisher", "Tâm Đức".into()), ("InstallLocation", exe.parent().unwrap().to_string_lossy().into()), ("DisplayIcon", e.to_string()), ("UninstallString", format!("\"{e}\" --go-cai")), ("QuietUninstallString", format!("\"{e}\" --go-cai --im"))] { let v = w(&v); RegSetValueExW(k, w(t).as_ptr(), 0, REG_SZ, v.as_ptr() as _, v.len() as u32 * 2); }
+        for (t, v) in [("DisplayName", "MT Nhanh (MathType Euclid 12)".to_string()), ("DisplayVersion", BAN.into()), ("Publisher", "Tâm Đức".into()), ("Contact", cuaso::TAC_GIA.into()), ("HelpLink", cuaso::BAO_LOI.into()), ("InstallLocation", exe.parent().unwrap().to_string_lossy().into()), ("DisplayIcon", e.to_string()), ("UninstallString", format!("\"{e}\" --go-cai")), ("QuietUninstallString", format!("\"{e}\" --go-cai --im"))] { let v = w(&v); RegSetValueExW(k, w(t).as_ptr(), 0, REG_SZ, v.as_ptr() as _, v.len() as u32 * 2); }
         for (t, v) in [("NoModify", 1u32), ("NoRepair", 1), ("EstimatedSize", fs::metadata(exe).map_or(3000, |m| m.len() as u32 / 1024))] { RegSetValueExW(k, w(t).as_ptr(), 0, REG_DWORD, &v as *const _ as _, 4); }
         RegCloseKey(k);
     }
@@ -57,7 +57,7 @@ pub fn cai(im: bool, mut tv: bool) -> i32 {
         match cuaso::hoi_cai(&format!("Cài MT Nhanh v{BAN}?"), &format!("• Chương trình MT Nhanh, có lối tắt ở Desktop và Start\n• Nút Chuẩn Euclid 12 cuối thẻ Home của Word\n\nCài riêng cho người dùng này, không cần quyền quản trị.{thieu}"), "Cài tiếng Việt cho MathType: gõ $x=1 hoặc x=2$ trong Word rồi bấm nút là được", tv) { Some(x) => tv = x, None => return 1 }
     }
     match cai_that(im, tv) {
-        Ok(()) => { println!("Đã cài v{BAN}"); if !im { cuaso::bao(&format!("Đã cài MT Nhanh v{BAN}.\n\nĐóng hết Word rồi mở lại: nút Chuẩn Euclid 12 nằm cuối thẻ Home.\n\nVẫn chưa thấy nút? Có Word đang chạy ngầm: hãy khởi động lại máy."), false) } 0 }
+        Ok(()) => { println!("Đã cài v{BAN}"); if !im { cuaso::bao(&format!("Đã cài MT Nhanh v{BAN}.\n\nĐóng hết Word rồi mở lại: nút Chuẩn Euclid 12 nằm cuối thẻ Home.\n\nVẫn chưa thấy nút? Có Word đang chạy ngầm: hãy khởi động lại máy.\n\nTác giả: {}\nBáo lỗi: {}", cuaso::TAC_GIA, cuaso::BAO_LOI), false) } 0 }
         Err(e) => { println!("LỖI: {e}"); if !im { cuaso::bao(&format!("Chưa cài xong: {e}"), true) } 2 }
     }
 }

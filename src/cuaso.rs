@@ -12,8 +12,13 @@ static CHAY: AtomicBool = AtomicBool::new(false);
 static DUNG: AtomicBool = AtomicBool::new(false);
 static DONG: AtomicBool = AtomicBool::new(false);
 static TU_WORD: AtomicBool = AtomicBool::new(false);       // Word goi: tu chay roi tu dong
-const THEM: usize = 1; const XOA: usize = 2; const SL: usize = 3; const SUA: usize = 4; const BANG: usize = 5; const CT: usize = 6; const TT: usize = 7;
+const THEM: usize = 1; const XOA: usize = 2; const SL: usize = 3; const SUA: usize = 4; const BANG: usize = 5; const CT: usize = 6; const TT: usize = 7; const TG: usize = 8;
 const M_VE: u32 = WM_APP + 1; const M_XONG: u32 = WM_APP + 2;
+
+/// Tac gia va cho bao loi, hien o cua so chinh, bo cai, muc go cai dat
+pub const TAC_GIA: &str = "GillHoang (Hoàng Hải Anh)";
+pub const BAO_LOI: &str = "https://www.facebook.com/gdtamduc.gillhoang";
+fn mo_fb() { unsafe { ShellExecuteW(std::ptr::null_mut(), w("open").as_ptr(), w(BAO_LOI).as_ptr(), null(), null(), SW_SHOWNORMAL); } }
 
 unsafe fn con(h: HWND, i: usize) -> HWND { GetDlgItem(h, i as i32) }
 unsafe fn dat(h: HWND, i: usize, s: &str) { SetWindowTextW(con(h, i), w(s).as_ptr()); }
@@ -107,7 +112,7 @@ unsafe fn xep(h: HWND) {
     let mut r: RECT = std::mem::zeroed(); GetClientRect(h, &mut r); let (w, c, l) = (r.right, r.bottom, px(12)); let (n, ct) = (px(32), px(120));
     let d = |i: usize, x: i32, y: i32, w: i32, h2: i32| { MoveWindow(con(h, i), x, y, w, h2, 1); };
     d(THEM, l, l, px(110), n); d(XOA, l + px(118), l, px(120), n); d(SL, l + px(246), l, px(150), n); d(SUA, w - l - px(120), l, px(120), n);
-    let y = l + n + px(10); let y2 = c - ct - px(44); d(BANG, l, y, w - 2 * l, y2 - y); d(CT, l, y2 + px(8), w - 2 * l, ct); d(TT, l, c - px(28), w - 2 * l, px(20));
+    let y = l + n + px(10); let y2 = c - ct - px(44); d(BANG, l, y, w - 2 * l, y2 - y); d(CT, l, y2 + px(8), w - 2 * l, ct); let tg = px(330); d(TT, l, c - px(28), w - 2 * l - tg, px(20)); d(TG, w - l - tg, c - px(28), tg, px(20));
     let mut k: RECT = std::mem::zeroed(); GetClientRect(con(h, BANG), &mut k); let a = k.right * 45 / 100; SendMessageW(con(h, BANG), LVM_SETCOLUMNWIDTH, 0, a as isize); SendMessageW(con(h, BANG), LVM_SETCOLUMNWIDTH, 1, (k.right - a) as isize);
 }
 
@@ -118,7 +123,8 @@ unsafe extern "system" fn xu_ly(h: HWND, m: u32, a: WPARAM, b: LPARAM) -> LRESUL
             let nut = WS_TABSTOP | BS_PUSHBUTTON as u32;
             for (i, lop, chu, kieu, ex) in [(THEM, "BUTTON", "Thêm file...", nut, 0), (XOA, "BUTTON", "Xoá danh sách", nut, 0), (SL, "BUTTON", "Mở bản sao lưu", nut, 0),
                 (SUA, "BUTTON", "Sửa", WS_TABSTOP | BS_DEFPUSHBUTTON as u32, 0), (BANG, "SysListView32", "", WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER, WS_EX_CLIENTEDGE),
-                (CT, "EDIT", "", WS_TABSTOP | WS_VSCROLL | (ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL) as u32, WS_EX_CLIENTEDGE), (TT, "STATIC", "", 0, 0)] {
+                (CT, "EDIT", "", WS_TABSTOP | WS_VSCROLL | (ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL) as u32, WS_EX_CLIENTEDGE), (TT, "STATIC", "", 0, 0),
+                (TG, "SysLink", &format!("Tác giả: {TAC_GIA}. <a>Báo lỗi qua Facebook</a>"), WS_TABSTOP | LWS_RIGHT, 0)] {
                 let c = CreateWindowExW(ex, w(lop).as_ptr(), w(chu).as_ptr(), WS_CHILD | WS_VISIBLE | kieu, 0, 0, 0, 0, h, i as _, GetModuleHandleW(null()), null()); SendMessageW(c, WM_SETFONT, font as usize, 1);
             }
             let l = con(h, BANG); SendMessageW(l, LVM_SETEXTENDEDLISTVIEWSTYLE, 0, (LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER) as isize);
@@ -138,7 +144,7 @@ unsafe extern "system" fn xu_ly(h: HWND, m: u32, a: WPARAM, b: LPARAM) -> LRESUL
             SUA => if CHAY.load(SeqCst) { DUNG.store(true, SeqCst); ve(h) } else { bat_dau(h) },
             _ => {}
         } 0 }
-        WM_NOTIFY => { let n = &*(b as *const NMHDR); if n.idFrom != BANG { return 0; } match n.code {
+        WM_NOTIFY => { let n = &*(b as *const NMHDR); if n.idFrom == TG && matches!(n.code, NM_CLICK | NM_RETURN) { mo_fb(); return 0; } if n.idFrom != BANG { return 0; } match n.code {
             LVN_ITEMCHANGED => { let k = &*(b as *const NMLISTVIEW); if k.uChanged & LVIF_STATE != 0 && (k.uNewState ^ k.uOldState) & LVIS_SELECTED != 0 { PostMessageW(h, M_VE, 0, 0); } 0 }
             LVN_GETEMPTYMARKUP => { let k = &mut *(b as *mut NMLVEMPTYMARKUP); k.dwFlags = EMF_CENTERED; for (x, y) in k.szMarkup.iter_mut().zip(w("Kéo file Word (.docx) hoặc thư mục vào đây")) { *x = y } 1 }
             NM_CUSTOMDRAW => { let k = &mut *(b as *mut NMLVCUSTOMDRAW); match k.nmcd.dwDrawStage {
@@ -172,12 +178,13 @@ unsafe extern "system" fn xu_ly(h: HWND, m: u32, a: WPARAM, b: LPARAM) -> LRESUL
     }
 }
 
+unsafe extern "system" fn bam_link(_: HWND, m: u32, _: WPARAM, _: LPARAM, _: isize) -> i32 { if m == TDN_HYPERLINK_CLICKED as u32 { mo_fb() } 0 }
 /// Hop thoai cai dat co o danh dau. None: khong cai
 pub fn hoi_cai(tua: &str, s: &str, o: &str, tich: bool) -> Option<bool> {
     use windows_sys::Win32::UI::Controls::*;
-    let (t, a, b, c) = (w("MT Nhanh"), w(tua), w(s), w(o)); let cai = w("Cài đặt"); let nut = [TASKDIALOG_BUTTON { nButtonID: 100, pszButtonText: cai.as_ptr() }]; let (mut n, mut v) = (0, 0);
+    let (t, a, b, c) = (w("MT Nhanh"), w(tua), w(s), w(o)); let cai = w("Cài đặt"); let chan = w(&format!("Tác giả: {TAC_GIA}. <a href=\"fb\">Báo lỗi qua Facebook</a>")); let nut = [TASKDIALOG_BUTTON { nButtonID: 100, pszButtonText: cai.as_ptr() }]; let (mut n, mut v) = (0, 0);
     let mut d: TASKDIALOGCONFIG = unsafe { std::mem::zeroed() };
-    d.cbSize = std::mem::size_of::<TASKDIALOGCONFIG>() as u32; d.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT | if tich { TDF_VERIFICATION_FLAG_CHECKED } else { 0 }; d.dwCommonButtons = TDCBF_CANCEL_BUTTON;
+    d.cbSize = std::mem::size_of::<TASKDIALOGCONFIG>() as u32; d.pszFooter = chan.as_ptr(); d.pfCallback = Some(bam_link); d.dwFlags = TDF_ENABLE_HYPERLINKS | TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT | if tich { TDF_VERIFICATION_FLAG_CHECKED } else { 0 }; d.dwCommonButtons = TDCBF_CANCEL_BUTTON;
     d.pszWindowTitle = t.as_ptr(); d.pszMainInstruction = a.as_ptr(); d.pszContent = b.as_ptr(); d.pszVerificationText = c.as_ptr(); d.cButtons = 1; d.pButtons = nut.as_ptr(); d.nDefaultButton = 100;
     if unsafe { TaskDialogIndirect(&d, &mut n, std::ptr::null_mut(), &mut v) } < 0 { return (hoi_chung(&format!("{tua}\n\n{s}"), MB_YESNO | MB_ICONQUESTION) == IDYES).then_some(tich); }
     (n == 100).then_some(v != 0)
@@ -194,7 +201,7 @@ pub fn tu_word(f: PathBuf) -> i32 {
 
 pub fn mo(v: Vec<PathBuf>) {
     unsafe {
-        let k = INITCOMMONCONTROLSEX { dwSize: 8, dwICC: ICC_LISTVIEW_CLASSES | ICC_STANDARD_CLASSES }; InitCommonControlsEx(&k);
+        let k = INITCOMMONCONTROLSEX { dwSize: 8, dwICC: ICC_LISTVIEW_CLASSES | ICC_STANDARD_CLASSES | ICC_LINK_CLASS }; InitCommonControlsEx(&k);
         let ten = w("MTNhanhCuaSo"); let hi = GetModuleHandleW(null()); let mut c: WNDCLASSW = std::mem::zeroed(); c.lpfnWndProc = Some(xu_ly); c.hInstance = hi; c.lpszClassName = ten.as_ptr(); c.hbrBackground = (COLOR_BTNFACE + 1) as usize as HBRUSH; c.hCursor = LoadCursorW(std::ptr::null_mut(), IDC_ARROW); c.hIcon = LoadIconW(hi, 1 as _); RegisterClassW(&c);
         let h = CreateWindowExW(0, ten.as_ptr(), w(&format!("MT Nhanh v{}: mọi công thức về MathType Euclid 12", crate::caidat::BAN)).as_ptr(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, px(760), px(520), std::ptr::null_mut(), std::ptr::null_mut(), hi, null());
         ShowWindow(h, SW_SHOWNORMAL); if !v.is_empty() { them(h, v) } if TU_WORD.load(SeqCst) { SetForegroundWindow(h); bat_dau(h) }

@@ -33,6 +33,12 @@ File `target/release/mt-nhanh.exe` là chương trình; đổi tên thành `MT-N
 
 MathType chỉ vẽ được bảng mã Tây Âu nên `ế`, `ộ`, `ữ`… thành `?`. MT Nhanh đặt mỗi chữ Việt vào một ô của hai font riêng (MTNhanhViet, MTNhanhHoa) để MathType dàn trang, rồi đổi ảnh trong Word sang Palatino Linotype có sẵn của Windows. Nhờ vậy máy không cài MT Nhanh vẫn xem và in đúng. Xem `src/viet.rs`.
 
+## Tác giả và báo lỗi
+
+**GillHoang (Hoàng Hải Anh)**
+
+Gặp lỗi, liên hệ qua Facebook: https://www.facebook.com/gdtamduc.gillhoang. Nên gửi kèm file Word bị lỗi và ảnh chụp thông báo.
+
 ## Giấy phép
 
 Mã nguồn: [GPL-3.0](LICENSE). Bạn được dùng, sửa và phát hành lại; bản sửa đem phát hành cũng phải mở mã theo GPL-3.0.
