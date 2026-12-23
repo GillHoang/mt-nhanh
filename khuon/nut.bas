@@ -1,0 +1,92 @@
+Attribute VB_Name = "MTNhanh"
+Option Explicit
+#If VBA7 Then
+Private Declare PtrSafe Sub Sleep Lib "kernel32" (ByVal ms As Long)
+#Else
+Private Declare Sub Sleep Lib "kernel32" (ByVal ms As Long)
+#End If
+Private dangChay As Boolean
+
+Public Sub MTNhanh_Bam(control As Object)
+    MTNhanh_Chay
+End Sub
+
+Public Sub MTNhanh_Chay()
+    Dim d As Document, f As String, l As String, vt As Double, tl As Long, kieu As Long, m As Document
+    If dangChay Then Exit Sub
+    If Documents.Count = 0 Then Bao "Chưa mở file nào.": Exit Sub
+    On Error Resume Next
+    Set d = ActiveDocument
+    On Error GoTo 0
+    If d Is Nothing Then Bao "File đang ở chế độ Protected View. Hãy bấm Enable Editing trước.": Exit Sub
+    If d.Path = "" Then Bao "Hãy lưu file này thành .docx trước rồi bấm lại.": Exit Sub
+    f = d.FullName
+    If LCase$(Right$(f, 5)) <> ".docx" Then Bao "Chỉ sửa được file .docx. Hãy lưu lại thành .docx rồi bấm lại.": Exit Sub
+    If InStr(f, "://") > 0 Then Bao "File đang nằm trên OneDrive/SharePoint. Hãy lưu một bản về máy rồi bấm lại.": Exit Sub
+    If d.ReadOnly Then Bao "File đang mở ở chế độ chỉ đọc nên không sửa được.": Exit Sub
+    If Not CreateObject("Scripting.FileSystemObject").FileExists(EXE()) Then Bao "Không tìm thấy MT-Nhanh.exe. Hãy cài lại MT Nhanh.": Exit Sub
+    dangChay = True
+    On Error GoTo LoiLuu
+    If Not d.Saved Then d.Save
+    If Not d.Saved Then GoTo Xong
+    If d.Content.End > 0 Then vt = Selection.Start / d.Content.End
+    tl = 100: kieu = wdPrintView
+    On Error Resume Next
+    tl = ActiveWindow.View.Zoom.Percentage: kieu = ActiveWindow.View.Type
+    Err.Clear
+    On Error GoTo LoiLuu
+    d.Close wdDoNotSaveChanges
+    Set d = Nothing
+    On Error GoTo LoiChay
+    Dim p As Object
+    Set p = CreateObject("WScript.Shell").Exec("""" & EXE() & """ --word """ & f & """")
+    Do While p.Status = 0
+        DoEvents
+        Sleep 40
+    Loop
+MoLai:
+    On Error GoTo LoiMo
+    Application.ScreenUpdating = False
+    Set m = Documents.Open(FileName:=f, AddToRecentFiles:=True)
+    On Error Resume Next
+    If ActiveWindow.View.Type <> kieu Then ActiveWindow.View.Type = kieu
+    If ActiveWindow.View.Zoom.Percentage <> tl Then ActiveWindow.View.Zoom.Percentage = tl
+    m.Range(CLng(vt * m.Content.End), CLng(vt * m.Content.End)).Select
+    m.Saved = True
+    Application.ScreenUpdating = True
+    Application.Activate
+Xong:
+    dangChay = False
+    Exit Sub
+LoiLuu:
+    l = Err.Description: dangChay = False
+    Bao "Không lưu hoặc đóng được file nên chưa sửa gì." & vbCr & l
+    Exit Sub
+LoiChay:
+    l = Err.Description
+    Bao "Không chạy được MT-Nhanh.exe, file chưa sửa." & vbCr & l
+    Resume MoLai
+LoiMo:
+    l = Err.Description: dangChay = False
+    Application.ScreenUpdating = True
+    Bao "Không mở lại được file, hãy mở bằng tay:" & vbCr & f & vbCr & l
+End Sub
+
+Private Sub Bao(s As String)
+    CreateObject("WScript.Shell").Popup s, 0, "MT Nhanh", 48
+End Sub
+
+Private Function EXE() As String
+    EXE = "@EXE@"
+End Function
+
+' |XXXX la ma ky tu; dau | khong bao gio co trong ten file
+Private Function U(s As String) As String
+    Dim i As Long
+    i = InStr(s, "|")
+    Do While i > 0
+        s = Left$(s, i - 1) & ChrW$(CLng("&H" & Mid$(s, i + 1, 4))) & Mid$(s, i + 5)
+        i = InStr(i + 1, s, "|")
+    Loop
+    U = s
+End Function

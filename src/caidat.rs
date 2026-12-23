@@ -1,0 +1,82 @@
+//! Bo cai: chinh file exe nay, khi ten bat dau bang "MT-Nhanh-Setup". Cai cho rieng nguoi dung, khong can quyen quan tri.
+use crate::{cuaso, mt, nut, taicho::w, viet};
+use std::{ffi::c_void, fs, os::windows::process::CommandExt, path::{Path, PathBuf}, ptr::{null, null_mut}};
+use windows_sys::{core::GUID, Win32::{System::{Com::*, Registry::*}, UI::{Shell::*, WindowsAndMessaging::*}}};
+
+pub const BAN: &str = env!("CARGO_PKG_VERSION");
+const KHOA: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\MTNhanh";
+
+fn cho() -> Result<PathBuf, String> { Ok(PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("không thấy LOCALAPPDATA")?).join(r"Programs\MT Nhanh")) }
+fn loi_tat() -> Vec<PathBuf> {
+    [CSIDL_PROGRAMS, CSIDL_DESKTOPDIRECTORY].iter().filter_map(|&c| { let mut b = [0u16; 260]; (unsafe { SHGetFolderPathW(null_mut(), c as i32, null_mut(), 0, b.as_mut_ptr()) } == 0).then(|| PathBuf::from(String::from_utf16_lossy(&b[..b.iter().position(|&x| x == 0).unwrap_or(0)])).join("MT Nhanh.lnk")) }).collect()
+}
+/// Tao file .lnk qua IShellLinkW, goi thang bang ham ao
+fn tao_lnk(lnk: &Path, exe: &Path) -> Result<(), String> {
+    const LINK: GUID = GUID::from_u128(0x00021401_0000_0000_c000_000000000046); const ISL: GUID = GUID::from_u128(0x000214f9_0000_0000_c000_000000000046); const IPF: GUID = GUID::from_u128(0x0000010b_0000_0000_c000_000000000046);
+    type F1 = unsafe extern "system" fn(*mut c_void, *const u16) -> i32;
+    unsafe {
+        CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32); let (mut l, mut p): (*mut c_void, *mut c_void) = (null_mut(), null_mut());
+        if CoCreateInstance(&LINK, null_mut(), CLSCTX_INPROC_SERVER, &ISL, &mut l) < 0 { return Err("không tạo được lối tắt".into()); }
+        let ham = |o: *mut c_void, i: usize| *(*(o as *mut *mut *mut c_void)).add(i); let chu = |o, i, s: &str| std::mem::transmute::<*mut c_void, F1>(ham(o, i))(o, w(s).as_ptr());
+        chu(l, 20, &exe.to_string_lossy()); chu(l, 9, &exe.parent().unwrap().to_string_lossy()); chu(l, 7, "Mọi công thức trong Word về MathType Euclid 12");
+        let r = std::mem::transmute::<*mut c_void, unsafe extern "system" fn(*mut c_void, *const GUID, *mut *mut c_void) -> i32>(ham(l, 0))(l, &IPF, &mut p);
+        let r = if r >= 0 { let r = std::mem::transmute::<*mut c_void, unsafe extern "system" fn(*mut c_void, *const u16, i32) -> i32>(ham(p, 6))(p, w(&lnk.to_string_lossy()).as_ptr(), 1); std::mem::transmute::<*mut c_void, unsafe extern "system" fn(*mut c_void) -> u32>(ham(p, 2))(p); r } else { r };
+        std::mem::transmute::<*mut c_void, unsafe extern "system" fn(*mut c_void) -> u32>(ham(l, 2))(l); if r < 0 { Err("không lưu được lối tắt".into()) } else { Ok(()) }
+    }
+}
+fn ghi_so(exe: &Path) -> Result<(), String> {
+    let e = exe.to_string_lossy(); let mut k: HKEY = null_mut();
+    unsafe {
+        if RegCreateKeyExW(HKEY_CURRENT_USER, w(KHOA).as_ptr(), 0, null(), 0, KEY_WRITE, null(), &mut k, null_mut()) != 0 { return Err("không ghi được mục gỡ cài đặt".into()); }
+        for (t, v) in [("DisplayName", "MT Nhanh (MathType Euclid 12)".to_string()), ("DisplayVersion", BAN.into()), ("Publisher", "Tâm Đức".into()), ("InstallLocation", exe.parent().unwrap().to_string_lossy().into()), ("DisplayIcon", e.to_string()), ("UninstallString", format!("\"{e}\" --go-cai")), ("QuietUninstallString", format!("\"{e}\" --go-cai --im"))] { let v = w(&v); RegSetValueExW(k, w(t).as_ptr(), 0, REG_SZ, v.as_ptr() as _, v.len() as u32 * 2); }
+        for (t, v) in [("NoModify", 1u32), ("NoRepair", 1), ("EstimatedSize", fs::metadata(exe).map_or(3000, |m| m.len() as u32 / 1024))] { RegSetValueExW(k, w(t).as_ptr(), 0, REG_DWORD, &v as *const _ as _, 4); }
+        RegCloseKey(k);
+    }
+    Ok(())
+}
+fn ban(e: &std::io::Error) -> bool { matches!(e.raw_os_error(), Some(5 | 32 | 33)) }
+fn sap() -> bool { mt::file_font().exists() }
+
+/// Lam f; Word hay MT Nhanh dang giu file thi hoi thu lai
+fn kien_nhan(im: bool, f: impl Fn() -> Result<(), String>) -> Result<(), String> {
+    loop { match f() { Err(e) if !im && e.contains("đang mở") => if cuaso::hoi_chung(&e, MB_RETRYCANCEL | MB_ICONWARNING) != IDRETRY { return Err(e); }, r => return r } }
+}
+fn cai_that(im: bool, tv: bool) -> Result<(), String> {
+    let g = cho()?; let exe = g.join("MT-Nhanh.exe"); let minh = std::env::current_exe().map_err(|e| e.to_string())?; let nut_f = nut::cho_cai()?.join(nut::TEN);
+    fs::create_dir_all(&g).map_err(|e| format!("không tạo được thư mục cài: {e}"))?; fs::create_dir_all(nut_f.parent().unwrap()).map_err(|e| e.to_string())?;
+    if minh != exe { kien_nhan(im, || fs::copy(&minh, &exe).map(|_| ()).map_err(|e| if ban(&e) { "MT Nhanh đang mở. Hãy đóng nó rồi bấm Retry.".into() } else { format!("không chép được chương trình: {e}") }))?; }
+    for l in loi_tat() { tao_lnk(&l, &exe)? }
+    ghi_so(&exe)?;
+    if tv { viet::cai()? } else { viet::go() }
+    if nut::giong(&nut_f, &exe) { return Ok(()); }       // nut y het dang nam san: khoi bat dong Word
+    kien_nhan(im, || nut::tao(&nut_f, &exe))
+}
+pub fn cai(im: bool, mut tv: bool) -> i32 {
+    if !im {
+        let thieu = if sap() { "" } else { "\n\nCHÚ Ý: máy này chưa thấy MathType 7. Vẫn cài được, nhưng phải có MathType 7 thì chương trình mới chạy." };
+        match cuaso::hoi_cai(&format!("Cài MT Nhanh v{BAN}?"), &format!("• Chương trình MT Nhanh, có lối tắt ở Desktop và Start\n• Nút Chuẩn Euclid 12 cuối thẻ Home của Word\n\nCài riêng cho người dùng này, không cần quyền quản trị.{thieu}"), "Cài tiếng Việt cho MathType: gõ $x=1 hoặc x=2$ trong Word rồi bấm nút là được", tv) { Some(x) => tv = x, None => return 1 }
+    }
+    match cai_that(im, tv) {
+        Ok(()) => { println!("Đã cài v{BAN}"); if !im { cuaso::bao(&format!("Đã cài MT Nhanh v{BAN}.\n\nĐóng hết Word rồi mở lại: nút Chuẩn Euclid 12 nằm cuối thẻ Home.\n\nVẫn chưa thấy nút? Có Word đang chạy ngầm: hãy khởi động lại máy."), false) } 0 }
+        Err(e) => { println!("LỖI: {e}"); if !im { cuaso::bao(&format!("Chưa cài xong: {e}"), true) } 2 }
+    }
+}
+pub fn go(im: bool) -> i32 {
+    if !im && cuaso::hoi_chung("Gỡ MT Nhanh và nút trong Word?\n\nFile Word và các bản sao lưu của bạn được giữ nguyên.", MB_YESNO | MB_ICONQUESTION) != IDYES { return 1; }
+    let r = (|| -> Result<(), String> {
+        let n = nut::cho_cai()?.join(nut::TEN);
+        kien_nhan(im, || match fs::remove_file(&n) { Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(if ban(&e) { "Word đang mở. Hãy đóng hết Word rồi thử lại.\n\nNếu không thấy cửa sổ Word nào thì có Word chạy ngầm: hãy khởi động lại máy rồi gỡ lại.".into() } else { e.to_string() }), _ => Ok(()) })?;
+        for l in loi_tat() { let _ = fs::remove_file(l); }
+        viet::go();
+        if let Some(d) = std::env::var_os("LOCALAPPDATA") { for f in fs::read_dir(PathBuf::from(&d).join("MTNhanh")).into_iter().flatten().flatten() { if f.file_name().to_string_lossy().starts_with("congthuc-") { let _ = fs::remove_file(f.path()); } } let _ = fs::remove_dir(PathBuf::from(d).join("MTNhanh")); }
+        unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, w(KHOA).as_ptr()); }
+        // exe dang chay khong tu xoa duoc: nho cmd xoa sau vai giay
+        let g = cho()?; let exe = g.join("MT-Nhanh.exe");
+        // doi ten truoc: cai lai ngay thi lenh don cham khong dung vao ban moi
+        let cu = g.join(format!("go-{}.tmp", std::process::id())); let exe = if fs::remove_file(&exe).is_err() && fs::rename(&exe, &cu).is_ok() { cu } else { exe };
+        let _ = fs::remove_dir(&g);
+        if exe.exists() { std::process::Command::new("cmd").raw_arg(format!("/d /c ping -n 3 127.0.0.1 >nul & del \"{}\" & rmdir \"{}\"", exe.display(), g.display())).current_dir(std::env::temp_dir()).creation_flags(0x0800_0000).spawn().map_err(|e| e.to_string())?; }
+        Ok(())
+    })();
+    match r { Ok(()) => { println!("Đã gỡ"); if !im { cuaso::bao("Đã gỡ MT Nhanh.", false) } 0 } Err(e) => { println!("LỖI: {e}"); if !im { cuaso::bao(&format!("Chưa gỡ xong: {e}"), true) } 2 } }
+}

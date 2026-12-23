@@ -1,0 +1,6 @@
+* text=auto
+*.bin binary
+*.res binary
+*.ttf binary
+*.ico binary
+*.bas -text

@@ -1,0 +1,293 @@
+//! Tim moi loai cong thuc trong file Word va ghep ket qua vao ban moi.
+use crate::{mt::{self, Anh}, mtef, xml::{self, ap_dung, ky_tu, thoat, Cay, Sua}};
+use regex::Regex;
+use std::{collections::{HashMap, HashSet}, fs, io::{Cursor, Read, Write}, path::Path};
+use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
+
+type R<T> = Result<T, String>;
+const RT: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
+const KHUNG: &str = r##"<v:shapetype id="_x0000_t75" coordsize="21600,21600" o:spt="75" o:preferrelative="t" path="m@4@5l@4@11@9@11@9@5xe" filled="f" stroked="f"><v:stroke joinstyle="miter"/><v:formulas><v:f eqn="if lineDrawn pixelLineWidth 0"/><v:f eqn="sum @0 1 0"/><v:f eqn="sum 0 0 @1"/><v:f eqn="prod @2 1 2"/><v:f eqn="prod @3 21600 pixelWidth"/><v:f eqn="prod @3 21600 pixelHeight"/><v:f eqn="sum @0 0 1"/><v:f eqn="prod @6 1 2"/><v:f eqn="prod @7 21600 pixelWidth"/><v:f eqn="sum @8 21600 0"/><v:f eqn="prod @7 21600 pixelHeight"/><v:f eqn="sum @10 21600 0"/></v:formulas><v:path o:extrusionok="f" gradientshapeok="t" o:connecttype="rect"/><o:lock v:ext="edit" aspectratio="t"/></v:shapetype>"##;
+
+#[derive(Default)]
+pub struct Dem { pub tex: usize, pub eq: usize, pub cu: usize, pub mt: usize, pub san: usize, pub loi: Vec<String> }
+
+enum Cho {
+    /// TeX: cac doan chu bi xoa (doan dau la noi chen), rPr cua run chua no
+    Tex { xoa: Vec<(usize, usize)>, rpr: String, tag: String, mo_t: (usize, usize) },
+    /// None: cong thuc ke tiep; Some: doan chu Word
+    Omml { a: usize, b: usize, manh: Vec<Option<String>> },
+    Ole { obj: usize },
+}
+struct Viec { cho: Cho, mtef: Vec<Vec<u8>> }
+struct Phan { ten: String, xml: String, rels: String, viec: Vec<Viec>, giua: Vec<(usize, String)> }
+
+pub struct TaiLieu { goc: Vec<u8>, phan: Vec<Phan>, pub dem: Dem }
+
+fn doc(z: &mut ZipArchive<Cursor<&[u8]>>, t: &str) -> Option<Vec<u8>> { let mut o = vec![]; z.by_name(t).ok()?.read_to_end(&mut o).ok()?; Some(o) }
+fn ten_rels(p: &str) -> String { let (a, b) = p.rsplit_once('/').unwrap_or(("", p)); format!("{a}/_rels/{b}.rels") }
+fn dich(phan: &str, t: &str) -> String {
+    if let Some(x) = t.strip_prefix('/') { return x.into(); }
+    let mut v: Vec<&str> = phan.split('/').collect(); v.pop();
+    for x in t.split('/') { match x { ".." => { v.pop(); } "." => {} _ => v.push(x) } }
+    v.join("/")
+}
+fn ds_rels(s: &str) -> R<HashMap<String, (String, (usize, usize))>> {
+    let c = Cay::doc(s)?;
+    Ok((1..c.n.len()).filter(|&i| c.ten(i).ends_with("Relationship")).filter_map(|i| Some((c.tt(i, "Id")?, (c.tt(i, "Target")?, (c.n[i].dau, c.n[i].cuoi))))).collect())
+}
+
+fn mtef_ole(b: &[u8]) -> R<Vec<u8>> {
+    let mut f = cfb::CompoundFile::open(Cursor::new(b)).map_err(|e| e.to_string())?;
+    let mut v = vec![]; f.open_stream("/Equation Native").map_err(|_| "không có mã công thức bên trong")?.read_to_end(&mut v).map_err(|e| e.to_string())?;
+    if v.len() < 28 { return Err("mã công thức cụt".into()); }
+    let h = u16::from_le_bytes([v[0], v[1]]) as usize; let n = u32::from_le_bytes([v[8], v[9], v[10], v[11]]) as usize;
+    let m = v.get(h..).ok_or("mã công thức cụt")?; let m = if n > 0 && n <= m.len() { &m[..n] } else { m };
+    if m.is_empty() { return Err("công thức rỗng".into()); }
+    Ok(m.to_vec())
+}
+fn goi_ole(m: &[u8]) -> R<Vec<u8>> {
+    let e = |e: std::io::Error| e.to_string();
+    let mut f = cfb::CompoundFile::create_with_version(cfb::Version::V3, Cursor::new(vec![])).map_err(e)?;
+    f.set_storage_clsid("/", "0002ce03-0000-0000-c000-000000000046".parse().unwrap()).map_err(e)?;
+    let mut en = vec![28, 0, 0, 0, 2, 0, 0x7e, 0xc2]; en.extend((m.len() as u32).to_le_bytes()); en.extend([0; 16]); en.extend(m);
+    for (t, d) in [("/\u{1}Ole", &include_bytes!("../khuon/ole.bin")[..]), ("/\u{1}CompObj", include_bytes!("../khuon/compobj.bin")), ("/\u{3}ObjInfo", include_bytes!("../khuon/objinfo.bin")), ("/Equation Native", &en)] {
+        f.create_stream(t).map_err(e)?.write_all(d).map_err(e)?;
+    }
+    f.flush().map_err(e)?; Ok(f.into_inner().into_inner())
+}
+
+/// Chay f tren nhieu nhan (toi da 6), giu nguyen thu tu
+fn song_song<T: Sync, U: Send>(v: &[T], f: impl Fn(&T) -> U + Sync) -> Vec<U> {
+    let n = std::thread::available_parallelism().map_or(2, |x| x.get() / 2).clamp(1, 6);
+    std::thread::scope(|s| { let h: Vec<_> = v.chunks(v.len().div_ceil(n).max(1)).map(|c| s.spawn(|| c.iter().map(&f).collect::<Vec<_>>())).collect(); h.into_iter().flat_map(|x| x.join().unwrap()).collect() })
+}
+fn re_tex() -> Regex { Regex::new(r"(?s)\$\$(.+?)\$\$|\$([^$]+)\$|\\\[(.+?)\\\]|\\\((.+?)\\\)").unwrap() }
+
+impl TaiLieu {
+    pub fn doc(f: &Path) -> R<Self> {
+        let goc = fs::read(f).map_err(|e| format!("không đọc được file: {e}"))?;
+        let mut z = ZipArchive::new(Cursor::new(&goc[..])).map_err(|_| "không phải file .docx (file .doc cũ: mở bằng Word rồi Lưu thành .docx)")?;
+        let ds: Vec<String> = z.file_names().filter(|n| Regex::new(r"^word/(document|header\d*|footer\d*|footnotes|endnotes|comments)\d*\.xml$").unwrap().is_match(n)).map(|x| x.into()).collect();
+        if !ds.iter().any(|x| x.starts_with("word/document")) { return Err("file Word lạ, không có nội dung chính".into()); }
+        let (mut phan, mut dem, re) = (vec![], Dem::default(), re_tex());
+        for ten in ds {
+            let xml = String::from_utf8(doc(&mut z, &ten).ok_or("file hỏng")?).map_err(|_| format!("{ten} không phải UTF-8"))?;
+            let rels = doc(&mut z, &ten_rels(&ten)).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>"#.into());
+            let (mut viec, mut giua) = (vec![], vec![]);
+            {
+                let c = Cay::doc(&xml)?; let rl = ds_rels(&rels)?;
+                for i in 1..c.n.len() {
+                    match c.ten(i) {
+                        "w:p" => tex_doan(&c, i, &re, &mut viec, &mut dem),
+                        "m:oMathPara" => { omml(&c, i, &mut viec, &mut giua, &mut dem) }
+                        "m:oMath" if c.to_tien(i, "m:oMathPara").is_none() => { omml(&c, i, &mut viec, &mut giua, &mut dem) }
+                        "w:object" => {
+                            let Some(o) = c.con(i, "o:OLEObject") else { continue }; let id = c.tt(o, "ProgID").unwrap_or_default();
+                            if !id.starts_with("Equation") || c.con(i, "v:shape").is_none() { continue; }
+                            let r = c.tt(o, "r:id").and_then(|r| rl.get(&r).cloned()).ok_or("mất liên kết".to_string()).and_then(|x| doc(&mut z, &dich(&ten, &x.0)).ok_or("mất dữ liệu".into())).and_then(|b| mtef_ole(&b));
+                            match r {
+                                Ok(m) if id == "Equation.DSMT4" && mt::chuan(&m) && crate::font::sua(&m).0.is_none() && !c.con(i, "v:shape").and_then(|s| c.con(s, "v:imagedata")).and_then(|x| c.tt(x, "r:id")).and_then(|r| rl.get(&r).cloned()).and_then(|x| doc(&mut z, &dich(&ten, &x.0))).is_some_and(|b| crate::viet::con_font(&b)) => dem.san += 1,
+                                Ok(m) => { if id == "Equation.DSMT4" { dem.mt += 1 } else { dem.cu += 1 } viec.push(Viec { cho: Cho::Ole { obj: i }, mtef: vec![m] }) }
+                                Err(e) => dem.loi.push(format!("một công thức {id}: {e}")),
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            phan.push(Phan { ten, xml, rels, viec, giua });
+        }
+        Ok(TaiLieu { goc, phan, dem })
+    }
+    pub fn can_ve(&self) -> Vec<&[u8]> { let mut s = HashSet::new(); self.phan.iter().flat_map(|p| &p.viec).flat_map(|v| &v.mtef).map(|m| &m[..]).filter(|m| s.insert(*m)).collect() }
+    pub fn goc(&self) -> &[u8] { &self.goc }
+    pub fn tong(&self) -> usize { self.phan.iter().flat_map(|p| &p.viec).map(|v| v.mtef.len()).sum() }
+
+    /// eq: ma goc -> anh. Cong thuc khong co trong eq thi giu nguyen
+    pub fn ghi<'a>(&self, eq: impl Fn(&[u8]) -> Option<&'a Anh>, ra: &Path) -> R<()> {
+        let mut z = ZipArchive::new(Cursor::new(&self.goc[..])).map_err(|e| e.to_string())?;
+        let ten: Vec<String> = z.file_names().map(|x| x.into()).collect();
+        let mut tien = "mtn".to_string(); while ten.iter().any(|x| x.contains(&format!("/{tien}"))) { tien.push('n') }
+        let (mut moi, mut thay, mut them): (_, HashMap<String, Vec<u8>>, Vec<(String, Vec<u8>)>) = (0usize, HashMap::new(), vec![]);
+        let mut ole: Vec<(String, &Vec<u8>)> = vec![]; let mut bo_rels: Vec<String> = vec![]; let mut con_lai: HashSet<String> = HashSet::new();
+        for p in self.phan.iter().filter(|p| !p.viec.is_empty()) {
+            let c = Cay::doc(&p.xml)?; let mut sua: Vec<Sua> = vec![]; let mut rel = String::new(); let mut anh: HashMap<&[u8], String> = HashMap::new(); let mut cu: Vec<String> = vec![];
+            let mut khung = p.xml.contains(r#"id="_x0000_t75""#);
+            let ids: HashSet<&str> = Regex::new(r#"_x0000_i(\d+)"#).unwrap().find_iter(&p.xml).map(|m| m.as_str()).collect(); let mut so = 5000 + 20000 * thay.len();
+            let mut mo_t = HashSet::new();
+            for v in &p.viec {
+                if v.mtef.iter().any(|m| eq(m).is_none()) { continue; }       // hong mot manh thi giu nguyen ca cong thuc
+                let mut ghep = vec![];
+                for ma in &v.mtef {
+                let a = eq(ma).unwrap();
+                moi += 1; let n = moi;
+                let ri = anh.entry(&a.mtef[..]).or_insert_with(|| {
+                    them.push((format!("word/media/{tien}{n}.wmf"), a.wmf.clone()));
+                    rel += &format!(r#"<Relationship Id="rIdMta{n}" Type="{RT}image" Target="media/{tien}{n}.wmf"/>"#); format!("rIdMta{n}")
+                }).clone();
+                ole.push((format!("word/embeddings/{tien}{n}.bin"), &a.mtef));
+                rel += &format!(r#"<Relationship Id="rIdMto{n}" Type="{RT}oleObject" Target="embeddings/{tien}{n}.bin"/>"#);
+                let [w, h, bl] = a.dims.map(|x| x as f64 / 32.0); let vt = -(2.0 * bl).round() as i32;
+                let mut vat = |rpr: &str| {
+                    while ids.contains(&format!("_x0000_i{so}")[..]) { so += 1 }
+                    let k = if khung { "" } else { khung = true; KHUNG }; so += 1; let s = so - 1;
+                    format!(r##"<w:r>{}<w:object w:dxaOrig="{:.0}" w:dyaOrig="{:.0}">{k}<v:shape xmlns:v="urn:schemas-microsoft-com:vml" id="_x0000_i{s}" type="#_x0000_t75" style="width:{w:.2}pt;height:{h:.2}pt" xmlns:o="urn:schemas-microsoft-com:office:office" o:ole=""><v:imagedata xmlns:r="{}" r:id="{ri}" o:title=""/></v:shape><o:OLEObject xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:r="{}" Type="Embed" ProgID="Equation.DSMT4" ShapeID="_x0000_i{s}" DrawAspect="Content" ObjectID="_{}" r:id="rIdMto{n}"/></w:object></w:r>"##,
+                        dat_vi_tri(rpr, vt), w * 20.0, h * 20.0, &RT[..RT.len() - 1], &RT[..RT.len() - 1], 1870000000 + s)
+                        .replacen("<v:shapetype ", r#"<v:shapetype xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" "#, 1)
+                };
+                match &v.cho {
+                    Cho::Omml { .. } => ghep.push(vat("")),
+                    Cho::Tex { xoa, rpr, tag, mo_t: m } => {
+                        if mo_t.insert(m.0) { sua.push((m.0, m.1, r#"<w:t xml:space="preserve">"#.into())) }
+                        sua.push((xoa[0].0, xoa[0].1, format!(r#"</w:t></w:r>{}{tag}{rpr}<w:t xml:space="preserve">"#, vat(rpr))));
+                        sua.extend(xoa[1..].iter().map(|x| (x.0, x.1, String::new())));
+                    }
+                    Cho::Ole { obj } => {
+                        let i = *obj; let (sh, o) = (c.con(i, "v:shape").unwrap(), c.con(i, "o:OLEObject").unwrap());
+                        let mut dat = |x: Option<(usize, usize)>, t: String| if let Some((a, b)) = x { sua.push((a, b, t)) };
+                        dat(c.vt(i, "w:dxaOrig"), format!("{:.0}", w * 20.0)); dat(c.vt(i, "w:dyaOrig"), format!("{:.0}", h * 20.0));
+                        if let Some(s) = c.tt(sh, "style") {
+                            let s: Vec<String> = s.split(';').filter(|x| !x.trim().is_empty()).map(|x| match x.split(':').next().unwrap().trim() { "width" => format!("width:{w:.2}pt"), "height" => format!("height:{h:.2}pt"), _ => x.to_string() }).collect();
+                            dat(c.vt(sh, "style"), thoat(&s.join(";")));
+                        }
+                        if let Some(im) = c.con(sh, "v:imagedata") {
+                            cu.extend(c.tt(im, "r:id")); sua.push((c.n[im].dau, c.n[im].cuoi, format!(r#"<v:imagedata r:id="{ri}" o:title=""/>"#)));
+                        }
+                        cu.extend(c.tt(o, "r:id"));
+                        for (k, t) in [("ProgID", "Equation.DSMT4".to_string()), ("r:id", format!("rIdMto{n}"))] { if let Some((a, b)) = c.vt(o, k) { sua.push((a, b, t)) } }
+                        if let Some(r) = c.to_tien(i, "w:r") {
+                            match c.con(r, "w:rPr") { Some(x) => sua.push((c.n[x].dau, c.n[x].cuoi, dat_vi_tri(c.tho(x), vt))), None => sua.push((c.n[r].mo_het, c.n[r].mo_het, dat_vi_tri("", vt))) }
+                        }
+                    }
+                }
+                }
+                if let Cho::Omml { a, b, manh } = &v.cho {
+                    let mut g = ghep.into_iter();
+                    sua.push((*a, *b, manh.iter().map(|m| match m { Some(t) => t.clone(), None => g.next().unwrap_or_default() }).collect()));
+                }
+            }
+            // Equation dung rieng mot dong: giu can giua / trai / phai
+            for (d, jc) in &p.giua {
+                if !p.viec.iter().any(|v| matches!(v.cho, Cho::Omml { a, .. } if a >= c.n[*d].dau && a < c.n[*d].cuoi) && v.mtef.iter().all(|m| eq(m).is_some())) { continue; }
+                match c.con(*d, "w:pPr") {
+                    None => sua.push((c.n[*d].mo_het, c.n[*d].mo_het, format!(r#"<w:pPr><w:jc w:val="{jc}"/></w:pPr>"#))),
+                    Some(q) => match c.con(q, "w:jc") {
+                        Some(j) => sua.push((c.n[j].dau, c.n[j].cuoi, format!(r#"<w:jc w:val="{jc}"/>"#))),
+                        None if c.n[q].dong == c.n[q].cuoi => sua.push((c.n[q].dau, c.n[q].cuoi, format!(r#"<w:pPr><w:jc w:val="{jc}"/></w:pPr>"#))),
+                        None => {
+                            let sau = ["w:textDirection", "w:textAlignment", "w:textboxTightWrap", "w:outlineLvl", "w:divId", "w:cnfStyle", "w:rPr", "w:sectPr", "w:pPrChange"];
+                            let k = c.n[q].con.iter().find(|&&x| sau.contains(&c.ten(x))).map_or(c.n[q].dong, |&x| c.n[x].dau); sua.push((k, k, format!(r#"<w:jc w:val="{jc}"/>"#)));
+                        }
+                    },
+                }
+            }
+            let x = ap_dung(&p.xml, sua)?; Cay::doc(&x).map_err(|e| format!("lỗi khi ghép {}: {e}", p.ten))?;
+            // bo lien ket den anh va cong thuc cu khong con ai dung
+            let rl = ds_rels(&p.rels)?; let mut sr: Vec<Sua> = vec![];
+            for i in cu.into_iter().collect::<HashSet<_>>() { if !x.contains(&format!("\"{i}\"")) { if let Some((t, v)) = rl.get(&i) { sr.push((v.0, v.1, String::new())); bo_rels.push(dich(&p.ten, t)) } } }
+            let r = ap_dung(&p.rels, sr)?.replacen("</Relationships>", &format!("{rel}</Relationships>"), 1);
+            let r = if r.contains("</Relationships>") { r } else { Regex::new(r"(<Relationships[^>]*)/>").unwrap().replace(&r, format!("$1>{rel}</Relationships>")).into_owned() };
+            thay.insert(ten_rels(&p.ten), r.into_bytes()); thay.insert(p.ten.clone(), x.into_bytes());
+        }
+        them.extend(song_song(&ole, |(t, m)| goi_ole(m).map(|b| (t.clone(), b))).into_iter().collect::<R<Vec<_>>>()?);
+        for t in ten.iter().filter(|t| t.ends_with(".rels")) {
+            let b = match thay.get(t) { Some(b) => b.clone(), None => doc(&mut z, t).unwrap_or_default() };
+            let chu = t.replacen("_rels/", "", 1); let chu = chu.strip_suffix(".rels").unwrap_or(&chu).to_string();
+            for (d, _) in ds_rels(&String::from_utf8_lossy(&b))?.into_values() { con_lai.insert(dich(&chu, &d)); }
+        }
+        let bo: HashSet<String> = bo_rels.into_iter().filter(|x| !con_lai.contains(x)).collect();
+        let mut ct = String::from_utf8_lossy(&doc(&mut z, "[Content_Types].xml").ok_or("file hỏng")?).into_owned();
+        let mut chen = String::new();
+        for (duoi, kieu) in [("wmf", "image/x-wmf"), ("bin", "application/vnd.openxmlformats-officedocument.oleObject")] {
+            let co = { let c = Cay::doc(&ct)?; let r = (1..c.n.len()).find(|&i| c.ten(i).ends_with("Default") && c.tt(i, "Extension").is_some_and(|e| e.eq_ignore_ascii_case(duoi))).map(|i| c.tt(i, "ContentType").unwrap_or_default()); r };
+            match co { None => chen += &format!(r#"<Default Extension="{duoi}" ContentType="{kieu}"/>"#), Some(k) if k != kieu => for (t, _) in them.iter().filter(|x| x.0.ends_with(duoi)) { chen += &format!(r#"<Override PartName="/{t}" ContentType="{kieu}"/>"#) }, _ => {} }
+        }
+        let boct: Vec<Sua> = { let c = Cay::doc(&ct)?; let v = (1..c.n.len()).filter(|&i| c.tt(i, "PartName").is_some_and(|p| bo.contains(p.trim_start_matches('/')))).map(|i| (c.n[i].dau, c.n[i].cuoi, String::new())).collect(); v };
+        ct = ap_dung(&ct, boct)?.replacen("</Types>", &format!("{chen}</Types>"), 1); thay.insert("[Content_Types].xml".into(), ct.into_bytes());
+
+        let mut o = ZipWriter::new(Cursor::new(Vec::with_capacity(self.goc.len()))); let op = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        let e = |e: zip::result::ZipError| e.to_string();
+        for i in 0..z.len() {
+            let f = z.by_index_raw(i).map_err(e)?; let t = f.name().to_string();
+            if bo.contains(&t) { continue; }
+            match thay.remove(&t) { Some(b) => { drop(f); o.start_file(t, op).map_err(e)?; o.write_all(&b).map_err(|x| x.to_string())? } None => o.raw_copy_file(f).map_err(e)? }
+        }
+        for (t, b) in thay { o.start_file(t, op).map_err(e)?; o.write_all(&b).map_err(|x| x.to_string())? }
+        // nen cac phan moi tren nhieu nhan roi noi vao
+        let nhom: Vec<&[(String, Vec<u8>)]> = them.chunks(them.len().div_ceil(16).max(1)).collect();
+        for z in song_song(&nhom, |g| -> R<Vec<u8>> { let mut o = ZipWriter::new(Cursor::new(vec![])); for (t, b) in g.iter() { o.start_file(t, op).map_err(|e| e.to_string())?; o.write_all(b).map_err(|e| e.to_string())? } Ok(o.finish().map_err(|e| e.to_string())?.into_inner()) }) {
+            let mut z = ZipArchive::new(Cursor::new(z?)).map_err(e)?; for i in 0..z.len() { o.raw_copy_file(z.by_index_raw(i).map_err(e)?).map_err(e)? }
+        }
+        let b = o.finish().map_err(e)?.into_inner();
+        let tam = ra.with_extension("docx.tam"); fs::write(&tam, b).map_err(|x| format!("không ghi được {}: {x}", tam.display()))?;
+        fs::rename(&tam, ra).map_err(|_| { let _ = fs::remove_file(&tam); format!("{} đang mở, hãy đóng rồi chạy lại", ra.display()) })
+    }
+}
+
+/// Dat w:position dung thu tu trong rPr
+fn dat_vi_tri(rpr: &str, vt: i32) -> String {
+    let p = format!(r#"<w:position w:val="{vt}"/>"#);
+    let Ok(c) = Cay::doc(rpr) else { return format!("<w:rPr>{p}</w:rPr>") };
+    if c.n.len() < 2 || c.n[1].dong == c.n[1].cuoi { return format!("<w:rPr>{p}</w:rPr>"); }
+    if let Some(x) = c.con(1, "w:position") { return format!("{}{p}{}", &rpr[..c.n[x].dau], &rpr[c.n[x].cuoi..]); }
+    let sau = ["w:sz", "w:szCs", "w:highlight", "w:u", "w:effect", "w:bdr", "w:shd", "w:fitText", "w:vertAlign", "w:rtl", "w:cs", "w:em", "w:lang", "w:eastAsianLayout", "w:specVanish", "w:oMath", "w:rPrChange"];
+    let k = c.n[1].con.iter().find(|&&x| sau.contains(&c.ten(x)) || c.ten(x).starts_with("w14:")).map_or(c.n[1].dong, |&x| c.n[x].dau);
+    format!("{}{p}{}", &rpr[..k], &rpr[k..])
+}
+
+fn omml(c: &Cay, i: usize, viec: &mut Vec<Viec>, giua: &mut Vec<(usize, String)>, dem: &mut Dem) {
+    let para = c.ten(i) == "m:oMathPara";
+    let ds = if para { c.n[i].con.iter().copied().filter(|&x| c.ten(x) == "m:oMath").collect() } else { vec![i] };
+    let (mut v, mut manh) = (vec![], vec![]);
+    for (k, x) in ds.iter().enumerate() {
+        if k > 0 { manh.push(Some("<w:r><w:br/></w:r>".to_string())) }
+        match crate::an_toan(|| mtef::tu_omml(c, *x)) {
+            Ok(ds) => for m in ds { match m { mtef::Manh::Toan(b) => { v.push(b); manh.push(None) } mtef::Manh::Chu(t) => manh.push(Some(format!(r#"<w:r><w:t xml:space="preserve">{}</w:t></w:r>"#, thoat(&t)))) } },
+            Err(e) => { dem.loi.push(format!("Equation \"{}\": {e}", chu(c, i))); return; }
+        }
+    }
+    if v.is_empty() { return; }
+    dem.eq += v.len();
+    viec.push(Viec { cho: Cho::Omml { a: c.n[i].dau, b: c.n[i].cuoi, manh }, mtef: v });
+    if para {
+        if let Some(p) = c.to_tien(i, "w:p") {
+            let co_chu = c.chau(p).into_iter().any(|x| (c.ten(x) == "w:t" && !c.s[c.n[x].mo_het..c.n[x].dong].trim().is_empty()) || c.ten(x) == "w:object" || c.ten(x) == "w:drawing");
+            let jc = c.con(i, "m:oMathParaPr").and_then(|q| c.con(q, "m:jc")).and_then(|j| c.tt(j, "m:val")).unwrap_or("center".into());
+            if !co_chu && !giua.iter().any(|g| g.0 == p) { giua.push((p, match jc.as_str() { "left" => "left", "right" => "right", _ => "center" }.into())) }
+        }
+    }
+}
+fn chu(c: &Cay, i: usize) -> String { c.chau(i).into_iter().filter(|&x| c.ten(x) == "m:t").map(|x| xml::giai(&c.s[c.n[x].mo_het..c.n[x].dong])).collect::<String>().chars().take(60).collect() }
+
+fn tex_doan(c: &Cay, p: usize, re: &Regex, viec: &mut Vec<Viec>, dem: &mut Dem) {
+    // (ky tu, vi tri goc, nut w:t hoac 0)
+    let mut m: Vec<(char, usize, usize, usize)> = vec![];
+    for r in c.chau(p) {
+        if c.ten(r) != "w:r" || c.to_tien(r, "w:p") != Some(p) { continue; }
+        for &e in &c.n[r].con {
+            match c.ten(e) {
+                "w:t" => { let mut i = c.n[e].mo_het; while i < c.n[e].dong { let (k, n) = ky_tu(&c.s[i..c.n[e].dong]); m.push((k, i, i + n, e)); i += n } }
+                "w:br" | "w:cr" => m.push(('\n', c.n[e].dau, c.n[e].cuoi, 0)),
+                "w:rPr" | "w:lastRenderedPageBreak" => {}
+                _ => m.push(('\0', 0, 0, 0)),
+            }
+        }
+    }
+    if !m.iter().any(|x| x.0 == '$' || x.0 == '\\') { return; }
+    let s: String = m.iter().map(|x| x.0).collect(); let vt: HashMap<usize, usize> = s.char_indices().enumerate().map(|(k, (b, _))| (b, k)).collect();
+    for k in re.captures_iter(&s) {
+        let g = k.iter().skip(1).flatten().next().unwrap().as_str(); let t = g.split_whitespace().collect::<Vec<_>>().join(" ");
+        if t.is_empty() || t.contains('\0') { continue; }
+        match crate::an_toan(|| mtef::tu_tex(&t)) {
+            Err(e) => dem.loi.push(format!("TeX ${}$: {e}", t.chars().take(80).collect::<String>())),
+            Ok(b) => {
+                let a = vt[&k.get(0).unwrap().start()]; let z = a + k.get(0).unwrap().as_str().chars().count();
+                let mut xoa: Vec<(usize, usize)> = vec![];
+                for x in &m[a..z] { match xoa.last_mut() { Some(l) if l.1 == x.1 => l.1 = x.2, _ => xoa.push((x.1, x.2)) } }
+                let e = m[a].3; let r = c.n[e].cha;
+                dem.tex += 1;
+                viec.push(Viec { mtef: vec![b], cho: Cho::Tex { xoa, rpr: c.con(r, "w:rPr").map_or(String::new(), |x| c.tho(x).into()), tag: c.s[c.n[r].dau..c.n[r].mo_het].into(), mo_t: (c.n[e].dau, c.n[e].mo_het) } });
+            }
+        }
+    }
+}

@@ -1,0 +1,89 @@
+//! Tao file tien ich Word (.dotm) co nut "Chuan Euclid 12": tu dung du an VBA theo MS-OVBA, khong can mo Word hay noi bao mat macro.
+use std::{io::{Cursor, Write}, path::{Path, PathBuf}};
+type B = Vec<u8>;
+pub const TEN: &str = "MT Nhanh.dotm";
+
+pub fn cho_cai() -> Result<PathBuf, String> { Ok(PathBuf::from(std::env::var_os("APPDATA").ok_or("không thấy APPDATA")?).join(r"Microsoft\Word\STARTUP")) }
+
+/// Nen kieu MS-OVBA 2.4.1
+fn nen(d: &[u8]) -> B {
+    let mut o = vec![1u8];
+    for k in d.chunks(4096) {
+        let (mut c, mut i): (B, usize) = (vec![], 0);
+        while i < k.len() {
+            let co = c.len(); c.push(0);
+            for bit in 0..8 {
+                if i >= k.len() { break; }
+                let sb = (4..12).find(|&b| (1usize << b) >= i).unwrap_or(12).max(4); let dai = (0xffffusize >> sb) + 3;
+                let (mut tot, mut xa) = (0, 0); for j in (0..i).rev() { let mut n = 0; while n < dai && i + n < k.len() && k[j + n] == k[i + n] { n += 1 } if n > tot { tot = n; xa = i - j } }
+                if tot >= 3 { c[co] |= 1 << bit; c.extend((((xa - 1) << (16 - sb) | (tot - 3)) as u16).to_le_bytes()); i += tot } else { c.push(k[i]); i += 1 }
+            }
+        }
+        o.extend(((c.len() + 2 - 3) as u16 | 0xb000).to_le_bytes()); o.extend(c);
+    }
+    o
+}
+/// Ma hoa truong bao ve cua PROJECT (2.4.3.2), o day la "khong khoa"
+fn ma(id: &str, d: &[u8]) -> String {
+    let (hat, k) = (0x4eu8, id.bytes().fold(0u8, |a, b| a.wrapping_add(b))); let mut o = vec![hat, hat ^ 2, hat ^ k]; let (mut u1, mut e1, mut e2) = (k, o[2], o[1]);
+    let mut day = vec![7u8; ((hat & 6) / 2) as usize]; day.extend((d.len() as u32).to_le_bytes()); day.extend(d);
+    for x in day { let y = x ^ e2.wrapping_add(u1); o.push(y); e2 = e1; e1 = y; u1 = x }
+    o.iter().map(|x| format!("{x:02X}")).collect()
+}
+fn u16s(s: &str) -> B { s.encode_utf16().flat_map(|x| x.to_le_bytes()).collect() }
+
+fn du_an(exe: &str) -> Result<B, String> {
+    // ma nguon chi giu ASCII: chu co dau trong ngoac kep doi thanh U("\uXXXX")
+    let bas = include_str!("../khuon/nut.bas").replace("\r\n", "\n"); let mut ng = String::new();
+    let ascii = |s: &str| s.encode_utf16().map(|c| if c < 128 { (c as u8 as char).to_string() } else { format!("|{c:04X}") }).collect::<String>();
+    for d in bas.lines() {
+        let d = d.replace("@EXE@", exe);
+        let d: String = if d.is_ascii() { d } else { d.split('"').enumerate().map(|(i, x)| if i % 2 == 1 && !x.is_ascii() { format!("U(\"{}\")", ascii(x)) } else if i % 2 == 1 { format!("\"{x}\"") } else { x.into() }).collect() };
+        ng += &d; ng += "\r\n";
+    }
+    let tl = "Attribute VB_Name = \"ThisDocument\"\r\nAttribute VB_Base = \"0{00020906-0000-0000-C000-000000000046}\"\r\nAttribute VB_GlobalNameSpace = False\r\nAttribute VB_Creatable = False\r\nAttribute VB_PredeclaredId = True\r\nAttribute VB_Exposed = True\r\nAttribute VB_TemplateDerived = False\r\nAttribute VB_Customizable = True\r\n";
+    let mut d: B = vec![];
+    { let mut r = |id: u16, x: &[u8]| { d.extend(id.to_le_bytes()); d.extend((x.len() as u32).to_le_bytes()); d.extend(x) };
+      let n4 = |x: u32| x.to_le_bytes();
+      r(1, &n4(3)); r(2, &n4(0x409)); r(0x14, &n4(0x409)); r(3, &1252u16.to_le_bytes()); r(4, b"MTNhanhWord"); r(5, b""); r(0x40, b""); r(6, b""); r(0x3d, b""); r(7, &n4(0)); r(8, &n4(0)); }
+    d.extend([9, 0, 4, 0, 0, 0, 1, 0, 0, 0, 1, 0]);
+    { let mut r = |id: u16, x: &[u8]| { d.extend(id.to_le_bytes()); d.extend((x.len() as u32).to_le_bytes()); d.extend(x) };
+      r(0xc, b""); r(0x3c, b""); r(0x16, b"stdole"); r(0x3e, &u16s("stdole"));
+      let l = br"*\G{00020430-0000-0000-C000-000000000046}#2.0#0#C:\Windows\System32\stdole2.tlb#OLE Automation"; let mut x = (l.len() as u32).to_le_bytes().to_vec(); x.extend(l); x.extend([0; 6]); r(0xd, &x);
+      r(0xf, &2u16.to_le_bytes()); r(0x13, &[255, 255]);
+      for (t, k) in [("ThisDocument", 0x22u16), ("MTNhanh", 0x21)] { r(0x19, t.as_bytes()); r(0x47, &u16s(t)); r(0x1a, t.as_bytes()); r(0x32, &u16s(t)); r(0x1c, b""); r(0x48, b""); r(0x31, &[0; 4]); r(0x1e, &[0; 4]); r(0x2c, &[255, 255]); r(k, b""); r(0x2b, b""); }
+      r(0x10, b""); }
+    let id = "{5B0A7E4C-3D21-4F6B-9C58-7A1E2D90C412}";
+    let pj = format!("ID=\"{id}\"\r\nDocument=ThisDocument/&H00000000\r\nModule=MTNhanh\r\nName=\"MTNhanhWord\"\r\nHelpContextID=\"0\"\r\nVersionCompatible32=\"393222000\"\r\nCMG=\"{}\"\r\nDPB=\"{}\"\r\nGC=\"{}\"\r\n\r\n[Host Extender Info]\r\n&H00000001={{3832D640-CF90-11CF-8E43-00A0C911005A}};VBE;&H00000000\r\n\r\n[Workspace]\r\nThisDocument=0, 0, 0, 0, C\r\nMTNhanh=0, 0, 0, 0, C\r\n", ma(id, &[0; 4]), ma(id, &[0]), ma(id, &[255]));
+    let mut wm: B = vec![]; for t in ["ThisDocument", "MTNhanh"] { wm.extend(t.as_bytes()); wm.push(0); wm.extend(u16s(t)); wm.extend([0, 0]) } wm.extend([0, 0]);
+    let e = |e: std::io::Error| e.to_string(); let mut f = cfb::CompoundFile::create_with_version(cfb::Version::V3, Cursor::new(vec![])).map_err(e)?; f.create_storage("/VBA").map_err(e)?;
+    for (t, x) in [("/VBA/dir", nen(&d)), ("/VBA/_VBA_PROJECT", vec![0xcc, 0x61, 0xff, 0xff, 0, 0, 0]), ("/VBA/ThisDocument", nen(tl.as_bytes())), ("/VBA/MTNhanh", nen(ng.as_bytes())), ("/PROJECT", pj.into_bytes()), ("/PROJECTwm", wm)] { f.create_stream(t).map_err(e)?.write_all(&x).map_err(e)? }
+    f.flush().map_err(e)?; Ok(f.into_inner().into_inner())
+}
+
+/// Dau van tay cua nut, nam trong ghi chu cua customUI14.xml
+fn dau(exe: &Path) -> String { let mut h = crc32fast::Hasher::new(); for b in [include_bytes!("nut.rs") as &[u8], include_bytes!("../khuon/nut.bas"), include_bytes!("../khuon/nut.png"), exe.to_string_lossy().as_bytes()] { h.update(b) } format!("<!-- mtn {:08x} -->", h.finalize()) }
+/// File nut dang cai co dung la nut nay khong
+pub fn giong(f: &Path, exe: &Path) -> bool {
+    let doc = || -> Option<String> { let mut z = zip::ZipArchive::new(Cursor::new(std::fs::read(f).ok()?)).ok()?; let mut s = String::new(); std::io::Read::read_to_string(&mut z.by_name("customUI/customUI14.xml").ok()?, &mut s).ok()?; Some(s) };
+    doc().is_some_and(|s| s.contains(&dau(exe)))
+}
+
+pub fn tao(ra: &Path, exe: &Path) -> Result<(), String> {
+    let vba = du_an(&exe.to_string_lossy())?;
+    const X: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"; const R: &str = "http://schemas.openxmlformats.org";
+    let rel = |s: String| format!("{X}<Relationships xmlns=\"{R}/package/2006/relationships\">{s}</Relationships>").into_bytes();
+    let phan: Vec<(&str, B)> = vec![
+        ("[Content_Types].xml", format!("{X}<Types xmlns=\"{R}/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Default Extension=\"png\" ContentType=\"image/png\"/><Default Extension=\"bin\" ContentType=\"application/vnd.ms-office.vbaProject\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.ms-word.template.macroEnabledTemplate.main+xml\"/></Types>").into_bytes()),
+        ("_rels/.rels", rel(format!("<Relationship Id=\"rId1\" Type=\"{R}/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/><Relationship Id=\"rId2\" Type=\"http://schemas.microsoft.com/office/2007/relationships/ui/extensibility\" Target=\"customUI/customUI14.xml\"/>"))),
+        ("word/document.xml", format!("{X}<w:document xmlns:w=\"{R}/wordprocessingml/2006/main\"><w:body><w:p/></w:body></w:document>").into_bytes()),
+        ("word/_rels/document.xml.rels", rel("<Relationship Id=\"rId1\" Type=\"http://schemas.microsoft.com/office/2006/relationships/vbaProject\" Target=\"vbaProject.bin\"/>".into())),
+        ("word/vbaProject.bin", vba),
+        ("customUI/logo.png", include_bytes!("../khuon/nut.png").to_vec()),
+        ("customUI/_rels/customUI14.xml.rels", rel(format!("<Relationship Id=\"logo\" Type=\"{R}/officeDocument/2006/relationships/image\" Target=\"logo.png\"/>"))),
+        ("customUI/customUI14.xml", format!("{X}<customUI xmlns=\"http://schemas.microsoft.com/office/2009/07/customui\"><ribbon><tabs><tab idMso=\"TabHome\"><group id=\"mtnNhom\" label=\"Tâm Đức\"><button id=\"mtnNut\" size=\"large\" image=\"logo\" label=\"Chuẩn Euclid 12\" screentip=\"Mọi công thức về MathType Euclid 12\" supertip=\"Lưu, đóng, sao lưu, sửa rồi mở lại file đang mở. TeX, Equation và công thức cũ đều thành MathType Euclid 12.\" onAction=\"MTNhanh_Bam\"/></group></tab></tabs></ribbon>{}</customUI>", dau(exe)).into_bytes()),
+    ];
+    let e = |e: zip::result::ZipError| e.to_string(); let mut z = zip::ZipWriter::new(Cursor::new(vec![]));
+    for (t, b) in phan { z.start_file(t, zip::write::SimpleFileOptions::default()).map_err(e)?; z.write_all(&b).map_err(|e| e.to_string())? }
+    std::fs::write(ra, z.finish().map_err(e)?.into_inner()).map_err(|e| if matches!(e.raw_os_error(), Some(32 | 33)) { "Word đang mở. Hãy đóng hết Word rồi thử lại.\n\nNếu không thấy cửa sổ Word nào thì có Word chạy ngầm: hãy khởi động lại máy rồi cài lại.".into() } else { format!("không ghi được {}: {e}", ra.display()) })
+}
