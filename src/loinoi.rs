@@ -1,0 +1,43 @@
+//! Doi thong bao ky thuat thanh cau nguoi khong ranh may tinh cung hieu va biet phai lam gi. Dat bien MT_XEM de xem ban goc.
+pub fn ky_thuat() -> bool { std::env::var_os("MT_XEM").is_some() }
+fn co(s: &str, v: &[&str]) -> bool { v.iter().any(|x| s.contains(x)) }
+
+/// Loi cua mot cong thuc
+pub fn cong_thuc(s: &str) -> String {
+    if ky_thuat() { return s.into(); }
+    let (ten, e) = if let Some((a, e)) = s.strip_prefix("TeX ").and_then(|x| x.split_once("$: ")) { (format!("{a}$"), e) }
+        else if let Some((a, e)) = s.strip_prefix("Equation \"").and_then(|x| x.split_once("\": ")) { (if a.trim().is_empty() { "Một công thức".into() } else { a.to_string() }, e) }
+        else if let Some((_, e)) = s.strip_prefix("một công thức ").and_then(|x| x.split_once(": ")) { ("Một công thức".into(), e) } else { ("Một công thức".into(), s) };
+    let vi = if e.contains("chưa cài phần tiếng Việt") { "máy chưa cài tiếng Việt cho MathType. Chạy lại bộ cài MT Nhanh và để nguyên dấu tích tiếng Việt.".into() }
+        else if e.contains("thiếu \\end") { "gõ thiếu phần kết thúc \\end{...}.".into() }
+        else if let Some(x) = e.strip_prefix("chưa hỗ trợ ") { format!("có {x} mà chương trình chưa đọc được. Hãy gõ lại công thức này bằng MathType.") }
+        else if co(e, &["chưa hỗ trợ", " lạ"]) { "có ký hiệu chương trình chưa đọc được. Hãy gõ lại công thức này bằng MathType.".into() }
+        else if co(e, &["thiếu", "thừa"]) { "gõ thiếu hoặc thừa dấu ngoặc.".into() }
+        else if co(e, &["CFB", "cụt", "mất ", "rỗng", "không có mã", "stream", "sector"]) { "đã bị hỏng sẵn trong file. Hãy gõ lại công thức này.".into() }
+        else { String::from("MathType không đọc được. Hãy mở ra xem lại.") };
+    format!("{ten}: {vi}")
+}
+
+/// Loi cua ca file
+pub fn ca_file(s: &str) -> String {
+    if ky_thuat() { return s.into(); }
+    if s.contains("Không thấy MathType") { "Máy chưa cài MathType 7. Hãy cài MathType 7 rồi thử lại.".into() }
+    else if s.contains("lỗi trong chương trình") { let ma = s.split_once('(').and_then(|x| x.1.split_once(')')).map_or("", |x| x.0); format!("MT Nhanh gặp trục trặc với file này. Hãy bấm \"Báo lỗi qua Facebook\" và gửi kèm file. Mã lỗi: {ma}") }
+    else if co(s, &["MathType báo", "MathType (mã", "MT6.dll", "bộ font Euclid"]) { "MathType đang bận hoặc bị treo. Hãy lưu bài, đóng hết Word và MathType rồi thử lại. Vẫn bị thì khởi động lại máy.".into() }
+    else if co(s, &["XML", "UTF-8", "Hai chỗ sửa", "lỗi khi ghép", "file hỏng", "file Word lạ"]) { "File Word này bị lỗi. Hãy mở bằng Word, lưu thành file mới (Save As) rồi thử lại.".into() }
+    else if s.starts_with("không đọc được file") || s.starts_with("không mở được file") { "Không mở được file này. Hãy xem file còn ở chỗ cũ không rồi thử lại.".into() }
+    else if s.starts_with("không sao lưu được") { "Chưa cất được bản cũ nên không sửa file. Hãy xem ổ đĩa còn chỗ trống không rồi thử lại.".into() }
+    else if s.starts_with("bản sao lưu không khớp") { "Bản cũ cất chưa đúng nên không sửa file. Hãy thử lại.".into() }
+    else if s.contains("chỉ đọc") { "File đang bị khóa, không cho sửa. Hãy chép file sang thư mục khác rồi thử lại.".into() }
+    else if s.contains("không phải file .docx") { "Đây không phải file .docx. File .doc cũ thì mở bằng Word, lưu lại thành .docx rồi thử lại.".into() }
+    else if s.contains("FILE ĐANG MỞ") { format!("{}. Hãy đóng file rồi bấm Sửa lại.", s.replace("FILE ĐANG MỞ", "File đang mở").split(',').next().unwrap_or(s)) }
+    else if s.contains("không tìm thấy file") { "Không thấy file này nữa. Có thể file đã bị xóa, đổi tên hoặc chuyển chỗ.".into() }
+    else { s.into() }
+}
+
+/// Gom cac dong giong nhau
+pub fn gom(v: &[String]) -> Vec<String> {
+    let mut o: Vec<(String, usize)> = vec![];
+    for x in v { let x = cong_thuc(x); match o.iter_mut().find(|y| y.0 == x) { Some(y) => y.1 += 1, None => o.push((x, 1)) } }
+    o.into_iter().map(|(x, n)| match x.strip_prefix("Một công thức") { Some(d) if n > 1 => format!("{n} công thức{d}"), _ if n > 1 => format!("{x} ({n} chỗ)"), _ => x }).collect()
+}

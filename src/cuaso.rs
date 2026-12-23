@@ -43,8 +43,8 @@ unsafe fn ve(h: HWND) {
     InvalidateRect(b, null(), 0);
     let ct = ct.unwrap_or_else(|| "Bấm vào một file trong danh sách để xem chi tiết.".into()).replace("\r\n", "\n").replace('\n', "\r\n");
     let mut cu = vec![0u16; 1 << 16]; let n = GetWindowTextW(con(h, CT), cu.as_mut_ptr(), cu.len() as i32) as usize; if String::from_utf16_lossy(&cu[..n]) != ct { dat(h, CT, &ct) }
-    let mut s: Vec<String> = vec![]; for (n, t) in dem.iter().zip(["xong", "cần xem lại", "lỗi", "đang chờ"]) { if *n > 0 { s.push(format!("{n} {t}")) } }
-    dat(h, TT, &if DUNG.load(SeqCst) && chay { "Sẽ dừng sau file đang sửa...".into() } else if dong.is_empty() { "Bản gốc luôn được sao lưu trước khi sửa.".into() } else { s.join(", ") });
+    let mut s: Vec<String> = vec![]; for (n, t) in dem.iter().zip(["xong", "cần xem lại", "bị lỗi", "đang chờ"]) { if *n > 0 { s.push(format!("{n} file {t}")) } }
+    dat(h, TT, &if DUNG.load(SeqCst) && chay { "Sẽ dừng sau file đang sửa...".into() } else if dong.is_empty() { "Bản cũ luôn được cất lại trước khi sửa.".into() } else { s.join(", ") });
     dat(h, SUA, if chay { "Dừng" } else { "Sửa" });
     for (i, v) in [(XOA, !chay && !dong.is_empty()), (SL, sl), (SUA, if chay { !DUNG.load(SeqCst) } else { dem[2] + dem[3] > 0 })] { EnableWindow(con(h, i), v as i32); }
 }
@@ -71,11 +71,11 @@ fn chay_mot(h: isize, k: usize, f: &Path) -> Result<i32, String> {
         for &x in &b[..n] { if x != b'\r' && x != b'\n' { dong.push(x); continue; }
             let s = String::from_utf8_lossy(&dong).trim().to_string(); dong.clear(); if s.is_empty() { continue; }
             let mut d = DS.lock().unwrap(); let m = &mut d[k];
-            if let Some(p) = s.strip_prefix("Sao lưu: ") { m.sl = Some(p.into()) }
-            if s.starts_with("Vẽ ") || s.starts_with("Đang ") { m.chu = s } else { if s.starts_with("LỖI: ") { m.chu = s.clone() } if s.starts_with("Kiểm lại") || s.starts_with("Không có gì") { m.chu = s.clone() } m.ct += &s; m.ct.push('\n') }
+            if let Some(p) = s.strip_prefix("Sao lưu: ") { m.sl = Some(p.into()); continue; }
+            if s.starts_with("Đang ") { m.chu = s } else { if s.starts_with("LỖI: ") { m.chu = s.clone() } if s.starts_with("Đã sửa xong") || s.starts_with("Không có gì") { m.chu = s.clone() } m.ct += &s; m.ct.push('\n') }
         }
-        // con mot doan "Vẽ ..." chua xuong dong: hien luon
-        let s = String::from_utf8_lossy(&dong).trim().to_string(); if s.starts_with("Vẽ ") { DS.lock().unwrap()[k].chu = s }
+        // con mot doan "Đang sửa ..." chua xuong dong: hien luon
+        let s = String::from_utf8_lossy(&dong).trim().to_string(); if s.starts_with("Đang sửa") { DS.lock().unwrap()[k].chu = s }
         unsafe { PostMessageW(h as HWND, M_VE, 0, 0); }
     }
     let mut c = CON.lock().unwrap().take().ok_or("đã dừng")?; Ok(c.wait().map_err(|e| e.to_string())?.code().unwrap_or(-1))
@@ -90,9 +90,9 @@ fn bat_dau(h: HWND) {
             unsafe { PostMessageW(h as HWND, M_VE, 0, 0); }
             let r = chay_mot(h, k, &f);
             { let mut d = DS.lock().unwrap(); let m = &mut d[k]; match r {
-                Ok(0) => { m.tt = Tt::Xong; if !m.chu.starts_with("Không có gì") { m.chu = "Xong, đã chuẩn Euclid 12".into() } else { m.chu = "Không có gì phải đổi".into() } }
-                Ok(1) => { m.tt = Tt::Luu; m.chu = "Có công thức giữ nguyên, bấm để xem".into() }
-                r => { m.tt = Tt::Loi; if !m.chu.starts_with("LỖI") { m.chu = "LỖI: chương trình sửa dừng giữa chừng, file gốc chưa đổi".into(); m.ct += &format!("{r:?}") } }
+                Ok(0) => { m.tt = Tt::Xong; if m.chu.starts_with("Không có gì") { m.chu = "Xong, không có gì phải sửa".into() } else if !m.chu.starts_with("Đã sửa xong") { m.chu = "Xong".into() } }
+                Ok(1) => { m.tt = Tt::Luu; m.chu = "Xong, còn công thức cần sửa tay (bấm để xem)".into() }
+                r => { m.tt = Tt::Loi; if !m.chu.starts_with("LỖI") { m.chu = "LỖI: bị dừng giữa chừng, file của bạn chưa bị thay đổi".into(); m.ct += &format!("Hãy thử lại. Vẫn bị thì bấm \"Báo lỗi qua Facebook\" và gửi kèm file này. Mã lỗi: {}", match r { Ok(n) => n.to_string(), Err(e) => e }) } }
             } }
             unsafe { PostMessageW(h as HWND, M_VE, 0, 0); }
         }
@@ -159,7 +159,7 @@ unsafe extern "system" fn xu_ly(h: HWND, m: u32, a: WPARAM, b: LPARAM) -> LRESUL
             if let Some(i) = i { let mut s: LVITEMW = std::mem::zeroed(); s.stateMask = LVIS_SELECTED | LVIS_FOCUSED; s.state = s.stateMask; SendMessageW(con(h, BANG), LVM_SETITEMSTATE, i, &s as *const _ as isize); SendMessageW(con(h, BANG), LVM_ENSUREVISIBLE, i, 0); }
             ve(h); if DONG.load(SeqCst) { DestroyWindow(h); return 0; }
             if TU_WORD.load(SeqCst) {
-                let s = { let d = DS.lock().unwrap(); d.iter().find(|m| m.tt != Tt::Xong).map(|m| (m.tt == Tt::Loi, if m.tt == Tt::Loi { format!("Chưa sửa được file:\n{}", m.chu) } else { let v: Vec<&str> = m.ct.lines().filter(|l| l.starts_with("- ")).collect(); format!("Đã sửa xong, nhưng {} công thức giữ nguyên, cần xem tay:\n\n{}{}", v.len(), v.iter().take(12).copied().collect::<Vec<_>>().join("\n"), if v.len() > 12 { "\n..." } else { "" }) })) };
+                let s = { let d = DS.lock().unwrap(); d.iter().find(|m| m.tt != Tt::Xong).map(|m| (m.tt == Tt::Loi, if m.tt == Tt::Loi { format!("Chưa sửa được file:\n{}", m.chu) } else { let v: Vec<&str> = m.ct.lines().filter(|l| l.starts_with("- ")).collect(); format!("Đã sửa xong, nhưng còn công thức chưa sửa được, vẫn giữ nguyên như cũ:\n\n{}{}", v.iter().take(12).copied().collect::<Vec<_>>().join("\n"), if v.len() > 12 { "\n..." } else { "" }) })) };
                 if let Some((loi, s)) = s { hoi(h, &s, if loi { MB_ICONERROR } else { MB_ICONWARNING }); }
                 DestroyWindow(h); return 0;
             }

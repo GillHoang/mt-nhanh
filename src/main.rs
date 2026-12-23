@@ -1,6 +1,6 @@
 //! MT Nhanh: dua file Word vao, moi loai cong thuc (TeX, Equation cua Word, cong thuc cu, MathType font khac) ra MathType Euclid 12.
 #![windows_subsystem = "windows"]
-mod bangviet; mod caidat; mod cuaso; mod docx; mod font; mod lo; mod mt; mod mtef; mod nut; mod taicho; mod viet; mod xml;
+mod bangviet; mod caidat; mod cuaso; mod docx; mod font; mod lo; mod loinoi; mod mt; mod mtef; mod nut; mod taicho; mod viet; mod xml;
 use std::{io::Write, path::{Path, PathBuf}, time::Instant};
 
 const NHOM: usize = 40;              // so cong thuc gop vao mot lan goi MathType
@@ -24,7 +24,7 @@ fn ve(can: &[&[u8]], kho: &mut mt::Kho, dot_con: bool) -> Result<Vec<String>, St
     if moi.is_empty() { return Ok(loi); }
     let may = mt::May::mo()?; let t = Instant::now(); let n = if dot_con { moi.len().min(dot_ve()) } else { moi.len() };
     let mut xong = 0; let mut goi = 0;
-    let bao = |xong: usize| { let g = t.elapsed().as_secs_f64(); print!("\r  Vẽ {xong}/{n} công thức, còn khoảng {:.0} giây   ", g / xong.max(1) as f64 * (n - xong) as f64); let _ = std::io::stdout().flush(); };
+    let bao = |xong: usize| { let g = t.elapsed().as_secs_f64(); print!("\r  Đang sửa: {}%, còn khoảng {:.0} giây   ", xong * 100 / n.max(1), g / xong.max(1) as f64 * (n - xong) as f64); let _ = std::io::stdout().flush(); };
     let mut ph = lo::Phong::moi(); let (mut gop, mut le) = (vec![], vec![]);
     for m in &moi[..n] { match lo::than(m) { Some(b) => gop.push((*m, b)), None => le.push(*m) } }
     let mut hang: Vec<&[(&[u8], (Vec<u8>, u8))]> = gop.chunks(NHOM).rev().collect();
@@ -42,8 +42,7 @@ fn ve(can: &[&[u8]], kho: &mut mt::Kho, dot_con: bool) -> Result<Vec<String>, St
         match kq { Ok(a) => kho.them(m, a), Err(e) if e.contains("phiên") => return Err(e), Err(e) => loi.push(e) }
         xong += 1; if xong % 10 == 0 || xong == n { bao(xong) }
     }
-    print!("\n  Gọi MathType {goi} lần ({sole} công thức vẽ lẻ), {:.1} giây", t.elapsed().as_secs_f64());
-    println!(); Ok(loi)
+    println!(); if loinoi::ky_thuat() { println!("  Gọi MathType {goi} lần ({sole} công thức vẽ lẻ), {:.1} giây", t.elapsed().as_secs_f64()) } Ok(loi)
 }
 
 /// Lenh kiem cho nguoi phat trien: ve gop roi so tung cong thuc voi ban ve le
@@ -74,11 +73,11 @@ fn lam(f: &Path, ra: Option<&Path>, dot_con: bool, tai_cho: bool) -> Result<bool
     let d = docx::TaiLieu::doc(f)?; xem("doc"); let mut kho = mt::Kho::mo(); xem("kho"); let can = d.can_ve();
     let q = &d.dem; let chua = can.iter().filter(|m| kho.lay(m).is_none()).count();
     if dot_con { ve(&can, &mut kho, true)?; return Ok(true); }
-    println!("  TeX {} | Equation Word {} | công thức cũ {} | MathType khác font {} | đã đúng Euclid 12: {}", q.tex, q.eq, q.cu, q.mt, q.san);
-    let mut loi = q.loi.clone();
-    if d.tong() == 0 { println!("  Không có gì phải đổi, không tạo file mới."); }
+    if loinoi::ky_thuat() { println!("  TeX {} | Equation Word {} | công thức cũ {} | MathType khác font {} | đã đúng Euclid 12: {}", q.tex, q.eq, q.cu, q.mt, q.san); println!("  {} công thức khác nhau, {} phải vẽ mới", can.len(), chua) }
+    let mut loi = q.loi.clone(); let mut con_lech = false;
+    if d.tong() == 0 { if q.san + loi.len() == 0 { println!("  Không có gì phải sửa: file này không có công thức nào.") } else if loi.is_empty() { println!("  Không có gì phải sửa: cả {} công thức đã đúng sẵn.", q.san) } else { println!("  Tìm thấy {} công thức: {} đã đúng sẵn, {} chưa sửa được.", q.san + loi.len(), q.san, loi.len()) } }
     else {
-        println!("  {} chỗ cần đổi, {} công thức khác nhau, {} phải vẽ mới", d.tong(), can.len(), chua);
+        println!("  Tìm thấy {} công thức: {} cần sửa, {} đã đúng sẵn.", d.tong() + q.san + loi.len(), d.tong() + loi.len(), q.san);
         if chua > dot_ve() {
             for _ in 0..chua.div_ceil(dot_ve()) { std::process::Command::new(std::env::current_exe().map_err(|e| e.to_string())?).arg("--dot").arg(f).status().map_err(|e| e.to_string())?; }
             kho = mt::Kho::mo();
@@ -90,15 +89,19 @@ fn lam(f: &Path, ra: Option<&Path>, dot_con: bool, tai_cho: bool) -> Result<bool
         xem("ve"); d.ghi(|m| kho.lay(m), &ra)?; xem("ghi");
         // kiem lai chinh file vua ghi: khai bao font lan font that cua tung ky tu
         let s = docx::TaiLieu::doc(&ra)?.dem; let lech = s.mt + s.cu;
-        println!("  Kiểm lại file mới: {} công thức Euclid 12{}", s.san, if lech > 0 { format!(", {lech} CHƯA đúng") } else { String::new() });
         let la: Vec<char> = can.iter().filter_map(|m| kho.lay(m)).flat_map(|a| font::sua(&a.mtef).1).collect();
-        if !la.is_empty() { println!("  Lưu ý: {} ký tự không có trong font Euclid nên vẫn dùng font khác: {}", la.len(), la.iter().collect::<std::collections::BTreeSet<_>>().into_iter().collect::<String>()) }
-        if lech > 0 { loi.push(format!("{lech} công thức trong file mới chưa phải Euclid 12")) }
+        if !la.is_empty() { println!("  Có {} ký tự font Euclid không có nên giữ font cũ: {}", la.len(), la.iter().collect::<std::collections::BTreeSet<_>>().into_iter().collect::<String>()) }
+        if lech > 0 { println!("  Còn {lech} công thức chưa đổi được font.") }
         if tai_cho { let sl = taicho::thay(f, &ra, d.goc())?; println!("  Sao lưu: {}", sl.display()); }
-        println!("  XONG sau {:.1} giây -> {}", t.elapsed().as_secs_f64(), if tai_cho { f } else { &ra }.display());
+        println!("  Đã sửa xong {} công thức ({:.0} giây).", s.san.saturating_sub(q.san), t.elapsed().as_secs_f64().ceil());
+        if tai_cho { println!("  Bản cũ vẫn còn, nằm trong thư mục \"{}\" cạnh file này.", taicho::THU_MUC) } else { println!("  File mới: {}", ra.display()) }
+        con_lech = lech > 0;
     }
-    if !loi.is_empty() { println!("  {} công thức GIỮ NGUYÊN, cần xem tay:", loi.len()); for x in loi.iter().take(30) { println!("    - {x}") } if loi.len() > 30 { println!("    ... và {} công thức nữa", loi.len() - 30) } }
-    Ok(loi.is_empty())
+    if !loi.is_empty() {
+        let v = loinoi::gom(&loi); println!("  Còn {} công thức chưa sửa được, vẫn giữ nguyên như cũ:", loi.len());
+        for x in v.iter().take(30) { println!("    - {x}") } if v.len() > 30 { println!("    ... và một số công thức nữa") }
+    }
+    Ok(loi.is_empty() && !con_lech)
 }
 
 fn main() {
@@ -124,7 +127,7 @@ fn main() {
     if ds.len() > 1 { ra = None }
     for f in &ds {
         if !dot && !sua { println!("{}", f.display()) }
-        match an_toan(|| lam(f, ra.as_deref(), dot, sua)) { Ok(true) => {} Ok(false) => ma = ma.max(1), Err(e) => { println!("  LỖI: {e}"); ma = 2 } }
+        match an_toan(|| lam(f, ra.as_deref(), dot, sua)) { Ok(true) => {} Ok(false) => ma = ma.max(1), Err(e) => { println!("  LỖI: {}", loinoi::ca_file(&e)); ma = 2 } }
     }
     std::process::exit(ma);
 }
