@@ -179,7 +179,7 @@ dependencies = [
 
 [[package]]
 name = "mt-nhanh"
-version = "2026.12.6"
+version = "2026.12.7"
 dependencies = [
  "cfb",
  "crc32fast",

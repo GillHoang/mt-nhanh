@@ -1,7 +1,7 @@
 //! Cua so nho: them hoac keo file vao, bam Sua. Viec sua chay o tien trinh rieng (chinh file exe nay voi --sua).
 use crate::{gom, taicho::w};
 use std::{collections::HashSet, io::Read, os::windows::process::CommandExt, path::{Path, PathBuf}, process::{Child, Command, Stdio}, ptr::null, sync::{atomic::{AtomicBool, Ordering::SeqCst}, Mutex}};
-use windows_sys::Win32::{Foundation::*, Graphics::Gdi::*, System::LibraryLoader::GetModuleHandleW, UI::{Controls::{Dialogs::*, *}, HiDpi::GetDpiForSystem, Input::KeyboardAndMouse::EnableWindow, Shell::*, WindowsAndMessaging::*}};
+use windows_sys::Win32::{Foundation::*, Graphics::Gdi::*, System::LibraryLoader::GetModuleHandleW, UI::{Controls::{Dialogs::*, *}, HiDpi::GetDpiForSystem, Input::KeyboardAndMouse::{EnableWindow, IsWindowEnabled}, Shell::*, WindowsAndMessaging::*}};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Tt { Cho, Dang, Xong, Luu, Loi }
@@ -11,9 +11,14 @@ static CON: Mutex<Option<Child>> = Mutex::new(None);
 static CHAY: AtomicBool = AtomicBool::new(false);
 static DUNG: AtomicBool = AtomicBool::new(false);
 static DONG: AtomicBool = AtomicBool::new(false);
-static TU_WORD: AtomicBool = AtomicBool::new(false);
+static TU_WORD: AtomicBool = AtomicBool::new(false);       // Word goi: tu chay roi tu dong
+/// Word se tu goi --ket-qua sau khi mo lai file, nen dung hien bang ket qua o day
+static SAU: AtomicBool = AtomicBool::new(false);
+pub const KET_QUA: &str = "ketqua.txt";
+/// Co ban moi ma chua hoi duoc vi dang ban
+static CHUA_HOI: AtomicBool = AtomicBool::new(false);
 /// Nut thu hai trong Word: cong thuc theo mau, co chu
-static THEO: AtomicBool = AtomicBool::new(false);       // Word goi: tu chay roi tu dong
+static THEO: AtomicBool = AtomicBool::new(false);
 const THEM: usize = 1; const XOA: usize = 2; const SL: usize = 3; const SUA: usize = 4; const BANG: usize = 5; const CT: usize = 6; const TT: usize = 7; const TG: usize = 8; const CN: usize = 9;
 const M_VE: u32 = WM_APP + 1; const M_XONG: u32 = WM_APP + 2; const M_MOI: u32 = WM_APP + 3; const M_TAI: u32 = WM_APP + 4; const M_CAI: u32 = WM_APP + 5;
 /// Ban moi tren GitHub; ket qua tai ve
@@ -114,6 +119,14 @@ fn tai_moi(h: HWND) {
 }
 unsafe fn ten_nut_moi(h: HWND) { if let Some(m) = &*MOI.lock().unwrap() { dat(h, CN, &format!("Cập nhật {}", m.ban)) } EnableWindow(con(h, CN), 1); ShowWindow(con(h, CN), SW_SHOW); }
 
+/// Cua so bao co ban moi. Dang sua file hay dang mo hop thoai khac thi de sau
+unsafe fn hoi_moi(h: HWND) {
+    let Some(b) = MOI.lock().unwrap().as_ref().map(|m| m.ban.clone()) else { return };
+    if CHAY.load(SeqCst) || DANG_TAI.load(SeqCst) || IsWindowEnabled(h) == 0 { CHUA_HOI.store(true, SeqCst); return; }
+    CHUA_HOI.store(false, SeqCst);
+    if hop(h, &format!("Đã có MT Nhanh bản mới: {b}"), &format!("Bạn đang dùng bản {}.\n\nChương trình sẽ tự tải và tự cài. Hãy lưu và đóng hết Word trước khi cập nhật.", crate::caidat::BAN), &["Cập nhật ngay", "Để sau"], TD_INFORMATION_ICON, "") == 0 { tai_moi(h) }
+}
+
 unsafe fn mo_file(h: HWND) {
     let mut b = vec![0u16; 1 << 16]; let loc = w("File Word (*.docx)\0*.docx\0"); let mut o: OPENFILENAMEW = std::mem::zeroed(); o.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32; o.hwndOwner = h; o.lpstrFilter = loc.as_ptr(); o.lpstrFile = b.as_mut_ptr(); o.nMaxFile = b.len() as u32;
     o.Flags = OFN_EXPLORER | OFN_ALLOWMULTISELECT | OFN_FILEMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
@@ -169,7 +182,7 @@ unsafe extern "system" fn xu_ly(h: HWND, m: u32, a: WPARAM, b: LPARAM) -> LRESUL
             _ => 0 } }
         WM_CTLCOLORSTATIC if b as HWND == con(h, CT) => { SetBkColor(a as HDC, GetSysColor(COLOR_WINDOW)); GetSysColorBrush(COLOR_WINDOW) as isize }
         M_VE => { ve(h); 0 }
-        M_MOI => { ten_nut_moi(h); 0 }
+        M_MOI => { ten_nut_moi(h); hoi_moi(h); 0 }
         M_TAI => { dat(h, CN, &format!("Đang tải {a}%")); 0 }
         M_CAI => {
             let r = TAI.lock().unwrap().take();
@@ -183,13 +196,15 @@ unsafe extern "system" fn xu_ly(h: HWND, m: u32, a: WPARAM, b: LPARAM) -> LRESUL
             if let Some(i) = i { let mut s: LVITEMW = std::mem::zeroed(); s.stateMask = LVIS_SELECTED | LVIS_FOCUSED; s.state = s.stateMask; SendMessageW(con(h, BANG), LVM_SETITEMSTATE, i, &s as *const _ as isize); SendMessageW(con(h, BANG), LVM_ENSUREVISIBLE, i, 0); }
             ve(h); if DONG.load(SeqCst) { DestroyWindow(h); return 0; }
             if TU_WORD.load(SeqCst) {
+                if SAU.load(SeqCst) && de_lai() { DestroyWindow(h); return 0; }
                 let s = { let d = DS.lock().unwrap(); d.iter().find(|m| m.tt != Tt::Xong).map(|m| (m.tt == Tt::Loi, if m.tt == Tt::Loi { format!("Chưa sửa được file:\n{}", m.chu) } else { let v: Vec<&str> = m.ct.lines().filter(|l| ["- ", "* ", "Còn ", "Có "].iter().any(|k| l.starts_with(k))).collect(); format!("Đã sửa xong. Còn vài chỗ cần bạn xem lại:\n\n{}{}", v.iter().take(12).copied().collect::<Vec<_>>().join("\n"), if v.len() > 12 { "\n..." } else { "" }) })) };
                 if let Some((loi, s)) = s { hoi(h, &s, if loi { MB_ICONERROR } else { MB_ICONWARNING }); }
-                if let Some(b) = crate::capnhat::nhac() { hoi(h, &format!("Đã có MT Nhanh bản mới (v{b}).\n\nKhi nào rảnh: đóng Word, mở MT Nhanh ở Desktop rồi bấm nút Cập nhật."), MB_ICONINFORMATION); }
+                nhac_word(h);
                 DestroyWindow(h); return 0;
             }
             let l = { let d = DS.lock().unwrap(); d.iter().filter(|m| m.tt == Tt::Loi).map(|m| format!("• {}\n   {}", m.f.file_name().unwrap_or_default().to_string_lossy(), m.chu)).collect::<Vec<_>>() };
-            if !l.is_empty() { hoi(h, &format!("{} file CHƯA sửa được:\n\n{}", l.len(), l.iter().take(8).cloned().collect::<Vec<_>>().join("\n")), MB_ICONERROR); } 0 }
+            if !l.is_empty() { hoi(h, &format!("{} file CHƯA sửa được:\n\n{}", l.len(), l.iter().take(8).cloned().collect::<Vec<_>>().join("\n")), MB_ICONERROR); }
+            if CHUA_HOI.load(SeqCst) { hoi_moi(h) } 0 }
         WM_CLOSE => {
             if CHAY.load(SeqCst) {
                 if !DONG.swap(true, SeqCst) { DUNG.store(true, SeqCst); ve(h); return 0; }
@@ -214,12 +229,46 @@ pub fn hoi_cai(tua: &str, s: &str, o: &str, tich: bool) -> Option<bool> {
     if unsafe { TaskDialogIndirect(&d, &mut n, std::ptr::null_mut(), &mut v) } < 0 { return (hoi_chung(&format!("{tua}\n\n{s}"), MB_YESNO | MB_ICONQUESTION) == IDYES).then_some(tich); }
     (n == 100).then_some(v != 0)
 }
+/// Hop thoai co nut tu dat ten. Tra ve so thu tu nut da bam; dong bang X hay Esc thi tra ve nut cuoi
+fn hop(h: HWND, tua: &str, than: &str, nut: &[&str], hinh: windows_sys::core::PCWSTR, chan: &str) -> usize {
+    unsafe extern "system" fn len_truoc(h: HWND, m: u32, _: WPARAM, _: LPARAM, _: isize) -> i32 { if m == TDN_CREATED as u32 { SetForegroundWindow(h); } 0 }
+    let chu: Vec<_> = nut.iter().map(|x| w(x)).collect(); let ds: Vec<_> = chu.iter().enumerate().map(|(i, x)| TASKDIALOG_BUTTON { nButtonID: 100 + i as i32, pszButtonText: x.as_ptr() }).collect();
+    let (t, a, b, c) = (w("MT Nhanh"), w(tua), w(than), w(chan)); let mut n = 0; let mut d: TASKDIALOGCONFIG = unsafe { std::mem::zeroed() };
+    d.cbSize = std::mem::size_of::<TASKDIALOGCONFIG>() as u32; d.hwndParent = h; d.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT | TDF_POSITION_RELATIVE_TO_WINDOW; d.pfCallback = Some(len_truoc);
+    d.pszWindowTitle = t.as_ptr(); d.pszMainInstruction = a.as_ptr(); d.pszContent = b.as_ptr(); if !chan.is_empty() { d.pszFooter = c.as_ptr() } d.Anonymous1.pszMainIcon = hinh; d.cButtons = ds.len() as u32; d.pButtons = ds.as_ptr(); d.nDefaultButton = 100;
+    if unsafe { TaskDialogIndirect(&d, &mut n, std::ptr::null_mut(), std::ptr::null_mut()) } < 0 { let k = if nut.len() > 1 { MB_OKCANCEL } else { MB_OK }; return if hoi_chung(&format!("{tua}\n\n{than}"), k) == IDOK { 0 } else { nut.len() - 1 }; }
+    if n >= 100 { n as usize - 100 } else { nut.len() - 1 }
+}
+unsafe fn nhac_word(h: HWND) { if let Some(b) = crate::capnhat::nhac() { hoi(h, &format!("Đã có MT Nhanh bản mới (v{b}).\n\nKhi nào rảnh: đóng Word, mở MT Nhanh ở Desktop rồi bấm Cập nhật ngay."), MB_ICONINFORMATION | MB_SETFOREGROUND); } }
+
+/// Ghi ket qua cho lan goi --ket-qua. false: file bi loi hoac khong ghi duoc, phai bao ngay
+fn de_lai() -> bool {
+    let d = DS.lock().unwrap(); let Some(m) = d.first().filter(|m| matches!(m.tt, Tt::Xong | Tt::Luu)) else { return false }; let Some(g) = crate::capnhat::cho() else { return false };
+    let _ = std::fs::create_dir_all(&g); std::fs::write(g.join(KET_QUA), format!("{}\n{}", m.f.display(), m.ct)).is_ok()
+}
+/// (tieu de, noi dung, con cho phai xem lai)
+fn loi_ket_qua(t: &str, giay10: u64) -> (String, String, bool) {
+    let so = |dau: &str| t.lines().find_map(|l| l.strip_prefix(dau)?.split(' ').find(|x| x.starts_with(|c: char| c.is_ascii_digit())).map(|x| x.trim_end_matches('.').to_string()));
+    let sua = so("Đã sửa xong"); let co = so("Tìm thấy").or_else(|| so("Không có gì phải sửa: cả")).unwrap_or("0".into());
+    let tua = format!("{} {},{} giây", if sua.is_some() { "Đã sửa xong trong" } else { "Không có gì phải sửa. Đã kiểm tra trong" }, giay10 / 10, giay10 % 10);
+    let mut s = format!("{}\n\n•  Công thức vừa sửa: {}\n•  Công thức có trong file: {co}\n•  Số ký tự trong file: {} (không tính công thức)", Path::new(t.lines().next().unwrap_or("")).file_name().unwrap_or_default().to_string_lossy(), sua.unwrap_or("0".into()), so("Số ký tự:").unwrap_or("0".into()));
+    let v: Vec<&str> = t.lines().skip(1).filter(|l| ["- ", "* ", "Còn ", "Có "].iter().any(|k| l.starts_with(k))).collect();
+    if !v.is_empty() { s += &format!("\n\nCần bạn xem lại:\n{}{}", v.iter().take(12).copied().collect::<Vec<_>>().join("\n"), if v.len() > 12 { "\n..." } else { "" }) }
+    (tua, s, !v.is_empty())
+}
+/// Word goi sau khi da mo lai file: bao mat bao lau, bao nhieu cong thuc, bao nhieu ky tu
+pub fn ket_qua(giay10: u64) {
+    let Some(f) = crate::capnhat::cho().map(|g| g.join(KET_QUA)) else { return }; let Ok(t) = std::fs::read_to_string(&f) else { return }; let _ = std::fs::remove_file(&f);
+    let (a, b, xem) = loi_ket_qua(&t, giay10); let chan = if t.contains("\nBản cũ vẫn còn") { format!("Bản cũ nằm trong thư mục \"{}\" cạnh file này.", crate::taicho::THU_MUC) } else { String::new() };
+    hop(std::ptr::null_mut(), &a, &b, &["Đóng"], if xem { TD_WARNING_ICON } else { TD_INFORMATION_ICON }, &chan);
+    unsafe { nhac_word(std::ptr::null_mut()) }
+}
 pub fn hoi_chung(s: &str, k: u32) -> i32 { unsafe { hoi(std::ptr::null_mut(), s, k | MB_SETFOREGROUND) } }
 pub fn bao(s: &str, loi: bool) { unsafe { hoi(std::ptr::null_mut(), s, MB_SETFOREGROUND | if loi { MB_ICONERROR } else { MB_ICONINFORMATION }); } }
 
 /// Word vua dong file va goi: hien cua so, tu sua, tu dong. 0 xong, 1 con cong thuc giu nguyen, 2 loi
-pub fn tu_word(f: PathBuf, theo: bool) -> i32 {
-    THEO.store(theo, SeqCst);
+pub fn tu_word(f: PathBuf, theo: bool, sau: bool) -> i32 {
+    THEO.store(theo, SeqCst); SAU.store(sau, SeqCst);
     for _ in 0..50 { match crate::taicho::doc_rieng(&f) { Err(e) if e.contains("ĐANG MỞ") => std::thread::sleep(std::time::Duration::from_millis(100)), _ => break } }     // cho Word nha file
     TU_WORD.store(true, SeqCst); mo(vec![f]); 
     DS.lock().unwrap().first().map_or(2, |m| match m.tt { Tt::Xong => 0, Tt::Luu => 1, _ => 2 })
@@ -233,5 +282,17 @@ pub fn mo(v: Vec<PathBuf>) {
         ShowWindow(h, SW_SHOWNORMAL); if !v.is_empty() { them(h, v) } if TU_WORD.load(SeqCst) { SetForegroundWindow(h); crate::capnhat::hoi_ngam(); bat_dau(h) }
         else { let h = h as isize; std::thread::spawn(move || { crate::capnhat::don(); if let Ok(Some(m)) = crate::capnhat::hoi() { *MOI.lock().unwrap() = Some(m); PostMessageW(h as HWND, M_MOI, 0, 0); } }); }
         let mut m: MSG = std::mem::zeroed(); while GetMessageW(&mut m, std::ptr::null_mut(), 0, 0) > 0 { if IsDialogMessageW(h, &m) == 0 { TranslateMessage(&m); DispatchMessageW(&m); } }
+    }
+}
+
+#[cfg(test)]
+mod thu {
+    use super::loi_ket_qua;
+    #[test] fn bang_ket_qua() {
+        let (a, b, x) = loi_ket_qua("C:\\a\\Bài 4.docx\nTìm thấy 60 công thức: 58 cần sửa, 2 đã đúng sẵn.\nĐã sửa xong 58 công thức (1 giây).\nBản cũ vẫn còn, nằm trong thư mục\nSố ký tự: 12.345 (không tính công thức).\n", 32);
+        assert_eq!(a, "Đã sửa xong trong 3,2 giây"); assert!(b.starts_with("Bài 4.docx\n") && b.contains("vừa sửa: 58\n") && b.contains("trong file: 60\n") && b.contains("ký tự trong file: 12.345 (")); assert!(!x);
+        let (a, b, _) = loi_ket_qua("C:\\a.docx\nKhông có gì phải sửa: cả 7 công thức đã đúng sẵn.\nSố ký tự: 9 (không tính công thức).\n", 5); assert!(a.contains("0,5 giây") && a.starts_with("Không có gì")); assert!(b.contains("vừa sửa: 0\n") && b.contains("trong file: 7\n"));
+        let (_, b, x) = loi_ket_qua("a.docx\nCòn 1 công thức chưa sửa được, vẫn giữ nguyên như cũ:\n- $x$: sai\n", 5); assert!(x && b.contains("Cần bạn xem lại:\nCòn 1") && b.contains("- $x$"));
+        assert_eq!([0, 999, 1000, 1234567].map(crate::loinoi::so), ["0", "999", "1.000", "1.234.567"]);
     }
 }

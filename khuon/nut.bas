@@ -24,7 +24,7 @@ Public Sub MTNhanh_TheoChu()
 End Sub
 
 Private Sub Lam(them As String)
-    Dim d As Document, f As String, l As String, vt As Double, tl As Long, kieu As Long, m As Document
+    Dim d As Document, f As String, l As String, vt As Double, tl As Long, kieu As Long, m As Document, tg As Double, ma As Long
     If dangChay Then Exit Sub
     If Documents.Count = 0 Then Bao "Chưa mở file nào.": Exit Sub
     On Error Resume Next
@@ -37,7 +37,7 @@ Private Sub Lam(them As String)
     If InStr(f, "://") > 0 Then Bao "File đang nằm trên OneDrive/SharePoint. Hãy lưu một bản về máy rồi bấm lại.": Exit Sub
     If d.ReadOnly Then Bao "File đang mở ở chế độ chỉ đọc nên không sửa được.": Exit Sub
     If Not CreateObject("Scripting.FileSystemObject").FileExists(EXE()) Then Bao "Không tìm thấy MT-Nhanh.exe. Hãy cài lại MT Nhanh.": Exit Sub
-    dangChay = True
+    dangChay = True: tg = Timer: ma = 2
     On Error GoTo LoiLuu
     If Not d.Saved Then d.Save
     If Not d.Saved Then GoTo Xong
@@ -51,11 +51,12 @@ Private Sub Lam(them As String)
     Set d = Nothing
     On Error GoTo LoiChay
     Dim p As Object
-    Set p = CreateObject("WScript.Shell").Exec("""" & EXE() & """ --word """ & f & """" & them)
+    Set p = CreateObject("WScript.Shell").Exec("""" & EXE() & """ --word """ & f & """" & them & " --sau")
     Do While p.Status = 0
         DoEvents
         Sleep 40
     Loop
+    ma = p.ExitCode
 MoLai:
     On Error GoTo LoiMo
     Application.ScreenUpdating = False
@@ -67,6 +68,12 @@ MoLai:
     m.Saved = True
     Application.ScreenUpdating = True
     Application.Activate
+    ' file da mo lai: bao thoi gian that tu luc bam, so cong thuc, so ky tu
+    If ma = 0 Or ma = 1 Then
+        tg = Timer - tg
+        If tg < 0 Then tg = tg + 86400
+        CreateObject("WScript.Shell").Run """" & EXE() & """ --ket-qua " & CLng(tg * 10), 1, False
+    End If
 Xong:
     dangChay = False
     Exit Sub

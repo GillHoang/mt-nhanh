@@ -4,19 +4,21 @@ Tác giả: **GillHoang (Hoàng Hải Anh)**. Báo lỗi: [Facebook](https://www
 
 ## Cài
 
-Chạy `MT-Nhanh-Setup-v2026.12.6.exe`, để nguyên dấu tích **Cài tiếng Việt cho MathType**, bấm **Cài đặt**. Cài cho riêng người dùng, không cần quyền quản trị. Đóng hết Word rồi mở lại. Chưa thấy nút thì có Word chạy ngầm: khởi động lại máy.
+Chạy `MT-Nhanh-Setup-v2026.12.7.exe`, để nguyên dấu tích **Cài tiếng Việt cho MathType**, bấm **Cài đặt**. Cài cho riêng người dùng, không cần quyền quản trị. Đóng hết Word rồi mở lại. Chưa thấy nút thì có Word chạy ngầm: khởi động lại máy.
 
 Gỡ: Settings > Apps > MT Nhanh > Uninstall. File Word và bản sao lưu được giữ nguyên.
 
 ## Cập nhật
 
-Mở **MT Nhanh** ở Desktop. Có bản mới thì hiện nút **Cập nhật** kèm số bản: đóng hết Word rồi bấm nút đó, chương trình tự tải, tự cài và mở lại. Khi sửa công thức trong Word, mỗi bản mới được nhắc một lần. Không có mạng thì chương trình vẫn dùng bình thường.
+Mở **MT Nhanh** ở Desktop. Có bản mới thì hiện cửa sổ hỏi: đóng hết Word rồi bấm **Cập nhật ngay** (bấm **Để sau** thì nút **Cập nhật** vẫn nằm sẵn ở phía trên), chương trình tự tải, tự cài và mở lại. Khi sửa công thức trong Word, mỗi bản mới được nhắc một lần. Không có mạng thì chương trình vẫn dùng bình thường.
 
 Bản 2026.12.4 trở về trước chưa có nút này: tải và chạy bộ cài mới một lần, từ đó về sau chỉ cần bấm nút.
 
 ## Bấm trong Word
 
 Mở file, bấm **Chuẩn Euclid 12** ở cuối thẻ Home. Word tự lưu, đóng, sao lưu, sửa rồi mở lại file ở gần chỗ cũ. Không Ctrl+Z quay lại được, muốn bản cũ thì lấy trong `Sao lưu MathType`. File phải là `.docx` đã lưu trên máy (không phải OneDrive/SharePoint).
+
+Xong thì hiện cửa sổ kết quả: mất bao nhiêu giây (từ lúc bấm đến lúc file mở lại), bao nhiêu công thức, bao nhiêu ký tự (tính cả dấu cách, không tính công thức và đầu trang, chân trang) và những chỗ cần xem lại.
 
 Ngoặc gõ trần `( )`, `[ ]`, `{ }`, nửa khoảng `[a;b)`, `(a;b]` và `|x|` trong công thức tự thành khuôn ngoặc MathType, cao theo nội dung. Ngoặc gõ ngoài công thức (chữ Word) thì giữ nguyên.
 

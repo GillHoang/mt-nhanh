@@ -71,7 +71,7 @@ impl Drop for Don { fn drop(&mut self) { if let Some(p) = &self.0 { let _ = std:
 fn lam(f: &Path, ra: Option<&Path>, dot_con: bool, tai_cho: bool, theo: bool) -> Result<bool, String> {
     let t = Instant::now(); let xem = |k: &str| if std::env::var_os("MT_XEM").is_some() { println!("  [{k}] {:.2}s", t.elapsed().as_secs_f64()) };
     if tai_cho { taicho::doc_rieng(f)?; }        // file con mo thi bao ngay, khoi ton cong ve
-    let d = docx::TaiLieu::doc(f, theo)?; let mut tran = d.dem.tran.clone(); xem("doc"); let mut kho = mt::Kho::mo(); xem("kho"); let can = d.can_ve();
+    let d = docx::TaiLieu::doc(f, theo)?; let mut tran = d.dem.tran.clone(); let mut chu = d.dem.chu; xem("doc"); let mut kho = mt::Kho::mo(); xem("kho"); let can = d.can_ve();
     let q = &d.dem; let chua = can.iter().filter(|m| kho.lay(m).is_none()).count();
     if dot_con { ve(&can, &mut kho, true)?; return Ok(true); }
     if loinoi::ky_thuat() { println!("  TeX {} | Equation Word {} | công thức cũ {} | MathType khác font {} | đã đúng Euclid 12: {}", q.tex, q.eq, q.cu, q.mt, q.san); println!("  {} công thức khác nhau, {} phải vẽ mới", can.len(), chua) }
@@ -89,7 +89,7 @@ fn lam(f: &Path, ra: Option<&Path>, dot_con: bool, tai_cho: bool, theo: bool) ->
         if ra == f { return Err("không ghi đè file gốc".into()); }
         xem("ve"); d.ghi(|m| kho.lay(m), &ra)?; xem("ghi");
         // kiem lai chinh file vua ghi: khai bao font lan font that cua tung ky tu
-        let s = docx::TaiLieu::doc(&ra, theo)?.dem; tran = s.tran.clone(); let lech = s.mt + s.cu;
+        let s = docx::TaiLieu::doc(&ra, theo)?.dem; tran = s.tran.clone(); chu = s.chu; let lech = s.mt + s.cu;
         let la: Vec<char> = can.iter().filter_map(|m| kho.lay(m)).flat_map(|a| font::sua(&a.mtef).1).collect();
         if !la.is_empty() { println!("  Có {} ký tự font Euclid không có nên giữ font cũ: {}", la.len(), la.iter().collect::<std::collections::BTreeSet<_>>().into_iter().collect::<String>()) }
         if lech > 0 { println!("  Còn {lech} công thức chưa đổi được font.") }
@@ -98,6 +98,7 @@ fn lam(f: &Path, ra: Option<&Path>, dot_con: bool, tai_cho: bool, theo: bool) ->
         if tai_cho { println!("  Bản cũ vẫn còn, nằm trong thư mục \"{}\" cạnh file này.", taicho::THU_MUC) } else { println!("  File mới: {}", ra.display()) }
         con_lech = lech > 0;
     }
+    println!("  Số ký tự: {} (không tính công thức).", loinoi::so(chu));
     if !loi.is_empty() {
         let v = loinoi::gom(&loi); println!("  Còn {} công thức chưa sửa được, vẫn giữ nguyên như cũ:", loi.len());
         for x in v.iter().take(30) { println!("    - {x}") } if v.len() > 30 { println!("    ... và một số công thức nữa") }
@@ -116,7 +117,8 @@ fn main() {
     if !a.iter().any(|x| x.starts_with("--")) { return cuaso::mo(a.into_iter().map(PathBuf::from).collect()); }
     unsafe { use windows_sys::Win32::System::Console::*; if GetStdHandle(STD_OUTPUT_HANDLE).is_null() { AttachConsole(ATTACH_PARENT_PROCESS); } SetConsoleOutputCP(65001); }
     std::panic::set_hook(Box::new(|i| if let (Ok(mut s), Some(l)) = (SAP.lock(), i.location()) { *s = format!("{}:{}", l.file(), l.line()) }));
-    if a[0] == "--word" { std::process::exit(cuaso::tu_word(a.get(1).map(PathBuf::from).unwrap_or_default(), a.get(2).is_some_and(|x| x == "--theo"))); }
+    if a[0] == "--word" { std::process::exit(cuaso::tu_word(a.get(1).map(PathBuf::from).unwrap_or_default(), a.iter().any(|x| x == "--theo"), a.iter().any(|x| x == "--sau"))); }
+    if a[0] == "--ket-qua" { return cuaso::ket_qua(a.get(1).and_then(|x| x.parse().ok()).unwrap_or(0)); }
     let im = a.iter().any(|x| x == "--im");
     if a[0] == "--tao-nut" { if let Err(e) = nut::tao(Path::new(&a[1]), &a.get(2).map(PathBuf::from).unwrap_or(std::env::current_exe().unwrap())) { println!("LỖI: {e}"); std::process::exit(2) } return; }
     if a[0] == "--cai" { std::process::exit(caidat::cai(im, !a.iter().any(|x| x == "--khong-viet"))) }

@@ -77,7 +77,7 @@ pub fn go(im: bool) -> i32 {
         kien_nhan(im, || match fs::remove_file(&n) { Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(if ban(&e) { "Word đang mở. Hãy đóng hết Word rồi thử lại.\n\nNếu không thấy cửa sổ Word nào thì có Word chạy ngầm: hãy khởi động lại máy rồi gỡ lại.".into() } else { e.to_string() }), _ => Ok(()) })?;
         for l in loi_tat() { let _ = fs::remove_file(l); }
         viet::go();
-        if let Some(d) = std::env::var_os("LOCALAPPDATA") { for f in fs::read_dir(PathBuf::from(&d).join("MTNhanh")).into_iter().flatten().flatten() { if f.file_name().to_string_lossy().starts_with("congthuc-") || f.file_name().to_string_lossy().starts_with("MT-Nhanh-Setup-v") || f.file_name() == crate::capnhat::SO { let _ = fs::remove_file(f.path()); } } let _ = fs::remove_dir(PathBuf::from(d).join("MTNhanh")); }
+        if let Some(d) = std::env::var_os("LOCALAPPDATA") { for f in fs::read_dir(PathBuf::from(&d).join("MTNhanh")).into_iter().flatten().flatten() { if f.file_name().to_string_lossy().starts_with("congthuc-") || f.file_name().to_string_lossy().starts_with("MT-Nhanh-Setup-v") || f.file_name() == crate::capnhat::SO || f.file_name() == cuaso::KET_QUA { let _ = fs::remove_file(f.path()); } } let _ = fs::remove_dir(PathBuf::from(d).join("MTNhanh")); }
         unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, w(KHOA).as_ptr()); }
         // exe dang chay khong tu xoa duoc: nho cmd xoa sau vai giay
         let g = cho()?; let exe = g.join("MT-Nhanh.exe");

@@ -10,7 +10,7 @@ const TOI_DA: usize = 64 << 20;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Moi { pub ban: String, pub url: String, pub ma: String }
 
-fn cho() -> Option<PathBuf> { Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("MTNhanh")) }
+pub fn cho() -> Option<PathBuf> { Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("MTNhanh")) }
 pub const SO: &str = "capnhat.txt";
 fn so(b: &str) -> Vec<u32> { b.split('.').map(|x| x.parse().unwrap_or(0)).collect() }
 

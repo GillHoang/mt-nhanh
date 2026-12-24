@@ -9,7 +9,8 @@ const RT: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relation
 const KHUNG: &str = r##"<v:shapetype id="_x0000_t75" coordsize="21600,21600" o:spt="75" o:preferrelative="t" path="m@4@5l@4@11@9@11@9@5xe" filled="f" stroked="f"><v:stroke joinstyle="miter"/><v:formulas><v:f eqn="if lineDrawn pixelLineWidth 0"/><v:f eqn="sum @0 1 0"/><v:f eqn="sum 0 0 @1"/><v:f eqn="prod @2 1 2"/><v:f eqn="prod @3 21600 pixelWidth"/><v:f eqn="prod @3 21600 pixelHeight"/><v:f eqn="sum @0 0 1"/><v:f eqn="prod @6 1 2"/><v:f eqn="prod @7 21600 pixelWidth"/><v:f eqn="sum @8 21600 0"/><v:f eqn="prod @7 21600 pixelHeight"/><v:f eqn="sum @10 21600 0"/></v:formulas><v:path o:extrusionok="f" gradientshapeok="t" o:connecttype="rect"/><o:lock v:ext="edit" aspectratio="t"/></v:shapetype>"##;
 
 #[derive(Default)]
-pub struct Dem { pub tex: usize, pub eq: usize, pub cu: usize, pub mt: usize, pub san: usize, pub loi: Vec<String>, /// cong thuc rong hon dong: (chu gan do, rong, dong rong) theo pt
+pub struct Dem { pub tex: usize, pub eq: usize, pub cu: usize, pub mt: usize, pub san: usize, /// ky tu trong than bai, tinh ca dau cach, khong tinh cong thuc
+    pub chu: usize, pub loi: Vec<String>, /// cong thuc rong hon dong: (chu gan do, rong, dong rong) theo pt
     pub tran: Vec<(String, f64, f64)> }
 
 enum Cho {
@@ -104,6 +105,8 @@ impl TaiLieu {
                 let c = Cay::doc(&xml)?; let rl = ds_rels(&rels)?; let muc = Kieu::cac_muc(&c);
                 for i in 1..c.n.len() {
                     match c.ten(i) {
+                        // mc:Fallback la ban lap lai cua hop chu cho Word doi cu
+                        "w:t" if ten.starts_with("word/document") && c.to_tien(i, "mc:Fallback").is_none() => dem.chu += xml::giai(&c.s[c.n[i].mo_het..c.n[i].dong]).chars().count(),
                         "w:p" => tex_doan(&c, i, &re, &mut viec, &mut dem, theo),
                         "m:oMathPara" => { omml(&c, i, &mut viec, &mut giua, &mut dem, theo) }
                         "m:oMath" if c.to_tien(i, "m:oMathPara").is_none() => { omml(&c, i, &mut viec, &mut giua, &mut dem, theo) }

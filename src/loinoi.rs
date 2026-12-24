@@ -1,4 +1,6 @@
 //! Doi thong bao ky thuat thanh cau nguoi khong ranh may tinh cung hieu va biet phai lam gi. Dat bien MT_XEM de xem ban goc.
+/// 12345 -> 12.345
+pub fn so(n: usize) -> String { let s = n.to_string(); s.char_indices().flat_map(|(i, c)| (i > 0 && (s.len() - i) % 3 == 0).then_some('.').into_iter().chain([c])).collect() }
 pub fn ky_thuat() -> bool { std::env::var_os("MT_XEM").is_some() }
 fn co(s: &str, v: &[&str]) -> bool { v.iter().any(|x| s.contains(x)) }
 
