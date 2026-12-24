@@ -152,7 +152,7 @@ impl Bo {
     /// Chu thuong trong cong thuc, ke ca tieng Viet
     fn chu(&mut self, t: &str) -> R<B> {
         let mut o = vec![]; let t = &crate::viet::ghep(t);
-        let viet = crate::viet::co_viet(t); if viet && !crate::viet::co_font() { return Err("có chữ tiếng Việt trong công thức nhưng máy chưa cài phần tiếng Việt: chạy lại bộ cài MT Nhanh và để dấu tích \"Cài tiếng Việt cho MathType\"".into()) }
+        let viet = crate::viet::co_viet(t); if viet && !crate::viet::co_font() { return Err("có chữ tiếng Việt trong công thức nhưng máy chưa cài phần tiếng Việt: chạy lại bộ cài TDE Tools và để dấu tích \"Cài tiếng Việt cho MathType\"".into()) }
         for c in t.chars() {
             if let (true, Some((f, k))) = (viet, crate::viet::o_chu(if c == '\u{a0}' || c.is_ascii_control() { ' ' } else { c })) { o.extend(self.ext(8 + f as u8, 0, c as u16, k)); continue; }
             if c.is_ascii() && !c.is_ascii_control() { o.extend(ch(0x81, c as u16, c as u8, 0, &[])) }

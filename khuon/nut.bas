@@ -15,6 +15,14 @@ Public Sub MTNhanh_Theo(control As Object)
     MTNhanh_TheoChu
 End Sub
 
+Public Sub MTNhanh_Form(control As Object)
+    MTNhanh_Format
+End Sub
+
+Public Sub MTNhanh_Format()
+    Lam " --format"
+End Sub
+
 Public Sub MTNhanh_Chay()
     Lam ""
 End Sub
@@ -36,7 +44,7 @@ Private Sub Lam(them As String)
     If LCase$(Right$(f, 5)) <> ".docx" Then Bao "Chỉ sửa được file .docx. Hãy lưu lại thành .docx rồi bấm lại.": Exit Sub
     If InStr(f, "://") > 0 Then Bao "File đang nằm trên OneDrive/SharePoint. Hãy lưu một bản về máy rồi bấm lại.": Exit Sub
     If d.ReadOnly Then Bao "File đang mở ở chế độ chỉ đọc nên không sửa được.": Exit Sub
-    If Not CreateObject("Scripting.FileSystemObject").FileExists(EXE()) Then Bao "Không tìm thấy MT-Nhanh.exe. Hãy cài lại MT Nhanh.": Exit Sub
+    If Not CreateObject("Scripting.FileSystemObject").FileExists(EXE()) Then Bao "Không tìm thấy TDE Tools. Hãy cài lại.": Exit Sub
     dangChay = True: tg = Timer: ma = 2
     On Error GoTo LoiLuu
     If Not d.Saved Then d.Save
@@ -83,7 +91,7 @@ LoiLuu:
     Exit Sub
 LoiChay:
     l = Err.Description
-    Bao "Không chạy được MT-Nhanh.exe, file chưa sửa." & vbCr & l
+    Bao "Không chạy được TDE Tools, file chưa sửa." & vbCr & l
     Resume MoLai
 LoiMo:
     l = Err.Description: dangChay = False
@@ -92,7 +100,7 @@ LoiMo:
 End Sub
 
 Private Sub Bao(s As String)
-    CreateObject("WScript.Shell").Popup s, 0, "MT Nhanh", 48
+    CreateObject("WScript.Shell").Popup s, 0, "TDE Tools", 48
 End Sub
 
 Private Function EXE() As String

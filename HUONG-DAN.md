@@ -1,16 +1,16 @@
-# MT Nhanh
+# TDE Tools
 
 Tác giả: **GillHoang (Hoàng Hải Anh)**. Báo lỗi: [Facebook](https://www.facebook.com/gdtamduc.gillhoang), gửi kèm file Word bị lỗi và ảnh chụp thông báo.
 
 ## Cài
 
-Chạy `MT-Nhanh-Setup-v2026.12.7.exe`, để nguyên dấu tích **Cài tiếng Việt cho MathType**, bấm **Cài đặt**. Cài cho riêng người dùng, không cần quyền quản trị. Đóng hết Word rồi mở lại. Chưa thấy nút thì có Word chạy ngầm: khởi động lại máy.
+Chạy `TDE-Tools-Setup-v2026.12.9.exe`, để nguyên dấu tích **Cài tiếng Việt cho MathType**, bấm **Cài đặt**. Cài cho riêng người dùng, không cần quyền quản trị. Đóng hết Word rồi mở lại. Chưa thấy nút thì có Word chạy ngầm: khởi động lại máy.
 
-Gỡ: Settings > Apps > MT Nhanh > Uninstall. File Word và bản sao lưu được giữ nguyên.
+Gỡ: Settings > Apps > TDE Tools > Uninstall. File Word và bản sao lưu được giữ nguyên.
 
 ## Cập nhật
 
-Mở **MT Nhanh** ở Desktop. Có bản mới thì hiện cửa sổ hỏi: đóng hết Word rồi bấm **Cập nhật ngay** (bấm **Để sau** thì nút **Cập nhật** vẫn nằm sẵn ở phía trên), chương trình tự tải, tự cài và mở lại. Khi sửa công thức trong Word, mỗi bản mới được nhắc một lần. Không có mạng thì chương trình vẫn dùng bình thường.
+Mở **TDE Tools** ở Desktop. Có bản mới thì hiện cửa sổ hỏi: đóng hết Word rồi bấm **Cập nhật ngay** (bấm **Để sau** thì nút **Cập nhật** vẫn nằm sẵn ở phía trên), chương trình tự tải, tự cài và mở lại. Khi sửa công thức trong Word, mỗi bản mới được nhắc một lần. Không có mạng thì chương trình vẫn dùng bình thường.
 
 Bản 2026.12.4 trở về trước chưa có nút này: tải và chạy bộ cài mới một lần, từ đó về sau chỉ cần bấm nút.
 
@@ -21,6 +21,35 @@ Mở file, bấm **Chuẩn Euclid 12** ở cuối thẻ Home. Word tự lưu, đ
 Xong thì hiện cửa sổ kết quả: mất bao nhiêu giây (từ lúc bấm đến lúc file mở lại), bao nhiêu công thức, bao nhiêu ký tự (tính cả dấu cách, không tính công thức và đầu trang, chân trang) và những chỗ cần xem lại.
 
 Ngoặc gõ trần `( )`, `[ ]`, `{ }`, nửa khoảng `[a;b)`, `(a;b]` và `|x|` trong công thức tự thành khuôn ngoặc MathType, cao theo nội dung. Ngoặc gõ ngoài công thức (chữ Word) thì giữ nguyên.
+
+## Format cả file theo form Tâm Đức
+
+Gõ câu hỏi thô vào file Word trắng, bấm **Format** ở cuối thẻ Home. Chương trình đổi công thức sang MathType rồi xếp mọi câu vào đúng form.
+
+Ghi thẻ ngay sau số câu:
+
+| Gõ | Ra |
+|---|---|
+| `Câu 1: [TN] ...` rồi `A. ... B. ... C. ... D. ...` | trắc nghiệm, bốn phương án tự chia 1, 2 hoặc 4 dòng theo độ dài |
+| `Câu 2: [DS] ...` rồi `a) ... b) ... c) ... d) ...` | đúng sai, đề nền hồng |
+| `Câu 3: [TLN] ...` | trả lời ngắn |
+| `Câu 4: [TL] ...` | tự luận, các ý a) b) chia hai cột |
+| `Chương V: Giới hạn` ở đầu file | băng tên chương |
+| `Bài 1: Luỹ thừa` ở đầu file | tên bài |
+| `[DẠNG] Tính giới hạn`, hoặc dòng `Dạng 1: ...`, `Phần I: ...` | thanh đen |
+| `[LT] Điều kiện của cơ số` | khung lý thuyết |
+
+- Số câu tự đánh lại. Gõ lại `Câu 1` thì đếm lại từ 1.
+- Không ghi thẻ thì chương trình tự đoán theo tên phần và nội dung, rồi báo có bao nhiêu câu phải đoán.
+- Trang cuối có sẵn khung **Trả lời**, bảng dòng chấm, khung thông tin học sinh. Copy vào câu nào cần rồi xoá trang đó trước khi in. Chương trình không tự thêm khung vào câu.
+- Bấm **Format** lần nữa được: câu đã đúng form được để yên (kể cả màu, cách dòng bạn chỉnh tay), chỉ câu mới gõ thêm được xếp vào form. Muốn xếp lại một câu cũ thì gõ thẻ, ví dụ `[TN]`, vào đầu câu đó.
+- Phương án được tô đỏ, tô nền hoặc gạch chân (đáp án đúng) thì chữ A, B, C, D được gạch chân.
+- Câu nằm trong bảng được giữ nguyên, chưa format.
+- Font, cỡ chữ, màu cũ của file được bỏ hết để theo form. Bản cũ nằm trong `Sao lưu MathType`.
+
+Làm nhiều file: mở **TDE Tools** ở Desktop, đánh dấu ô **Format theo form Tâm Đức** rồi bấm **Sửa**.
+
+Lưu PDF: lệnh Save as PDF của Word có thể làm mất ngoặc nhỏ trong công thức (file Word vẫn đủ). Hãy in bằng máy in **Microsoft Print to PDF**.
 
 ## Đổi màu, cỡ chữ công thức
 
@@ -35,7 +64,7 @@ Công thức dài hơn dòng (hoặc hơn ô bảng) được liệt kê kèm v�
 Gõ Unikey Unicode bình thường ngay trong `$...$`, rồi bấm **Chuẩn Euclid 12**: `$x=1 hoặc x=2$`, `$V_{chóp}$`, `\begin{cases} x^2 & nếu x\ge 0 \\ ... \end{cases}`.
 
 - Từ có dấu và các từ không dấu đứng cạnh nó ("không gian mẫu") tự thành chữ. Cụm không có dấu nào ("khi", "hay") thì gõ `\text{ khi }`.
-- Chữ hiện bằng Palatino Linotype có sẵn trong Windows, nên máy không cài MT Nhanh vẫn xem và in đúng.
+- Chữ hiện bằng Palatino Linotype có sẵn trong Windows, nên máy không cài TDE Tools vẫn xem và in đúng.
 - Gõ chữ Việt thẳng vào cửa sổ MathType vẫn không được. Mở công thức ra sửa phần toán thì được; sửa xong bấm lại **Chuẩn Euclid 12**.
 - Máy không cài tiếng Việt: công thức có chữ Việt được giữ nguyên và báo ra.
 
@@ -45,7 +74,7 @@ Gõ Unikey Unicode bình thường ngay trong `$...$`, rồi bấm **Chuẩn Euc
 
 ## Sửa nhiều file một lúc
 
-1. Mở `MT-Nhanh.exe`, kéo file `.docx` hoặc cả thư mục vào (hoặc bấm **Thêm file...**).
+1. Mở **TDE Tools** ở Desktop, kéo file `.docx` hoặc cả thư mục vào (hoặc bấm **Thêm file...**).
 2. Bấm **Sửa**. Mọi công thức ra MathType, font Euclid 12, sửa thẳng vào file đó.
 
 - Bản gốc được chép vào thư mục `Sao lưu MathType` nằm cạnh file, tên kèm ngày giờ, trước khi sửa. Không sao lưu được thì không sửa.
@@ -65,4 +94,4 @@ Tự nhận trong cùng một file: TeX (`$..$`, `$$..$$`, `\(..\)`, `\[..\]`), 
 - Tiếng Việt: `src/viet.rs`. MathType chỉ vẽ được bảng mã Tây Âu, nên mỗi chữ Việt nằm ở một ô của font riêng MTNhanhViet / MTNhanhHoa (dựng từ STIX, giấy phép SIL OFL, độ rộng theo Palatino); ảnh trong Word được đổi sang Palatino Linotype. `khuon/tao-font-viet.py` sinh font và `src/bangviet.rs`. Sửa độ rộng thì phải đổi tên font, vì MathType đang mở còn nhớ độ rộng cũ. Cài im lặng không kèm tiếng Việt: `--cai --im --khong-viet`.
 - Cập nhật: `src/capnhat.rs` hỏi bản phát hành mới nhất trên GitHub (tag `v<bản>`, đính kèm đúng một file `.exe`), không gửi thông tin nào của người dùng, và chỉ chạy file khi mã SHA-256 khớp với mã GitHub công bố.
 - Ngoặc và màu sửa ngay trên mã MTEF: `src/ngoac.rs`. Màu, cỡ chữ, độ rộng dòng của Word: `src/kieu.rs`. Khuôn `\iint`, `\oint` và `\bigcup` không cận làm MT6.dll sập, đừng thêm.
-- Biên dịch lại: `cargo build --release`. Bộ cài chính là file exe đó đổi tên thành `MT-Nhanh-Setup-v<bản>.exe`. Đổi số bản ở `Cargo.toml` và `khuon/app.rc` (dịch lại bằng `rc /fo app.res app.rc`).
+- Biên dịch lại: `cargo build --release`. Bộ cài chính là file exe đó đổi tên thành `TDE-Tools-Setup-v<bản>.exe`. Đổi số bản ở `Cargo.toml` và `khuon/app.rc` (dịch lại bằng `rc /fo app.res app.rc`).

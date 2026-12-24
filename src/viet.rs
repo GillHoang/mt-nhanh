@@ -1,5 +1,5 @@
 //! Chu Viet trong cong thuc. MathType chi ve duoc bang ma Tay Au, nen moi chu Viet nam o mot o cua font rieng (be rong lay theo Palatino Linotype).
-//! Anh trong Word thi doi sang Palatino Linotype that cua Windows: may khong cai MT Nhanh van xem va in dung.
+//! Anh trong Word thi doi sang Palatino Linotype that cua Windows: may khong cai TDE Tools van xem va in dung.
 use crate::{bangviet::BANG, taicho::w};
 use std::{fs, path::PathBuf, ptr::null_mut, sync::OnceLock};
 use windows_sys::Win32::{Graphics::Gdi::*, System::Registry::*, UI::WindowsAndMessaging::*};

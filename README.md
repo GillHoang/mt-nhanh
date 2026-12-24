@@ -1,4 +1,6 @@
-# MT Nhanh
+# TDE Tools
+
+*(trước đây tên là MT Nhanh)*
 
 Đưa mọi công thức trong file Word (`$TeX$`, Equation của Word, Equation Editor 3.0, MathType khác font) về **MathType, font Euclid 12**, chỉ bằng một nút bấm. Gõ được **tiếng Việt có dấu** ngay trong công thức, điều MathType vốn không làm được.
 
@@ -15,14 +17,15 @@
 
 ## Cài và dùng
 
-Tải `MT-Nhanh-Setup-v….exe` ở mục **Releases**, đóng hết Word rồi chạy. Trong Word: lưu file, bấm **Chuẩn Euclid 12** ở cuối thẻ Home. Chi tiết: [HUONG-DAN.md](HUONG-DAN.md).
+Tải `TDE-Tools-Setup-v….exe` ở mục **Releases**, đóng hết Word rồi chạy. Trong Word: lưu file, bấm **Chuẩn Euclid 12** ở cuối thẻ Home. Chi tiết: [HUONG-DAN.md](HUONG-DAN.md).
 
 Ngoài ra:
 
+- Nút **Format**: từ file chỉ có câu hỏi (`Câu 1: [TN] ...`, `[DS]`, `[TLN]`, `[TL]`) xếp thành file đúng form Tâm Đức, công thức MathType luôn.
 - Ngoặc gõ trần `( )`, `[ ]`, `|x|` tự thành khuôn ngoặc MathType, cao theo nội dung.
 - Nút **Theo màu, cỡ chữ**: công thức lấy màu và cỡ chữ đang đặt trong Word.
 - Báo công thức dài hơn dòng hoặc hơn ô bảng.
-- Có bản mới thì hiện nút **Cập nhật** trong cửa sổ MT Nhanh. Chương trình chỉ hỏi GitHub số bản mới nhất, không gửi thông tin của bạn.
+- Có bản mới thì hiện nút **Cập nhật** trong cửa sổ TDE Tools. Chương trình chỉ hỏi GitHub số bản mới nhất, không gửi thông tin của bạn.
 
 Bộ cài chưa có chữ ký số nên Windows SmartScreen có thể cảnh báo.
 
@@ -34,11 +37,11 @@ Cần Rust (MSVC):
 cargo build --release
 ```
 
-File `target/release/mt-nhanh.exe` là chương trình; đổi tên thành `MT-Nhanh-Setup-v<bản>.exe` thì nó là bộ cài.
+File `target/release/mt-nhanh.exe` là chương trình; đổi tên thành `TDE-Tools-Setup-v<bản>.exe` thì nó là bộ cài.
 
 ## Tiếng Việt hoạt động thế nào
 
-MathType chỉ vẽ được bảng mã Tây Âu nên `ế`, `ộ`, `ữ`… thành `?`. MT Nhanh đặt mỗi chữ Việt vào một ô của hai font riêng (MTNhanhViet, MTNhanhHoa) để MathType dàn trang, rồi đổi ảnh trong Word sang Palatino Linotype có sẵn của Windows. Nhờ vậy máy không cài MT Nhanh vẫn xem và in đúng. Xem `src/viet.rs`.
+MathType chỉ vẽ được bảng mã Tây Âu nên `ế`, `ộ`, `ữ`… thành `?`. TDE Tools đặt mỗi chữ Việt vào một ô của hai font riêng (MTNhanhViet, MTNhanhHoa) để MathType dàn trang, rồi đổi ảnh trong Word sang Palatino Linotype có sẵn của Windows. Nhờ vậy máy không cài TDE Tools vẫn xem và in đúng. Xem `src/viet.rs`.
 
 ## Tác giả và báo lỗi
 
@@ -51,5 +54,7 @@ Gặp lỗi, liên hệ qua Facebook: https://www.facebook.com/gdtamduc.gillhoan
 Mã nguồn: [GPL-3.0](LICENSE). Bạn được dùng, sửa và phát hành lại; bản sửa đem phát hành cũng phải mở mã theo GPL-3.0.
 
 Font `khuon/viet0.ttf`, `khuon/viet1.ttf` dựng từ STIX Fonts, theo SIL Open Font License 1.1: [khuon/viet-OFL.txt](khuon/viet-OFL.txt).
+
+File mẫu `khuon/form.docx` (logo, băng tên, khung) là của Hệ Thống Giáo Dục Tâm Đức, không thuộc GPL-3.0. Muốn dùng form riêng thì thay file này rồi biên dịch lại.
 
 MathType là nhãn hiệu của Wiris / Design Science; Word là nhãn hiệu của Microsoft. Dự án này không liên kết với các hãng trên.

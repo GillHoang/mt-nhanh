@@ -146,7 +146,7 @@ impl TaiLieu {
         let (mut moi, mut thay, mut them): (_, HashMap<String, Vec<u8>>, Vec<(String, Vec<u8>)>) = (0usize, HashMap::new(), vec![]);
         let mut ole: Vec<(String, &Vec<u8>)> = vec![]; let mut bo_rels: Vec<String> = vec![]; let mut con_lai: HashSet<String> = HashSet::new();
         for p in self.phan.iter().filter(|p| !p.viec.is_empty()) {
-            let c = Cay::doc(&p.xml)?; let mut sua: Vec<Sua> = vec![]; let mut rel = String::new(); let mut rid = "rIdMt".to_string(); while p.rels.contains(&rid) { rid.push('n') }       // file da qua MT Nhanh mot lan: khong duoc trung ten lien ket cu
+            let c = Cay::doc(&p.xml)?; let mut sua: Vec<Sua> = vec![]; let mut rel = String::new(); let mut rid = "rIdMt".to_string(); while p.rels.contains(&rid) { rid.push('n') }       // file da qua TDE Tools mot lan: khong duoc trung ten lien ket cu
             let mut anh: HashMap<&[u8], String> = HashMap::new(); let mut cu: Vec<String> = vec![];
             let mut khung = p.xml.contains(r#"id="_x0000_t75""#);
             let ids: HashSet<&str> = Regex::new(r#"_x0000_i(\d+)"#).unwrap().find_iter(&p.xml).map(|m| m.as_str()).collect(); let mut so = 5000 + 20000 * thay.len();

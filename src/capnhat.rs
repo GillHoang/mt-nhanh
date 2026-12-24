@@ -4,6 +4,7 @@ use regex::Regex;
 use std::{fs, path::PathBuf, ptr::{null, null_mut}, time::{SystemTime, UNIX_EPOCH}};
 use windows_sys::Win32::{Networking::WinHttp::*, Security::Cryptography::{BCryptHash, BCRYPT_SHA256_ALG_HANDLE}};
 
+// Kho van ten mt-nhanh: ban cu chi nhan dia chi nay, doi ten kho la nguoi dang dung het cap nhat duoc
 const API: &str = "https://api.github.com/repos/GillHoang/mt-nhanh/releases/latest";
 const TOI_DA: usize = 64 << 20;
 
@@ -22,7 +23,7 @@ fn tai(url: &str, tien: impl Fn(usize, usize)) -> Result<Vec<u8>, String> {
     let loi = || "Không tải được. Hãy kiểm tra mạng rồi thử lại.".to_string();
     let (may, duong) = url.strip_prefix("https://").and_then(|x| x.split_once('/')).ok_or_else(loi)?;
     unsafe {
-        let s = H(WinHttpOpen(w("MT-Nhanh").as_ptr(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, null(), null(), 0)); if s.0.is_null() { return Err(loi()); }
+        let s = H(WinHttpOpen(w("TDE-Tools").as_ptr(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, null(), null(), 0)); if s.0.is_null() { return Err(loi()); }
         WinHttpSetTimeouts(s.0, 8000, 8000, 15000, 30000);
         let c = H(WinHttpConnect(s.0, w(may).as_ptr(), INTERNET_DEFAULT_HTTPS_PORT, 0)); if c.0.is_null() { return Err(loi()); }
         let r = H(WinHttpOpenRequest(c.0, w("GET").as_ptr(), w(&format!("/{duong}")).as_ptr(), null(), null(), null(), WINHTTP_FLAG_SECURE)); if r.0.is_null() { return Err(loi()); }
