@@ -4,7 +4,7 @@ Tác giả: **GillHoang (Hoàng Hải Anh)**. Báo lỗi: [Facebook](https://www
 
 ## Cài
 
-Chạy `TDE-Tools-Setup-v2026.12.13.exe`, để nguyên dấu tích **Cài tiếng Việt cho MathType**, bấm **Cài đặt**. Cài cho riêng người dùng, không cần quyền quản trị. Đóng hết Word rồi mở lại. Chưa thấy nút thì có Word chạy ngầm: khởi động lại máy.
+Chạy `TDE-Tools-Setup-v2026.12.14.exe`, để nguyên dấu tích **Cài tiếng Việt cho MathType**, bấm **Cài đặt**. Cài cho riêng người dùng, không cần quyền quản trị. Đóng hết Word rồi mở lại. Chưa thấy nút thì có Word chạy ngầm: khởi động lại máy.
 
 Gỡ: Settings > Apps > TDE Tools > Uninstall. File Word và bản sao lưu được giữ nguyên.
 
