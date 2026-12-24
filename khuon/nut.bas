@@ -23,6 +23,14 @@ Public Sub MTNhanh_Format()
     Lam " --format"
 End Sub
 
+Public Sub MTNhanh_DanhDauNguon(control As Object)
+    MTNhanh_Nguon
+End Sub
+
+Public Sub MTNhanh_Nguon()
+    Lam " --nguon"
+End Sub
+
 Public Sub MTNhanh_Chay()
     Lam ""
 End Sub
@@ -45,7 +53,16 @@ Private Sub Lam(them As String)
     If InStr(f, "://") > 0 Then Bao "File đang nằm trên OneDrive/SharePoint. Hãy lưu một bản về máy rồi bấm lại.": Exit Sub
     If d.ReadOnly Then Bao "File đang mở ở chế độ chỉ đọc nên không sửa được.": Exit Sub
     If Not CreateObject("Scripting.FileSystemObject").FileExists(EXE()) Then Bao "Không tìm thấy TDE Tools. Hãy cài lại.": Exit Sub
-    dangChay = True: tg = Timer: ma = 2
+    dangChay = True: ma = 2
+    ' hoi ten nguon truoc, thoi thi khong dong file
+    If them = " --nguon" Then
+        On Error GoTo LoiLuu
+        If Not d.Saved Then d.Save
+        If Not d.Saved Then GoTo Xong
+        On Error GoTo LoiHoi
+        If ChoXong("--hoi-nguon """ & f & """") <> 0 Then GoTo Xong
+    End If
+    tg = Timer
     On Error GoTo LoiLuu
     If Not d.Saved Then d.Save
     If Not d.Saved Then GoTo Xong
@@ -58,13 +75,7 @@ Private Sub Lam(them As String)
     d.Close wdDoNotSaveChanges
     Set d = Nothing
     On Error GoTo LoiChay
-    Dim p As Object
-    Set p = CreateObject("WScript.Shell").Exec("""" & EXE() & """ --word """ & f & """" & them & " --sau")
-    Do While p.Status = 0
-        DoEvents
-        Sleep 40
-    Loop
-    ma = p.ExitCode
+    ma = ChoXong("--word """ & f & """" & them & " --sau")
 MoLai:
     On Error GoTo LoiMo
     Application.ScreenUpdating = False
@@ -85,6 +96,10 @@ MoLai:
 Xong:
     dangChay = False
     Exit Sub
+LoiHoi:
+    l = Err.Description: dangChay = False
+    Bao "Không chạy được TDE Tools, file chưa sửa." & vbCr & l
+    Exit Sub
 LoiLuu:
     l = Err.Description: dangChay = False
     Bao "Không lưu hoặc đóng được file nên chưa sửa gì." & vbCr & l
@@ -98,6 +113,16 @@ LoiMo:
     Application.ScreenUpdating = True
     Bao "Không mở lại được file, hãy mở bằng tay:" & vbCr & f & vbCr & l
 End Sub
+
+Private Function ChoXong(lenh As String) As Long
+    Dim p As Object
+    Set p = CreateObject("WScript.Shell").Exec("""" & EXE() & """ " & lenh)
+    Do While p.Status = 0
+        DoEvents
+        Sleep 40
+    Loop
+    ChoXong = p.ExitCode
+End Function
 
 Private Sub Bao(s As String)
     CreateObject("WScript.Shell").Popup s, 0, "TDE Tools", 48

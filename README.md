@@ -22,6 +22,7 @@ Tải `TDE-Tools-Setup-v….exe` ở mục **Releases**, đóng hết Word rồi
 Ngoài ra:
 
 - Nút **Format**: từ file chỉ có câu hỏi (`Câu 1: [TN] ...`, `[DS]`, `[TLN]`, `[TL]`) xếp thành file đúng form Tâm Đức, công thức MathType luôn.
+- Nút **Đánh dấu nguồn**: ghi nguồn đề, ví dụ **(GK2 25-26 THPT Duy Tân)**, vào đầu mỗi câu, tên lấy theo tên file; chọn một nguồn trong danh sách để đổi hoặc xoá hàng loạt.
 - Ngoặc gõ trần `( )`, `[ ]`, `|x|` tự thành khuôn ngoặc MathType, cao theo nội dung.
 - Nút **Theo màu, cỡ chữ**: công thức lấy màu và cỡ chữ đang đặt trong Word.
 - Báo công thức dài hơn dòng hoặc hơn ô bảng.

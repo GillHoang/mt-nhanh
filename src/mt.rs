@@ -47,10 +47,35 @@ fn cho_tam() -> Result<PathBuf, String> {
 /// Cong thuc da dung Euclid 12 san
 pub fn chuan(m: &[u8]) -> bool { m.len() > PHAN_DAU.len() && m[..KIEU] == PHAN_DAU[..KIEU] && m[KIEU + 1..PHAN_DAU.len()] == PHAN_DAU[KIEU + 1..] }
 
+/// MathType chay ngam ma chuong trinh mo ra no da tat (vi du TDE Tools bi tat ngang luc dang ve)
+fn bo_roi() -> Vec<u32> {
+    use windows_sys::Win32::{Foundation::{CloseHandle as Dong, FILETIME, HWND, INVALID_HANDLE_VALUE, LPARAM}, System::{Diagnostics::ToolHelp::*, Threading::*}, UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, IsWindowVisible}};
+    unsafe extern "system" fn hien(h: HWND, v: LPARAM) -> i32 { if IsWindowVisible(h) != 0 { let mut p = 0; GetWindowThreadProcessId(h, &mut p); (*(v as *mut Vec<u32>)).push(p) } 1 }
+    unsafe fn sinh(p: u32) -> Option<u64> { let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, p); if h.is_null() { return None; } let mut t: [FILETIME; 4] = std::mem::zeroed(); let [a, b, c, d] = &mut t; let ok = GetProcessTimes(h, a, b, c, d) != 0; let song = WaitForSingleObject(h, 0) != 0; Dong(h); (ok && song).then(|| (t[0].dwHighDateTime as u64) << 32 | t[0].dwLowDateTime as u64) }
+    unsafe {
+        let s = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0); if s == INVALID_HANDLE_VALUE { return vec![]; } let mut e: PROCESSENTRY32W = std::mem::zeroed(); e.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32; let (mut ds, mut song) = (vec![], std::collections::HashSet::new()); let mut co = Process32FirstW(s, &mut e);
+        while co != 0 { song.insert(e.th32ProcessID); let t = String::from_utf16_lossy(&e.szExeFile); if t.split('\0').next().unwrap_or("").eq_ignore_ascii_case("MathType.exe") { ds.push((e.th32ProcessID, e.th32ParentProcessID)) } co = Process32NextW(s, &mut e); } Dong(s);
+        if ds.is_empty() { return vec![]; } let mut thay: Vec<u32> = vec![]; EnumWindows(Some(hien), &mut thay as *mut _ as LPARAM);
+        // so cua chuong trinh me co the da cap cho chuong trinh khac mo sau
+        ds.into_iter().filter(|&(p, me)| !thay.contains(&p) && sinh(p).is_some_and(|t| !song.contains(&me) || sinh(me).is_some_and(|m| m > t))).map(|x| x.0).collect()
+    }
+}
+/// MathType bo roi ma ket thi moi lan ve deu treo 10 giay roi sap trong MT6.dll: cho tien trinh con noi thu, hong moi tat no
+fn go_ket() {
+    let v = bo_roi(); if v.is_empty() { return; } let Ok(exe) = std::env::current_exe() else { return };
+    use std::os::windows::process::CommandExt; let Ok(mut c) = std::process::Command::new(exe).arg("--thu-mt").creation_flags(0x0800_0000).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn() else { return };
+    let t = std::time::Instant::now(); while t.elapsed().as_secs() < 4 { match c.try_wait() { Ok(Some(m)) if m.success() => return, Ok(None) => std::thread::sleep(std::time::Duration::from_millis(30)), _ => break } } let _ = c.kill(); let _ = c.wait();
+    use windows_sys::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE};
+    for p in bo_roi().into_iter().filter(|p| v.contains(p)) { unsafe { let h = OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, 0, p) as *mut c_void; if !h.is_null() { TerminateProcess(h as _, 1); WaitForSingleObject(h, 3000); CloseHandle(h); } } }
+}
+
 impl May {
-    pub fn mo() -> Result<Self, String> {
+    pub fn mo() -> Result<Self, String> { Self::mo_(false) }
+    /// Tien trinh con: chi noi thu, me dang giu khoa nen khong cho khoa
+    pub fn thu() -> bool { Self::mo_(true).is_ok() }
+    fn mo_(thu: bool) -> Result<Self, String> {
         unsafe {
-            let khoa = CreateMutexW(std::ptr::null_mut(), 0, w("TamDucMathType").as_ptr());
+            let khoa = CreateMutexW(std::ptr::null_mut(), 0, w(if thu { "TamDucMathTypeThu" } else { "TamDucMathType" }).as_ptr());
             if WaitForSingleObject(khoa, 1500) == 0x102 { println!("  Đang chờ lệnh khác dùng MathType xong..."); WaitForSingleObject(khoa, u32::MAX); }
             let mut m = May { h: std::ptr::null_mut(), khoa, eqn: std::mem::transmute::<usize, FEqn>(1), dim: std::mem::transmute::<usize, _>(1), tam: PathBuf::new(), noi: false };
             let dll = thu_muc().join("System").join("64").join("MT6.dll");
@@ -62,6 +87,7 @@ impl May {
             m.eqn = std::mem::transmute::<*mut c_void, FEqn>(m.ham("MTXFormEqn")?);
             m.dim = std::mem::transmute::<*mut c_void, _>(m.ham("MTGetLastDimension")?);
             let noi: unsafe extern "system" fn(i16, i16) -> i32 = std::mem::transmute(m.ham("MTAPIConnect")?);
+            if !thu { go_ket() }
             let r = noi(0, 30);
             if r != 0 { return Err(format!("Không kết nối được MathType (mã {r})")); }
             m.noi = true;

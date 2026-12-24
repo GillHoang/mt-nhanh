@@ -26,7 +26,8 @@ impl Loai {
 /// Kieu chu duoc giu lai; font, co, mau cua file goc bo het
 #[derive(Clone, Default, PartialEq)]
 struct St { b: bool, i: bool, u: bool, gach: bool, an: bool, dung: u8, font: String, /// to do hay to nen: thuong la danh dau dap an dung
-    dau: bool }
+    dau: bool, /// nguon de "(GK2 25-26 THPT ...)" dau cau: dam, xanh la
+    nguon: bool }
 /// Cong thuc, hinh: XML da doi lien ket sang file moi
 struct Vat { xml: String, rong: f64, hinh: bool, noi: bool, /// cong thuc MathType khong co chu nao: chi la may o vuong de dien dap an
     o_trong: bool }
@@ -128,9 +129,9 @@ impl<'a> Nhap<'a> {
 
 // ---------------------------------------------------------------- danh so tu dong cua Word
 #[derive(Default)]
-struct So { num: HashMap<String, (String, HashMap<String, i64>)>, cap: HashMap<(String, String), (String, String, i64)>, dem: HashMap<(String, u8), i64>, da: HashSet<String> }
+pub struct So { num: HashMap<String, (String, HashMap<String, i64>)>, cap: HashMap<(String, String), (String, String, i64)>, dem: HashMap<(String, u8), i64>, da: HashSet<String> }
 impl So {
-    fn doc(s: &str) -> Self {
+    pub fn doc(s: &str) -> Self {
         let mut o = So::default(); let Ok(c) = Cay::doc(s) else { return o }; let v = |i: usize, t: &str| c.con(i, t).and_then(|x| c.tt(x, "w:val"));
         for i in 1..c.n.len() { match c.ten(i) {
             "w:abstractNum" => { let a = c.tt(i, "w:abstractNumId").unwrap_or_default(); for &l in &c.n[i].con { if c.ten(l) == "w:lvl" { o.cap.insert((a.clone(), c.tt(l, "w:ilvl").unwrap_or_default()), (v(l, "w:numFmt").unwrap_or("decimal".into()), v(l, "w:lvlText").unwrap_or_default(), v(l, "w:start").and_then(|x| x.parse().ok()).unwrap_or(1))); } } }
@@ -139,7 +140,7 @@ impl So {
         o
     }
     /// Nhan cua doan ke tiep trong danh sach: "Câu 3.", "a)", "•"
-    fn nhan(&mut self, id: &str, cap: &str) -> Option<String> {
+    pub fn nhan(&mut self, id: &str, cap: &str) -> Option<String> {
         let (a, g) = self.num.get(id)?.clone(); let n: u8 = cap.parse().ok()?; let (kieu, mau, dau) = self.cap.get(&(a.clone(), cap.to_string()))?.clone();
         if self.da.insert(id.into()) { for (l, x) in g { if let Ok(l) = l.parse() { self.dem.insert((a.clone(), l), x - 1); } } }
         *self.dem.entry((a.clone(), n)).or_insert(dau - 1) += 1; for l in n + 1..9 { self.dem.remove(&(a.clone(), l)); }
@@ -156,8 +157,8 @@ fn so_kieu(n: i64, f: &str) -> String {
 
 // ---------------------------------------------------------------- doc file goc
 #[derive(Default)]
-struct Kieu { ten: HashMap<String, String>, so: HashMap<String, (String, String)> }
-fn doc_kieu(s: &str) -> Kieu {
+pub struct Kieu { ten: HashMap<String, String>, pub so: HashMap<String, (String, String)> }
+pub fn doc_kieu(s: &str) -> Kieu {
     let mut k = Kieu::default(); let Ok(c) = Cay::doc(s) else { return k }; let mut nen: HashMap<String, String> = HashMap::new(); let v = |i: usize, t: &str| c.con(i, t).and_then(|x| c.tt(x, "w:val"));
     for i in 1..c.n.len() { if c.ten(i) == "w:style" { let id = c.tt(i, "w:styleId").unwrap_or_default(); if let Some(t) = v(i, "w:name") { k.ten.insert(id.clone(), t.to_lowercase()); } if let Some(b) = v(i, "w:basedOn") { nen.insert(id.clone(), b); } if let Some(n) = c.con(i, "w:pPr").and_then(|p| c.con(p, "w:numPr")) { if let Some(x) = v(n, "w:numId") { k.so.insert(id, (x, v(n, "w:ilvl").unwrap_or("0".into()))); } } } }
     for id in k.ten.keys().cloned().collect::<Vec<_>>() { let mut x = id.clone(); for _ in 0..12 { if let Some(n) = k.so.get(&x).cloned() { k.so.insert(id.clone(), n); break; } match nen.get(&x) { Some(b) => x = b.clone(), None => break } } }
@@ -231,7 +232,7 @@ impl Doc<'_, '_> {
                     let v = |t: &str| c.con(q, t).and_then(|x| c.tt(x, "w:val")); let mau = v("w:color").and_then(|x| u32::from_str_radix(&x, 16).ok()).unwrap_or(0);
                     s = St { b: bat(c, q, "w:b"), i: bat(c, q, "w:i"), u: bat(c, q, "w:u"), gach: bat(c, q, "w:strike"), an: bat(c, q, "w:vanish"), dung: match v("w:vertAlign").as_deref() { Some("superscript") => 1, Some("subscript") => 2, _ => 0 },
                         font: c.con(q, "w:rFonts").and_then(|x| c.tt(x, "w:ascii").or_else(|| c.tt(x, "w:hAnsi"))).filter(|x| ["symbol", "wingdings", "webdings", "font awesome", "mt extra"].iter().any(|k| x.to_lowercase().starts_with(k))).unwrap_or_default(),
-                        dau: bat(c, q, "w:highlight") || (mau >> 16 >= 0xc0 && (mau >> 8 & 255) < 0x50 && (mau & 255) < 0x50) };
+                        nguon: false, dau: bat(c, q, "w:highlight") || (mau >> 16 >= 0xc0 && (mau >> 8 & 255) < 0x50 && (mau & 255) < 0x50) };
                     if let Some(p) = c.con(q, "w:position") { vtri = c.tho(p).into() }
                 }
                 let s = Rc::new(s); let ky = |c: char| Tok { c, st: s.clone(), vat: None };
@@ -432,7 +433,7 @@ impl Viet {
             if let Some(v) = &t[i].vat { o += &v.xml; self.vat += 1; i += 1; continue; }
             if t[i].c == '\t' { o += TAB; i += 1; continue; }
             let mut j = i; while j < t.len() && t[j].vat.is_none() && t[j].c != '\t' && (rpr.is_some() || t[j].st == t[i].st) { j += 1 }
-            let s = &t[i].st; let p = rpr.map_or_else(|| format!("<w:rPr>{}{}{}{}{}{}{}</w:rPr>", if s.font.is_empty() { PAL.into() } else { format!(r#"<w:rFonts w:ascii="{0}" w:hAnsi="{0}"/>"#, thoat(&s.font)) }, if s.b { "<w:b/><w:bCs/>" } else { "" }, if s.i { "<w:i/><w:iCs/>" } else { "" }, if s.gach { "<w:strike/>" } else { "" }, if s.an { "<w:vanish/>" } else { "" }, if s.u { r#"<w:u w:val="single"/>"# } else { "" }, ["", r#"<w:vertAlign w:val="superscript"/>"#, r#"<w:vertAlign w:val="subscript"/>"#][s.dung as usize]), |x| x.into());
+            let s = &t[i].st; let p = rpr.map_or_else(|| format!("<w:rPr>{}{}{}{}{}{}{}</w:rPr>", if s.font.is_empty() { PAL.into() } else { format!(r#"<w:rFonts w:ascii="{0}" w:hAnsi="{0}"/>"#, thoat(&s.font)) }, if s.b || s.nguon { "<w:b/><w:bCs/>" } else { "" }, if s.i { "<w:i/><w:iCs/>" } else { "" }, if s.gach { "<w:strike/>" } else { "" }, if s.an { "<w:vanish/>" } else if s.nguon { XANH } else { "" }, if s.u { r#"<w:u w:val="single"/>"# } else { "" }, ["", r#"<w:vertAlign w:val="superscript"/>"#, r#"<w:vertAlign w:val="subscript"/>"#][s.dung as usize]), |x| x.into());
             o += &format!(r#"<w:r>{p}<w:t xml:space="preserve">{}</w:t></w:r>"#, thoat(&chu(&t[i..j]))); i = j;
         }
         o
@@ -474,7 +475,7 @@ impl Viet {
 
         // de
         let hong = matches!(loai, Loai::Ds | Loai::Tl); let gian = if loai == Loai::Tln { 360 } else { 276 }; let con_sau = !y.is_empty() || !sau.is_empty();
-        let (dau, them): (Day, &[Khoi]) = match de.first() { Some(Khoi::Doan { t, .. }) if !chi_hinh(t) => (goi_y(cat_trang(t)), &de[1..]), _ => (vec![], &de[..]) };
+        let (dau, them): (Day, &[Khoi]) = match de.first() { Some(Khoi::Doan { t, .. }) if !chi_hinh(t) => (to_nguon(goi_y(cat_trang(t))), &de[1..]), _ => (vec![], &de[..]) };
         let mot_dong = loai == Loai::Tn && !dau.is_empty() && them.is_empty() && !chu(&dau).trim_end().ends_with('?') && self.do_.day(&dau) < 460.0 && !dau.iter().any(|x| x.vat.as_ref().is_some_and(|v| v.hinh));
         let mut r = self.danh_dau(&format!("{}_{n}", loai.ma())) + &self.chay(&dau, None); if mot_dong { r += r#"<w:r><w:rPr><w:color w:val="ADADAD" w:themeColor="background2" w:themeShade="BF"/></w:rPr><w:tab/></w:r>"# }
         self.p(Pp { hong, gian, truoc: if loai == Loai::Tln { 120 } else { 0 }, kieu: true, so, giu: con_sau || !them.is_empty(), tabs: if mot_dong { T_CHAM } else { T992 }, ..Pp::default() }, &r);
@@ -524,6 +525,8 @@ impl Viet {
         self.o += &format!(r#"<w:p><w:pPr><w:keepNext/><w:pageBreakBefore/><w:spacing w:before="120" w:after="120"/><w:jc w:val="center"/></w:pPr><w:r>{rp}<w:t>KHUNG ĐỂ COPY (chép vào câu cần dùng, xoá trang này trước khi in)</w:t></w:r></w:p>"#); let x = format!("{}{}{}", self.m[6], self.m[5], self.m[7]); self.o += &x;
     }
 }
+const XANH: &str = r#"<w:color w:val="00B050"/>"#;
+fn to_nguon(mut t: Day) -> Day { let s = chu(&t); if let Some((a, b)) = crate::nguon::tim(&s) { for x in &mut t[vt(&s, a)..vt(&s, b)] { x.st = Rc::new(St { nguon: true, ..(*x.st).clone() }) } } t }
 /// "Gợi ý:" trong de: dam, gach chan nhu mau
 fn goi_y(t: &[Tok]) -> Day { static RE: LazyLock<Regex> = re!(r"Gợi ý\s*:"); let s = chu(t); match RE.find(&s) { Some(m) => { let (a, b) = (vt(&s, m.start()), vt(&s, m.end())); dam(&dam(t, a, a + 5, true), a, b, false) } None => t.to_vec() } }
 
