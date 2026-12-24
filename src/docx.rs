@@ -74,6 +74,17 @@ fn song_song<T: Sync, U: Send>(v: &[T], f: impl Fn(&T) -> U + Sync) -> Vec<U> {
     let n = std::thread::available_parallelism().map_or(2, |x| x.get() / 2).clamp(1, 6);
     std::thread::scope(|s| { let h: Vec<_> = v.chunks(v.len().div_ceil(n).max(1)).map(|c| s.spawn(|| c.iter().map(&f).collect::<Vec<_>>())).collect(); h.into_iter().flat_map(|x| x.join().unwrap()).collect() })
 }
+/// Dau $ la tien (100$ hoặc 200$; $5 và $7) chu khong phai cong thuc. Chi nhan khi doan giua khong co dau hieu toan
+fn la_tien(s: &str, a: usize, z: usize) -> bool {
+    let g = &s[a + 1..z - 1]; if g.contains(['\\', '^', '_']) { return false; }
+    let co_tu = g.split(|c: char| !c.is_alphabetic()).any(|w| w.chars().count() > 1) && !g.contains(['=', '<', '>', '+']);
+    let so = |c: Option<char>| c.is_some_and(|c| c.is_ascii_digit()); let truoc = &s[..a];
+    // 100$ ...   |   100 $ ...
+    if so(truoc.chars().next_back()) && g.starts_with(|c: char| c.is_whitespace() || ",.;:)".contains(c)) { return true; }
+    if so(truoc.trim_end().chars().next_back()) && g.starts_with(char::is_whitespace) && co_tu { return true; }
+    // $5 và $7
+    so(g.chars().next()) && g.ends_with(char::is_whitespace) && co_tu
+}
 fn re_tex() -> Regex { Regex::new(r"(?s)\$\$(.+?)\$\$|\$([^$]+)\$|\\\[(.+?)\\\]|\\\((.+?)\\\)").unwrap() }
 
 impl TaiLieu {
@@ -81,7 +92,7 @@ impl TaiLieu {
     pub fn doc(f: &Path, theo: bool) -> R<Self> {
         let goc = fs::read(f).map_err(|e| format!("không đọc được file: {e}"))?;
         let mut z = ZipArchive::new(Cursor::new(&goc[..])).map_err(|_| "không phải file .docx (file .doc cũ: mở bằng Word rồi Lưu thành .docx)")?;
-        let ds: Vec<String> = z.file_names().filter(|n| Regex::new(r"^word/(document|header\d*|footer\d*|footnotes|endnotes|comments)\d*\.xml$").unwrap().is_match(n)).map(|x| x.into()).collect();
+        let re_phan = Regex::new(r"^word/(document|header\d*|footer\d*|footnotes|endnotes|comments)\d*\.xml$").unwrap(); let ds: Vec<String> = z.file_names().filter(|n| re_phan.is_match(n)).map(|x| x.into()).collect();
         if !ds.iter().any(|x| x.starts_with("word/document")) { return Err("file Word lạ, không có nội dung chính".into()); }
         let (mut phan, mut dem, re) = (vec![], Dem::default(), re_tex());
         let ki = Kieu::doc(&doc(&mut z, "word/styles.xml").map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()); let theo = theo.then_some(&ki);
@@ -90,7 +101,7 @@ impl TaiLieu {
             let rels = doc(&mut z, &ten_rels(&ten)).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>"#.into());
             let (mut viec, mut giua) = (vec![], vec![]);
             {
-                let c = Cay::doc(&xml)?; let rl = ds_rels(&rels)?;
+                let c = Cay::doc(&xml)?; let rl = ds_rels(&rels)?; let muc = Kieu::cac_muc(&c);
                 for i in 1..c.n.len() {
                     match c.ten(i) {
                         "w:p" => tex_doan(&c, i, &re, &mut viec, &mut dem, theo),
@@ -101,7 +112,7 @@ impl TaiLieu {
                             if !id.starts_with("Equation") || c.con(i, "v:shape").is_none() { continue; }
                             let r = c.tt(o, "r:id").and_then(|r| rl.get(&r).cloned()).ok_or("mất liên kết".to_string()).and_then(|x| doc(&mut z, &dich(&ten, &x.0)).ok_or("mất dữ liệu".into())).and_then(|b| mtef_ole(&b));
                             let kho = c.con(i, "v:shape").and_then(|s| c.tt(s, "style")).unwrap_or_default(); let rong = do_dai(&kho, "width");
-                            if ten.starts_with("word/document") { if let (Some(w), Some(d)) = (rong, ki.rong_dong(&c, i)) { if w > d + 4.0 { dem.tran.push((gan_do(&c, i), w, d)) } } }
+                            if ten.starts_with("word/document") { if let (Some(w), Some(d)) = (rong, ki.rong_dong(&c, i, &muc)) { if w > d + 4.0 { dem.tran.push((gan_do(&c, i), w, d)) } } }
                             let anh = c.con(i, "v:shape").and_then(|s| c.con(s, "v:imagedata")).and_then(|x| c.tt(x, "r:id")).and_then(|r| rl.get(&r).cloned()).and_then(|x| doc(&mut z, &dich(&ten, &x.0)));
                             // theo mau, co chu Word
                             let mc = theo.map(|k| k.mau_co(&c, c.to_tien(i, "w:r").and_then(|r| c.con(r, "w:rPr")), c.to_tien(i, "w:p"), false)); let ti = mc.map_or(1.0, |x| x.1 / 12.0);
@@ -308,7 +319,10 @@ fn tex_doan(c: &Cay, p: usize, re: &Regex, viec: &mut Vec<Viec>, dem: &mut Dem, 
     }
     if !m.iter().any(|x| x.0 == '$' || x.0 == '\\') { return; }
     let s: String = m.iter().map(|x| x.0).collect(); let vt: HashMap<usize, usize> = s.char_indices().enumerate().map(|(k, (b, _))| (b, k)).collect();
-    for k in re.captures_iter(&s) {
+    let mut tu = 0;
+    while let Some(k) = re.captures_at(&s, tu) {
+        let ca = k.get(0).unwrap(); tu = ca.end();
+        if k.get(2).is_some() && la_tien(&s, ca.start(), ca.end()) { tu = ca.end() - 1; continue; }         // dau $ sau co the mo mot cong thuc that
         let g = k.iter().skip(1).flatten().next().unwrap().as_str(); let t = g.split_whitespace().collect::<Vec<_>>().join(" ");
         if t.is_empty() || t.contains('\0') { continue; }
         match crate::an_toan(|| mtef::tu_tex(&t)) {
@@ -324,4 +338,14 @@ fn tex_doan(c: &Cay, p: usize, re: &Regex, viec: &mut Vec<Viec>, dem: &mut Dem, 
             }
         }
     }
+}
+
+#[cfg(test)]
+mod thu {
+    use super::*;
+    /// Cac cong thuc tim thay trong mot doan
+    fn tim(t: &str) -> Vec<String> { let x = format!("<w:p><w:r><w:t>{}</w:t></w:r></w:p>", thoat(t)); let c = Cay::doc(&x).unwrap(); let (mut v, mut d) = (vec![], Dem::default()); tex_doan(&c, 1, &re_tex(), &mut v, &mut d, None); assert!(d.loi.is_empty(), "{:?}", d.loi); v.iter().map(|v| match &v.cho { Cho::Tex { xoa, .. } => xml::giai(&x[xoa[0].0..xoa.last().unwrap().1]), _ => String::new() }).collect() }
+    #[test] fn tien_khong_phai_cong_thuc() { for t in ["Áo giá 100$ hoặc 200$ tùy loại", "Bán 5$ một cái, mua 3$ một cái", "Giá 100 $ hoặc 200 $", "Giá $5 và $7", "có 3$, 4$."] { assert_eq!(tim(t), Vec::<String>::new(), "{t}") } }
+    #[test] fn cong_thuc_canh_tien() { assert_eq!(tim("Vé 20$ và 30$; tính $x^2$ rồi $y$"), ["$x^2$", "$y$"]); assert_eq!(tim("Lãi 5$ biết $x=3$"), ["$x=3$"]); }
+    #[test] fn cong_thuc_binh_thuong() { for t in ["$x=1 hoặc x=2$", "$ x $", "2$x$", "$100$", "Câu 1 $ x+1 $", "Câu 1 $ y $", "$2 nghiệm$", "$V_{chóp}$", "$$x$$", "$5$"] { assert_eq!(tim(t).len(), 1, "{t}") } assert_eq!(tim("$x$ và $y$, $3$ hoặc $4$").len(), 4); }
 }

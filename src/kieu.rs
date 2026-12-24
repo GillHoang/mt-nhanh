@@ -53,8 +53,10 @@ impl Kieu {
         }).or_else(|| self.cua(c, rpr, p, |m| m.co)).unwrap_or(10.0);
         (mau, co)
     }
+    /// Cac nut khai bao trang giay, theo thu tu trong file
+    pub fn cac_muc(c: &Cay) -> Vec<usize> { (1..c.n.len()).filter(|&x| c.ten(x) == "w:sectPr" && c.to_tien(x, "w:sectPrChange").is_none()).collect() }
     /// Be rong dong (pt) o cho cua doi tuong i. None: khong chac (khung chu, dau trang...)
-    pub fn rong_dong(&self, c: &Cay, i: usize) -> Option<f64> {
+    pub fn rong_dong(&self, c: &Cay, i: usize, muc: &[usize]) -> Option<f64> {
         if c.to_tien(i, "w:txbxContent").is_some() { return None; }
         let p = c.to_tien(i, "w:p")?; let pt = |x: Option<f64>| x.map(|x| x / 20.0);
         let mut w = if let Some(t) = c.to_tien(i, "w:tc") {
@@ -62,7 +64,7 @@ impl Kieu {
             let le = c.to_tien(t, "w:tbl").and_then(|b| c.con(b, "w:tblPr")).and_then(|q| c.con(q, "w:tblCellMar")); let m = |a: &str, b: &str| pt(le.and_then(|l| so(c, c.con(l, a).or(c.con(l, b)), &["w:w"]))).unwrap_or(5.4);
             pt(so(c, Some(k), &["w:w"])).filter(|x| *x > 0.0)? - m("w:left", "w:start") - m("w:right", "w:end")
         } else {
-            let s = (1..c.n.len()).find(|&x| c.ten(x) == "w:sectPr" && c.n[x].dau > c.n[i].dau && c.to_tien(x, "w:sectPrChange").is_none())?;
+            let s = *muc.get(muc.partition_point(|&x| x <= i))?;
             let (g, l) = (c.con(s, "w:pgSz"), c.con(s, "w:pgMar")); let w = pt(so(c, g, &["w:w"]))? - pt(so(c, l, &["w:left"]))? - pt(so(c, l, &["w:right"]))? - pt(so(c, l, &["w:gutter"])).unwrap_or(0.0);
             let k = c.con(s, "w:cols"); let n = so(c, k, &["w:num"]).unwrap_or(1.0).max(1.0); if k.is_some_and(|k| c.con(k, "w:col").is_some()) && n > 1.0 { return None; }
             (w - (n - 1.0) * pt(so(c, k, &["w:space"])).unwrap_or(36.0)) / n

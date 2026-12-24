@@ -1,5 +1,5 @@
 //! Goi MT6.dll cua MathType de ap font Euclid 12 va ve anh. MathType giu kich thuoc trong vung nho chung ca may nen phai ve tuan tu.
-use std::{collections::HashMap, ffi::{c_char, c_void, CString}, fs, io::{Read, Write}, path::PathBuf};
+use std::{cell::OnceCell, collections::HashMap, ffi::{c_char, c_void, CString}, fs, io::{Read, Write}, path::{Path, PathBuf}};
 
 #[repr(C)] #[derive(Default)]
 struct Dims([i32; 5]);
@@ -12,6 +12,7 @@ extern "system" {
     fn WaitForSingleObject(h: *mut c_void, ms: u32) -> u32;
     fn ReleaseMutex(h: *mut c_void) -> i32;
     fn CloseHandle(h: *mut c_void) -> i32;
+    fn GetShortPathNameW(n: *const u16, o: *mut u16, k: u32) -> u32;
 }
 fn w(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
 
@@ -34,6 +35,15 @@ fn i16_(b: &[u8], i: usize) -> i32 { u16_(b, i) as u16 as i16 as i32 }
 pub fn thu_muc() -> PathBuf { std::env::var_os("MATHTYPE_DIR").map_or(PathBuf::from(r"C:\Program Files (x86)\MathType"), PathBuf::from) }
 pub fn file_font() -> PathBuf { thu_muc().join("Preferences").join("Euclid 12.eqp") }
 
+/// Ten ngan 8.3, neu o dia co
+fn ten_ngan(p: &Path) -> Option<PathBuf> { let mut b = [0u16; 600]; let n = unsafe { GetShortPathNameW(w(&p.to_string_lossy()).as_ptr(), b.as_mut_ptr(), 600) } as usize; (n > 0 && n < 600).then(|| PathBuf::from(String::from_utf16_lossy(&b[..n]))) }
+/// MT6.dll chi hieu duong dan khong dau. Ten nguoi dung Windows co dau (C:\Users\Hải Anh) thi tim cho khac de ghi anh tam
+fn cho_tam() -> Result<PathBuf, String> {
+    let bien = |k: &str| std::env::var_os(k).map(PathBuf::from); let t = std::env::temp_dir();
+    let ds = [Some(t.clone()), ten_ngan(&t), bien("PUBLIC"), bien("ProgramData")];
+    ds.into_iter().flatten().filter(|p| p.to_string_lossy().is_ascii()).map(|p| p.join(format!("mtnhanh_{}.wmf", std::process::id()))).find(|f| fs::write(f, b"").is_ok()).ok_or("không có chỗ ghi ảnh tạm cho MathType".into())
+}
+
 /// Cong thuc da dung Euclid 12 san
 pub fn chuan(m: &[u8]) -> bool { m.len() > PHAN_DAU.len() && m[..KIEU] == PHAN_DAU[..KIEU] && m[KIEU + 1..PHAN_DAU.len()] == PHAN_DAU[KIEU + 1..] }
 
@@ -42,9 +52,10 @@ impl May {
         unsafe {
             let khoa = CreateMutexW(std::ptr::null_mut(), 0, w("TamDucMathType").as_ptr());
             if WaitForSingleObject(khoa, 1500) == 0x102 { println!("  Đang chờ lệnh khác dùng MathType xong..."); WaitForSingleObject(khoa, u32::MAX); }
-            let mut m = May { h: std::ptr::null_mut(), khoa, eqn: std::mem::transmute::<usize, FEqn>(1), dim: std::mem::transmute::<usize, _>(1), tam: std::env::temp_dir().join(format!("mtnhanh_{}.wmf", std::process::id())), noi: false };
+            let mut m = May { h: std::ptr::null_mut(), khoa, eqn: std::mem::transmute::<usize, FEqn>(1), dim: std::mem::transmute::<usize, _>(1), tam: PathBuf::new(), noi: false };
             let dll = thu_muc().join("System").join("64").join("MT6.dll");
             if !dll.exists() || !file_font().exists() { return Err(format!("Không thấy MathType 7 ở {}. Nếu cài chỗ khác, đặt biến MATHTYPE_DIR.", thu_muc().display())); }
+            m.tam = cho_tam()?;
             AddDllDirectory(w(&thu_muc().join("System").to_string_lossy()).as_ptr());
             m.h = LoadLibraryExW(w(&dll.to_string_lossy()).as_ptr(), std::ptr::null_mut(), 0x1100);
             if m.h.is_null() { return Err("Không nạp được MT6.dll".into()); }
@@ -55,7 +66,7 @@ impl May {
             if r != 0 { return Err(format!("Không kết nối được MathType (mã {r})")); }
             m.noi = true;
             let doc: unsafe extern "system" fn(*const c_char, *mut u8, i16) -> i32 = std::mem::transmute(m.ham("MTGetPrefsFromFile")?);
-            let f = CString::new(file_font().to_string_lossy().as_bytes()).map_err(|e| e.to_string())?;
+            let f = file_font(); let f = if f.to_string_lossy().is_ascii() { f } else { ten_ngan(&f).unwrap_or(f) }; let f = CString::new(f.to_string_lossy().as_bytes()).map_err(|e| e.to_string())?;
             let n = doc(f.as_ptr(), std::ptr::null_mut(), 0);
             if n == -12 { return Err(QUA_PHIEN.into()); }
             if n < 0 { return Err(format!("MathType không đọc được bộ font Euclid 12 (mã {n})")); }
@@ -138,29 +149,45 @@ fn sua_wmf(b: Vec<u8>) -> Vec<u8> {
     o
 }
 
+/// Mot muc trong bo nho: chi giai nen khi co nguoi hoi toi
+struct MucKho { nen: std::ops::Range<usize>, anh: OnceCell<Option<Anh>> }
+fn mo_nen(b: &[u8]) -> Option<Anh> {
+    let mut v = vec![]; flate2::read::DeflateDecoder::new(b).read_to_end(&mut v).ok()?; if v.len() <= 16 { return None; }
+    let j = u32_(&v, 12); let mtef = v.get(16..16 + j)?.to_vec();
+    Some(Anh { dims: [u32_(&v, 0) as i32, u32_(&v, 4) as i32, u32_(&v, 8) as i32], mtef, wmf: v[16 + j..].to_vec() })
+}
+const TEN_KHO: &str = "congthuc-5.kho";
+/// Bo nho lon hon chung nay thi lam lai tu dau
+const KHO_DAY: usize = 80 << 20;
 /// Bo nho cong thuc tren dia: ghi noi duoi, moi muc co ma kiem tra nen tat may giua chung khong hong
-pub struct Kho { f: PathBuf, ghi: Option<fs::File>, pub m: HashMap<Vec<u8>, Anh>, khoa: Vec<u8> }
+pub struct Kho { f: PathBuf, ghi: Option<fs::File>, b: Vec<u8>, lanh: usize, m: HashMap<Vec<u8>, MucKho>, khoa: Vec<u8> }
 impl Kho {
     pub fn mo() -> Self {
         let g = std::env::var_os("LOCALAPPDATA").map_or(std::env::temp_dir(), PathBuf::from).join("MTNhanh");
         let _ = fs::create_dir_all(&g);
-        let mut k = Kho { f: g.join("congthuc-5.kho"), ghi: None, m: HashMap::new(), khoa: crc32fast::hash(&fs::read(file_font()).unwrap_or_default()).to_le_bytes().to_vec() };
-        let b = fs::read(&k.f).unwrap_or_default(); let mut p = 0;
-        while p + 12 <= b.len() {
-            let (a, n) = (u32_(&b, p), u32_(&b, p + 4)); let d = p + 12;
-            if d + a + n > b.len() || crc32fast::hash(&b[d..d + a + n]) as usize != u32_(&b, p + 8) { break; }
-            let mut v = vec![];
-            if flate2::read::DeflateDecoder::new(&b[d + a..d + a + n]).read_to_end(&mut v).is_ok() && v.len() > 16 {
-                let j = u32_(&v, 12);
-                if 16 + j <= v.len() { k.m.insert(b[d..d + a].to_vec(), Anh { dims: [u32_(&v, 0) as i32, u32_(&v, 4) as i32, u32_(&v, 8) as i32], mtef: v[16..16 + j].to_vec(), wmf: v[16 + j..].to_vec() }); }
+        // bo nho cua ban cu khong con ai doc
+        for f in fs::read_dir(&g).into_iter().flatten().flatten() { let t = f.file_name(); let t = t.to_string_lossy(); if t.starts_with("congthuc-") && t.ends_with(".kho") && t != TEN_KHO { let _ = fs::remove_file(f.path()); } }
+        Self::mo_file(g.join(TEN_KHO), crc32fast::hash(&fs::read(file_font()).unwrap_or_default()).to_le_bytes().to_vec())
+    }
+    fn mo_file(f: PathBuf, khoa: Vec<u8>) -> Self {
+        let b = fs::read(&f).unwrap_or_default(); let mut m = HashMap::new(); let mut p = 0;
+        if b.len() <= KHO_DAY {
+            while p + 12 <= b.len() {
+                let (a, n) = (u32_(&b, p), u32_(&b, p + 4)); let d = p + 12;
+                if d + a + n > b.len() || crc32fast::hash(&b[d..d + a + n]) as usize != u32_(&b, p + 8) { break; }
+                m.insert(b[d..d + a].to_vec(), MucKho { nen: d + a..d + a + n, anh: OnceCell::new() });
+                p = d + a + n;
             }
-            p = d + a + n;
         }
-        if p < b.len() { if let Ok(f) = fs::OpenOptions::new().write(true).open(&k.f) { let _ = f.set_len(p as u64); } }
-        k
+        Kho { f, ghi: None, b, lanh: p, m, khoa }
     }
     fn ten(&self, e: &[u8]) -> Vec<u8> { [&self.khoa[..], e].concat() }
-    pub fn lay(&self, e: &[u8]) -> Option<&Anh> { self.m.get(&self.ten(e)) }
+    pub fn lay(&self, e: &[u8]) -> Option<&Anh> { let k = self.m.get(&self.ten(e))?; k.anh.get_or_init(|| mo_nen(&self.b[k.nen.clone()])).as_ref() }
+    /// Mo de ghi noi. Duoi hong chi cat o day (dang giu khoa MathType) va chi khi khong co tien trinh nao vua ghi them
+    fn mo_ghi(&self) -> Option<fs::File> {
+        if self.lanh < self.b.len() { if let Ok(f) = fs::OpenOptions::new().write(true).open(&self.f) { if f.metadata().is_ok_and(|x| x.len() == self.b.len() as u64) { let _ = f.set_len(self.lanh as u64); } } }
+        fs::OpenOptions::new().create(true).append(true).open(&self.f).ok()
+    }
     pub fn them(&mut self, e: &[u8], a: Anh) {
         let k = self.ten(e); let mut v = vec![];
         for x in a.dims { v.extend(x.to_le_bytes()); }
@@ -169,8 +196,24 @@ impl Kho {
         let _ = z.write_all(&v); let z = z.finish().unwrap_or_default();
         let t = [&k[..], &z].concat();
         let mut o = (k.len() as u32).to_le_bytes().to_vec(); o.extend((z.len() as u32).to_le_bytes()); o.extend(crc32fast::hash(&t).to_le_bytes()); o.extend(t);
-        if self.ghi.is_none() { self.ghi = fs::OpenOptions::new().create(true).append(true).open(&self.f).ok() }
+        if self.ghi.is_none() { self.ghi = self.mo_ghi() }
         if let Some(f) = &mut self.ghi { let _ = f.write_all(&o); }
-        self.m.insert(k, a);
+        self.m.insert(k, MucKho { nen: 0..0, anh: OnceCell::from(Some(a)) });
+    }
+}
+
+#[cfg(test)]
+mod thu {
+    use super::*;
+    fn anh(k: u8) -> Anh { Anh { mtef: vec![k; 30], wmf: vec![k; 90], dims: [k as i32, 2, 3] } }
+    fn co(k: &Kho, e: u8) -> bool { k.lay(&[e]).is_some_and(|a| a.mtef == vec![e; 30] && a.wmf == vec![e; 90] && a.dims[0] == e as i32) }
+    #[test] fn bo_nho() {
+        let f = std::env::temp_dir().join(format!("mtn_thu_{}.kho", std::process::id())); let _ = fs::remove_file(&f); let mo = || Kho::mo_file(f.clone(), vec![1, 2, 3, 4]);
+        let mut k = mo(); k.them(&[7], anh(7)); k.them(&[8], anh(8)); assert!(co(&k, 7)); drop(k);
+        let k = mo(); assert!(co(&k, 7) && co(&k, 8) && k.lay(&[9]).is_none()); drop(k);
+        // tat may giua chung: duoi cut
+        let n = fs::metadata(&f).unwrap().len(); fs::OpenOptions::new().write(true).open(&f).unwrap().set_len(n - 5).unwrap();
+        let mut k = mo(); assert!(co(&k, 7) && k.lay(&[8]).is_none()); k.them(&[9], anh(9)); drop(k);
+        let k = mo(); assert!(co(&k, 7) && co(&k, 9)); drop(k); let _ = fs::remove_file(&f);
     }
 }

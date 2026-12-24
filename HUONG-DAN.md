@@ -4,7 +4,7 @@ Tác giả: **GillHoang (Hoàng Hải Anh)**. Báo lỗi: [Facebook](https://www
 
 ## Cài
 
-Chạy `MT-Nhanh-Setup-v2026.12.5.exe`, để nguyên dấu tích **Cài tiếng Việt cho MathType**, bấm **Cài đặt**. Cài cho riêng người dùng, không cần quyền quản trị. Đóng hết Word rồi mở lại. Chưa thấy nút thì có Word chạy ngầm: khởi động lại máy.
+Chạy `MT-Nhanh-Setup-v2026.12.6.exe`, để nguyên dấu tích **Cài tiếng Việt cho MathType**, bấm **Cài đặt**. Cài cho riêng người dùng, không cần quyền quản trị. Đóng hết Word rồi mở lại. Chưa thấy nút thì có Word chạy ngầm: khởi động lại máy.
 
 Gỡ: Settings > Apps > MT Nhanh > Uninstall. File Word và bản sao lưu được giữ nguyên.
 
@@ -37,6 +37,10 @@ Gõ Unikey Unicode bình thường ngay trong `$...$`, rồi bấm **Chuẩn Euc
 - Gõ chữ Việt thẳng vào cửa sổ MathType vẫn không được. Mở công thức ra sửa phần toán thì được; sửa xong bấm lại **Chuẩn Euclid 12**.
 - Máy không cài tiếng Việt: công thức có chữ Việt được giữ nguyên và báo ra.
 
+## Dấu $ chỉ tiền
+
+`100$ hoặc 200$`, `$5 và $7` được hiểu là tiền và giữ nguyên. Công thức đứng cạnh vẫn nhận: `Vé 20$; tính $x^2$`.
+
 ## Sửa nhiều file một lúc
 
 1. Mở `MT-Nhanh.exe`, kéo file `.docx` hoặc cả thư mục vào (hoặc bấm **Thêm file...**).
@@ -55,7 +59,7 @@ Tự nhận trong cùng một file: TeX (`$..$`, `$$..$$`, `\(..\)`, `\[..\]`), 
 - Không chạy song song nhiều lệnh MathType: MathType dùng chung vùng nhớ, ảnh sẽ bị lẫn. Chương trình tự xếp hàng.
 - Dòng lệnh: `--sua file.docx` sửa thẳng có sao lưu, `--sua --theo file.docx` công thức theo màu, cỡ chữ Word, `--moi file.docx` ghi ra `_MathType.docx`, `file.docx --ra ketqua.docx` ghi ra file khác.
 - Mỗi lần gọi, MathType tốn thời gian gần như cố định dù công thức ngắn hay dài. Chương trình xếp 40 công thức vào một lần gọi rồi cắt ra; không khớp thì tự chia nhỏ hoặc vẽ lẻ.
-- Kiểm khi sửa mã: `mt-nhanh --soat file.docx` so từng công thức vẽ gộp với vẽ lẻ, phải ra `khác 0`.
+- Kiểm khi sửa mã: `cargo test --release` (không cần MathType), và `mt-nhanh --soat file.docx` so từng công thức vẽ gộp với vẽ lẻ, phải ra `khác 0`.
 - Tiếng Việt: `src/viet.rs`. MathType chỉ vẽ được bảng mã Tây Âu, nên mỗi chữ Việt nằm ở một ô của font riêng MTNhanhViet / MTNhanhHoa (dựng từ STIX, giấy phép SIL OFL, độ rộng theo Palatino); ảnh trong Word được đổi sang Palatino Linotype. `khuon/tao-font-viet.py` sinh font và `src/bangviet.rs`. Sửa độ rộng thì phải đổi tên font, vì MathType đang mở còn nhớ độ rộng cũ. Cài im lặng không kèm tiếng Việt: `--cai --im --khong-viet`.
 - Cập nhật: `src/capnhat.rs` hỏi bản phát hành mới nhất trên GitHub (tag `v<bản>`, đính kèm đúng một file `.exe`), không gửi thông tin nào của người dùng, và chỉ chạy file khi mã SHA-256 khớp với mã GitHub công bố.
 - Ngoặc và màu sửa ngay trên mã MTEF: `src/ngoac.rs`. Màu, cỡ chữ, độ rộng dòng của Word: `src/kieu.rs`. Khuôn `\iint`, `\oint` và `\bigcup` không cận làm MT6.dll sập, đừng thêm.

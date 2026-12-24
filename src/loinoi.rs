@@ -12,6 +12,8 @@ pub fn cong_thuc(s: &str) -> String {
         else if e.contains("thiếu \\end") { "gõ thiếu phần kết thúc \\end{...}.".into() }
         else if let Some(x) = e.strip_prefix("chưa hỗ trợ ") { format!("có {x} mà chương trình chưa đọc được. Hãy gõ lại công thức này bằng MathType.") }
         else if co(e, &["chưa hỗ trợ", " lạ"]) { "có ký hiệu chương trình chưa đọc được. Hãy gõ lại công thức này bằng MathType.".into() }
+        else if let Some(x) = e.strip_suffix(" liền nhau").and_then(|x| x.strip_prefix("hai ")) { format!("có hai {x} liền nhau nên không rõ ý. Hãy thêm dấu {{ }}, ví dụ x^{{2^3}}.") }
+        else if e.contains("quá nhiều tầng") { "lồng nhau quá nhiều tầng. Hãy tách ra cho gọn.".into() }
         else if e.contains("sai kích thước") { "quá dài, MathType không vẽ nổi. Hãy tách làm hai công thức.".into() }
         else if co(e, &["thiếu", "thừa"]) { "gõ thiếu hoặc thừa dấu ngoặc.".into() }
         else if co(e, &["CFB", "cụt", "mất ", "rỗng", "không có mã", "stream", "sector"]) { "đã bị hỏng sẵn trong file. Hãy gõ lại công thức này.".into() }
@@ -24,7 +26,7 @@ pub fn ca_file(s: &str) -> String {
     if ky_thuat() { return s.into(); }
     if s.contains("Không thấy MathType") { "Máy chưa cài MathType 7. Hãy cài MathType 7 rồi thử lại.".into() }
     else if s.contains("lỗi trong chương trình") { let ma = s.split_once('(').and_then(|x| x.1.split_once(')')).map_or("", |x| x.0); format!("MT Nhanh gặp trục trặc với file này. Hãy bấm \"Báo lỗi qua Facebook\" và gửi kèm file. Mã lỗi: {ma}") }
-    else if co(s, &["MathType báo", "MathType (mã", "MT6.dll", "bộ font Euclid"]) { "MathType đang bận hoặc bị treo. Hãy lưu bài, đóng hết Word và MathType rồi thử lại. Vẫn bị thì khởi động lại máy.".into() }
+    else if co(s, &["MathType báo", "MathType (mã", "MT6.dll", "bộ font Euclid", "chỗ ghi ảnh tạm"]) { "MathType đang bận hoặc bị treo. Hãy lưu bài, đóng hết Word và MathType rồi thử lại. Vẫn bị thì khởi động lại máy.".into() }
     else if co(s, &["XML", "UTF-8", "Hai chỗ sửa", "lỗi khi ghép", "file hỏng", "file Word lạ"]) { "File Word này bị lỗi. Hãy mở bằng Word, lưu thành file mới (Save As) rồi thử lại.".into() }
     else if s.starts_with("không đọc được file") || s.starts_with("không mở được file") { "Không mở được file này. Hãy xem file còn ở chỗ cũ không rồi thử lại.".into() }
     else if s.starts_with("không sao lưu được") { "Chưa cất được bản cũ nên không sửa file. Hãy xem ổ đĩa còn chỗ trống không rồi thử lại.".into() }

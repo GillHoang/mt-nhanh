@@ -278,7 +278,11 @@ fn mau_ten(t: &str) -> Option<[u8; 3]> {
     let t = t.trim().trim_start_matches('#').to_lowercase(); let h = |k: usize| u8::from_str_radix(t.get(k..k + 2)?, 16).ok();
     Some(match t.as_str() { "red" | "đỏ" => [255, 0, 0], "blue" => [0, 0, 255], "green" => [0, 128, 0], "black" => [0; 3], "magenta" => [255, 0, 255], "cyan" => [0, 255, 255], "orange" => [255, 128, 0], "violet" | "purple" => [128, 0, 128], "brown" => [128, 64, 0], "gray" | "grey" => [128; 3], _ if t.len() == 6 => [h(0)?, h(2)?, h(4)?], _ => return None })
 }
-struct Tex { k: Vec<String>, i: usize, b: Bo }
+/// Long qua chung nay tang thi thoi, khong thi het ngan xep va sap ca chuong trinh
+const SAU: usize = 100;
+const QUA_SAU: &str = "công thức lồng nhau quá nhiều tầng";
+fn mot(cu: &mut Option<B>, moi: B, ten: &str) -> R<()> { if cu.is_some() { return Err(format!("hai {ten} liền nhau")); } *cu = Some(moi); Ok(()) }
+struct Tex { k: Vec<String>, i: usize, b: Bo, sau: usize }
 impl Tex {
     fn peek(&self) -> Option<&str> { self.k.get(self.i).map(|x| x.as_str()) }
     fn la(&self, x: &str) -> bool { self.peek() == Some(x) }
@@ -325,7 +329,7 @@ impl Tex {
             let (mut sub, mut sup, s) = (None, None, self.i);
             self.trong();
             if !self.la("_") && !self.la("^") { self.i = s }
-            while self.la("_") || self.la("^") { let c = self.lay()?; let g = self.nho()?; if c == "_" { sub = Some(g) } else { sup = Some(g) } }
+            while self.la("_") || self.la("^") { let c = self.lay()?; let g = self.nho()?; if c == "_" { mot(&mut sub, g, "chỉ số dưới")? } else { mot(&mut sup, g, "số mũ")? } }
             o.push(a); them.extend(self.b.chi_so(sub, sup)); if !them.is_empty() { o.push(Muc::B(them)) }
         }
         if self.b.dang != mau { self.b.dang = mau; o.push(Muc::B(vec![15, mau])) }
@@ -333,9 +337,10 @@ impl Tex {
     }
     fn can_tren_duoi(&mut self) -> R<(Option<B>, Option<B>)> {
         let (mut lo, mut up) = (None, None);
-        loop { self.trong(); if self.la("_") { self.i += 1; lo = Some(self.nho()?) } else if self.la("^") { self.i += 1; up = Some(self.nho()?) } else { return Ok((lo, up)); } }
+        loop { self.trong(); if self.la("_") { self.i += 1; let g = self.nho()?; mot(&mut lo, g, "chỉ số dưới")? } else if self.la("^") { self.i += 1; let g = self.nho()?; mot(&mut up, g, "số mũ")? } else { return Ok((lo, up)); } }
     }
-    fn atom(&mut self) -> R<Muc> {
+    fn atom(&mut self) -> R<Muc> { if self.sau >= SAU { return Err(QUA_SAU.into()); } self.sau += 1; let r = self.atom_(); self.sau -= 1; r }
+    fn atom_(&mut self) -> R<Muc> {
         let k = self.lay()?; let k = DONG_NGHIA.iter().find(|x| x.0 == k).map_or(k.as_str(), |x| x.1);
         let b = match k {
             "(" => return Ok(Muc::Mo('(')), "[" => return Ok(Muc::Mo('[')), "\\{" => return Ok(Muc::Mo('{')),
@@ -419,14 +424,14 @@ impl Tex {
 
 pub fn tu_tex(t: &str) -> R<B> {
     let k = rx(7).find_iter(&chuan_hoa(t)?).map(|x| x.as_str().to_string()).collect();
-    let mut p = Tex { k, i: 0, b: Bo::default() };
+    let mut p = Tex { k, i: 0, b: Bo::default(), sau: 0 };
     let b = p.seq(&[])?;
     if b.is_empty() { return Err("công thức rỗng".into()); }
     Ok(goi(b))
 }
 
 // ------------------------------------------------------------------ OMML
-struct Om<'a> { c: &'a Cay<'a>, b: Bo }
+struct Om<'a> { c: &'a Cay<'a>, b: Bo, sau: usize }
 impl<'a> Om<'a> {
     fn t(&mut self, i: usize, ten: &str) -> R<B> { match self.c.con(i, ten) { Some(x) => self.day(x), None => Ok(vec![]) } }
     fn nho(&mut self, i: usize, ten: &str) -> R<B> { self.b.cap += 1; let r = self.t(i, ten); self.b.cap -= 1; r }
@@ -460,7 +465,8 @@ impl<'a> Om<'a> {
         }
         Ok(())
     }
-    fn nut(&mut self, i: usize, o: &mut Vec<Muc>) -> R<()> {
+    fn nut(&mut self, i: usize, o: &mut Vec<Muc>) -> R<()> { if self.sau >= SAU { return Err(QUA_SAU.into()); } self.sau += 1; let r = self.nut_(i, o); self.sau -= 1; r }
+    fn nut_(&mut self, i: usize, o: &mut Vec<Muc>) -> R<()> {
         let b = match self.c.ten(i) {
             "m:r" => return self.run(i, o),
             "m:f" => {
@@ -550,7 +556,7 @@ impl<'a> Om<'a> {
 pub enum Manh { Toan(B), Chu(String) }
 /// Chu tieng Viet nam giua cong thuc duoc tach ra thanh chu Word thuong
 pub fn tu_omml(c: &Cay, i: usize) -> R<Vec<Manh>> {
-    let mut o = vec![]; let mut m = Om { c, b: Bo::default() }; let mut v = vec![];
+    let mut o = vec![]; let mut m = Om { c, b: Bo::default(), sau: 0 }; let mut v = vec![];
     fn xa(v: &mut Vec<Muc>, m: &mut Om, o: &mut Vec<Manh>) { let b = ghep(std::mem::take(v)); m.b = Bo::default(); if !b.is_empty() { o.push(Manh::Toan(goi(b))) } }
     for &x in &c.n[i].con {
         let t = if c.ten(x) == "m:r" { m.chu(x) } else { String::new() };
@@ -561,4 +567,13 @@ pub fn tu_omml(c: &Cay, i: usize) -> R<Vec<Manh>> {
     }
     xa(&mut v, &mut m, &mut o);
     Ok(o)
+}
+
+#[cfg(test)]
+mod thu {
+    use super::*;
+    #[test] fn khong_mat_so_mu() { for t in ["x^2^3", "a_1_2", "\\int_0_1 x"] { assert!(tu_tex(t).unwrap_err().contains("liền nhau"), "{t}") } }
+    #[test] fn mu_dung() { for t in ["x^2_1", "x_1^2", "f'^2", "{x^2}^3", "x^{2^3}", "\\int_0^1 xdx", "\\sum_{i=1}^n i", "90^\\circ", "f''(x)", "\\hat{A}^2"] { if let Err(e) = tu_tex(t) { panic!("{t}: {e}") } } }
+    #[test] fn long_sau() { let s = |n: usize| format!("{}x{}", "{".repeat(n), "}".repeat(n)); assert!(tu_tex(&s(20000)).unwrap_err().contains("quá nhiều tầng")); assert!(tu_tex(&s(50)).is_ok()); assert!(tu_tex(&format!("{}x{}", "\\sqrt{".repeat(20000), "}".repeat(20000))).is_err()); }
+    #[test] fn hay_gap() { for t in ["\\frac{a}{b}", "\\sqrt[3]{x}", "\\begin{cases}x+y=1\\\\x-y=2\\end{cases}", "\\left[\\begin{array}{l}x=1\\\\x=2\\end{array}\\right.", "\\left.F(x)\\right|_0^1", "\\overset{\\frown}{AB}", "\\mathcal{P}", "\\mathbb{R}\\setminus\\{1\\}", "\\lim_{x\\to 0}\\frac{\\sin x}{x}", "[a;b)", "|x-1|", "\\textcolor{red}{x}", "\\binom{n}{k}", "\\overrightarrow{AB}"] { if let Err(e) = tu_tex(t) { panic!("{t}: {e}") } } }
 }
