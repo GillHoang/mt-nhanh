@@ -4,7 +4,7 @@ Tác giả: **GillHoang (Hoàng Hải Anh)**. Báo lỗi: [Facebook](https://www
 
 ## Cài
 
-Chạy `TDE-Tools-Setup-v2026.12.11.exe`, để nguyên dấu tích **Cài tiếng Việt cho MathType**, bấm **Cài đặt**. Cài cho riêng người dùng, không cần quyền quản trị. Đóng hết Word rồi mở lại. Chưa thấy nút thì có Word chạy ngầm: khởi động lại máy.
+Chạy `TDE-Tools-Setup-v2026.12.12.exe`, để nguyên dấu tích **Cài tiếng Việt cho MathType**, bấm **Cài đặt**. Cài cho riêng người dùng, không cần quyền quản trị. Đóng hết Word rồi mở lại. Chưa thấy nút thì có Word chạy ngầm: khởi động lại máy.
 
 Gỡ: Settings > Apps > TDE Tools > Uninstall. File Word và bản sao lưu được giữ nguyên.
 
@@ -58,7 +58,7 @@ Bấm **Đánh dấu nguồn** ở cuối thẻ Home. Tên nguồn được đi�
 - Câu đã có nguồn thì giữ nguyên.
 - **Đổi hoặc xoá nguồn:** ô **Áp dụng cho** liệt kê các nguồn đang có trong file kèm số câu. Chọn một nguồn, gõ tên mới rồi bấm **Đổi nguồn**, hoặc bấm **Xoá nguồn**. Chỉ những câu mang đúng nguồn đó bị sửa; muốn sửa hết thì chọn dòng cuối **Tất cả nguồn đang có**.
 - File gom nhiều đề: gõ dòng `[NGUỒN] GK2 25-26 THPT Duy Tân` trước mỗi đề, rồi bấm **Format** hoặc **Đánh dấu nguồn**. Các câu bên dưới lấy nguồn đó tới dòng `[NGUỒN]` kế tiếp; dòng này tự biến mất.
-- Nhiều file một lúc: mở **TDE Tools** ở Desktop, thêm file rồi gõ nguồn vào ô **Nguồn cho mọi file**. File nào nguồn khác thì bấm chọn file đó trong danh sách rồi gõ nguồn riêng. Cột **Nguồn sẽ ghi** cho thấy trước từng file; để trống thì không ghi. Xong bấm **Sửa**. Gõ nhầm thì chọn lại file, sửa ô nguồn rồi bấm **Sửa** lần nữa.
+- Nhiều file một lúc: mở **TDE Tools** ở Desktop, thêm file, **tích vào các đề cùng nguồn** rồi gõ nguồn. Chỉ những file đang tích nhận nguồn đó. Đề nguồn khác: bỏ tích, tích các đề kia rồi gõ tiếp. Có nút **Chọn tất cả**. Cột **Nguồn sẽ ghi** cho thấy trước từng file; để trống thì không ghi. Xong bấm **Sửa**. Gõ nhầm thì tích lại file, sửa ô nguồn rồi bấm **Sửa** lần nữa.
 
 ## Đổi màu, cỡ chữ công thức
 
@@ -89,6 +89,7 @@ Gõ Unikey Unicode bình thường ngay trong `$...$`, rồi bấm **Chuẩn Euc
 - Bản gốc được chép vào thư mục `Sao lưu MathType` nằm cạnh file, tên kèm ngày giờ, trước khi sửa. Không sao lưu được thì không sửa.
 - File đang mở thì báo lỗi, không đụng tới. Đóng file rồi bấm **Sửa** lại, chương trình chỉ làm file chưa xong.
 - Màu xanh: xong. Màu cam: có công thức giữ nguyên hoặc bị tràn lề, bấm vào để xem. Màu đỏ: chưa sửa được.
+- Muốn xem file: chọn file rồi bấm **Mở trong Word**, hoặc bấm đúp vào file. Trước khi bấm **Sửa** thì đóng file lại.
 - Muốn lấy lại bản cũ: bấm **Mở bản sao lưu**.
 
 Tự nhận trong cùng một file: TeX (`$..$`, `$$..$$`, `\(..\)`, `\[..\]`), Equation của Word (Mathpix, web), Equation Editor 3.0, MathType khác font.

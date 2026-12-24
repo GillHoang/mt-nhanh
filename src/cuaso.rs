@@ -5,8 +5,8 @@ use windows_sys::Win32::{Foundation::*, Graphics::Gdi::*, System::LibraryLoader:
 
 #[derive(Clone, Copy, PartialEq)]
 enum Tt { Cho, Dang, Xong, Luu, Loi }
-/// ng: nguon go rieng cho file nay (None: theo nguon chung); da: nguon da ghi vao file o lan chay truoc
-struct Muc { f: PathBuf, tt: Tt, chu: String, ct: String, sl: Option<PathBuf>, ng: Option<String>, da: Option<String> }
+/// ng: nguon se ghi vao file nay (rong: khong ghi); tich: o danh dau truoc ten file; da: nguon da ghi vao file o lan chay truoc
+struct Muc { f: PathBuf, tt: Tt, chu: String, ct: String, sl: Option<PathBuf>, ng: String, tich: bool, da: Option<String> }
 static DS: Mutex<Vec<Muc>> = Mutex::new(vec![]);
 static CON: Mutex<Option<Child>> = Mutex::new(None);
 static CHAY: AtomicBool = AtomicBool::new(false);
@@ -22,11 +22,11 @@ static CHUA_HOI: AtomicBool = AtomicBool::new(false);
 static THEO: AtomicBool = AtomicBool::new(false);
 /// Xep ca file theo form (o danh dau trong cua so chinh, nut Format trong Word)
 static FORM: AtomicBool = AtomicBool::new(false);
-/// Nguon go khi khong chon file nao: dung cho moi file chua co nguon rieng. Giu nguyen chu dang go, lam sach khi dung
-static CHUNG: Mutex<String> = Mutex::new(String::new());
+/// Dang tu ve lai bang: bo qua tin bao doi o tich do chinh minh gay ra
+static DANG_VE: AtomicBool = AtomicBool::new(false);
 /// Nut "Đánh dấu nguồn" trong Word: (ten nguon, nguon cu can doi), chi ghi nguon
 static NGUON_WORD: Mutex<Option<(String, String)>> = Mutex::new(None);
-const THEM: usize = 1; const XOA: usize = 2; const SL: usize = 3; const SUA: usize = 4; const BANG: usize = 5; const CT: usize = 6; const TT: usize = 7; const TG: usize = 8; const CN: usize = 9; const FM: usize = 10; const NG: usize = 11; const NL: usize = 12;
+const THEM: usize = 1; const XOA: usize = 2; const SL: usize = 3; const SUA: usize = 4; const BANG: usize = 5; const CT: usize = 6; const TT: usize = 7; const TG: usize = 8; const CN: usize = 9; const FM: usize = 10; const NG: usize = 11; const NL: usize = 12; const MO: usize = 13; const TH: usize = 14;
 const M_VE: u32 = WM_APP + 1; const M_XONG: u32 = WM_APP + 2; const M_MOI: u32 = WM_APP + 3; const M_TAI: u32 = WM_APP + 4; const M_CAI: u32 = WM_APP + 5;
 /// Ban moi tren GitHub; ket qua tai ve
 static MOI: Mutex<Option<crate::capnhat::Moi>> = Mutex::new(None);
@@ -49,36 +49,51 @@ unsafe fn o_chu(b: HWND, dong: usize, cot: i32, s: &str, them: bool) {
 }
 unsafe fn chon(h: HWND) -> Option<usize> { let i = SendMessageW(con(h, BANG), LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize); usize::try_from(i).ok() }
 
+/// File cua nut "Mở trong Word": dong dang chon, danh sach co mot file thi khoi phai chon. File dang sua thi khong
+unsafe fn file_mo(h: HWND) -> Option<PathBuf> { let c = chon(h); let d = DS.lock().unwrap(); c.or((d.len() == 1).then_some(0)).and_then(|i| d.get(i)).filter(|m| m.tt != Tt::Dang).map(|m| m.f.clone()) }
+unsafe fn mo_word(h: HWND) {
+    let Some(f) = file_mo(h) else { return }; if !f.exists() { hoi(h, &format!("Không thấy file này nữa, có thể đã bị xoá hoặc đổi tên:\n{}", f.display()), MB_ICONWARNING); return; }
+    let mo = w("open"); let p = f.to_string_lossy(); let ok = |x| x as isize > 32;
+    // khong tim thay Word thi mo bang chuong trinh mac dinh
+    if !ok(ShellExecuteW(h, mo.as_ptr(), w("winword.exe").as_ptr(), w(&format!("\"{p}\"")).as_ptr(), null(), SW_SHOWNORMAL)) && !ok(ShellExecuteW(h, mo.as_ptr(), w(&p).as_ptr(), null(), null(), SW_SHOWNORMAL)) { hoi(h, "Không mở được file. Máy này có thể chưa cài Word.", MB_ICONWARNING); }
+}
 unsafe fn doc_o(h: HWND, i: usize) -> String { let mut b = [0u16; 400]; let n = GetWindowTextW(con(h, i), b.as_mut_ptr(), 400); String::from_utf16_lossy(&b[..n.max(0) as usize]) }
-/// Nguoi dung go vao o nguon. File da xong ma nguon khac di thi cho lam lai
+/// (so file dang tich, nguon chung cua chung). Cac file tich ma nguon khac nhau thi None
+fn nguon_tich(d: &[Muc]) -> (usize, Option<String>) { let v: Vec<&String> = d.iter().filter(|m| m.tich).map(|m| &m.ng).collect(); (v.len(), v.first().filter(|a| v.iter().all(|b| b == *a)).map(|a| a.to_string())) }
+/// Nguoi dung go vao o nguon: ghi cho moi file dang tich. File da xong ma nguon khac di thi cho lam lai
 unsafe fn go_nguon(h: HWND) {
-    let t = doc_o(h, NG); let c = chon(h); { let mut d = DS.lock().unwrap(); let mut g = CHUNG.lock().unwrap();
-        match c.and_then(|i| d.get_mut(i)) {
-            Some(m) => { if m.ng.as_ref().unwrap_or(&g) == &t { return; } if matches!(m.tt, Tt::Xong | Tt::Luu) && crate::nguon::sach(&t) != m.da.as_deref().unwrap_or("") { m.tt = Tt::Cho; m.chu = "Chờ sửa".into() } m.ng = Some(t) }
-            None => { if *g == t { return; } *g = t }
-        } }
+    if DANG_VE.load(SeqCst) { return; }
+    let t = doc_o(h, NG); { let mut d = DS.lock().unwrap(); let (n, g) = nguon_tich(&d); if n == 0 || g.unwrap_or_default() == t { return; }
+        for m in d.iter_mut().filter(|m| m.tich && m.tt != Tt::Dang) { if matches!(m.tt, Tt::Xong | Tt::Luu) && crate::nguon::sach(&t) != m.da.as_deref().unwrap_or("") { m.tt = Tt::Cho; m.chu = "Chờ sửa".into() } m.ng = t.clone() } }
     ve(h);
 }
+/// Nut "Chọn tất cả" / "Bỏ chọn"
+unsafe fn tich_het(h: HWND) { { let mut d = DS.lock().unwrap(); let v = !d.iter().all(|m| m.tich); for m in d.iter_mut() { m.tich = v } } ve(h); if IsWindowEnabled(con(h, NG)) != 0 { SetFocus(con(h, NG)); } }
 
 /// Ve lai bang, chi tiet va cac nut theo DS
 unsafe fn ve(h: HWND) {
-    let b = con(h, BANG); let c = chon(h); let chay = CHAY.load(SeqCst); let chung = CHUNG.lock().unwrap().clone();
-    // o go nguon: cua file dang chon, khong chon thi cua ca danh sach
-    let (nhan, ng) = { let d = DS.lock().unwrap(); match c.and_then(|i| d.get(i)) { Some(m) => ("Nguồn cho file đang chọn:", m.ng.clone().unwrap_or(chung.clone())), None => (if d.iter().any(|m| m.ng.is_some()) { "Nguồn cho các file còn lại:" } else { "Nguồn cho mọi file:" }, chung.clone()) } };
-    if doc_o(h, NL) != nhan { dat(h, NL, nhan) } if doc_o(h, NG) != ng { dat(h, NG, &ng) } EnableWindow(con(h, NG), !chay as i32);
+    let b = con(h, BANG); let c = chon(h); let chay = CHAY.load(SeqCst);
+    // o go nguon: cho cac file dang tich
+    let ((n, g), ca) = { let d = DS.lock().unwrap(); (nguon_tich(&d), d.len()) }; let nhan = if n == 0 { "Nguồn cho file đã tích:".to_string() } else { format!("Nguồn cho {n} file đã tích:") };
+    let goi = if ca == 0 { "Thêm file trước, rồi tích vào các đề cùng nguồn" } else if n == 0 { "Tích vào các đề cùng nguồn trong danh sách bên dưới rồi gõ ở đây" } else if g.is_none() { "Các file đang tích có nguồn khác nhau, gõ vào đây để đổi hết" } else { "Ví dụ: GK2 25-26 THPT Duy Tân (để trống: không ghi nguồn)" };
+    DANG_VE.store(true, SeqCst);
+    let ng = g.unwrap_or_default(); if doc_o(h, NL) != nhan { dat(h, NL, &nhan) } if doc_o(h, NG) != ng { dat(h, NG, &ng) } SendMessageW(con(h, NG), EM_SETCUEBANNER, 1, w(goi).as_ptr() as isize); EnableWindow(con(h, NG), (!chay && n > 0) as i32);
+    dat(h, TH, if ca > 0 && n == ca { "Bỏ chọn" } else { "Chọn tất cả" }); EnableWindow(con(h, TH), (!chay && ca > 0) as i32);
     let (dong, ct, sl, dem) = { let d = DS.lock().unwrap(); (
-        d.iter().map(|m| (m.f.file_name().unwrap_or_default().to_string_lossy().to_string(), crate::nguon::sach(m.ng.as_deref().unwrap_or(&chung)), m.chu.clone())).collect::<Vec<_>>(),
+        d.iter().map(|m| (m.f.file_name().unwrap_or_default().to_string_lossy().to_string(), crate::nguon::sach(&m.ng), m.chu.clone(), m.tich)).collect::<Vec<_>>(),
         c.and_then(|i| d.get(i)).map(|m| format!("{}\r\n{}", m.f.display(), m.ct)), d.iter().any(|m| m.sl.is_some()),
         [Tt::Xong, Tt::Luu, Tt::Loi, Tt::Cho].map(|t| d.iter().filter(|m| m.tt == t).count())) };
     while SendMessageW(b, LVM_GETITEMCOUNT, 0, 0) as usize > dong.len() { SendMessageW(b, LVM_DELETEITEM, dong.len(), 0); }
-    for (i, (a, g, t)) in dong.iter().enumerate() { if i >= SendMessageW(b, LVM_GETITEMCOUNT, 0, 0) as usize { o_chu(b, i, 0, a, true) } o_chu(b, i, 0, a, false); o_chu(b, i, 1, if g.is_empty() { "" } else { g }, false); o_chu(b, i, 2, t, false); }
+    for (i, (a, g, t, tich)) in dong.iter().enumerate() { if i >= SendMessageW(b, LVM_GETITEMCOUNT, 0, 0) as usize { o_chu(b, i, 0, a, true) } o_chu(b, i, 0, a, false); o_chu(b, i, 1, if g.is_empty() { "" } else { g }, false); o_chu(b, i, 2, t, false);
+        let (moi, cu) = ((*tich as u32 + 1) << 12, SendMessageW(b, LVM_GETITEMSTATE, i, LVIS_STATEIMAGEMASK as isize) as u32); if moi != cu { let mut k: LVITEMW = std::mem::zeroed(); k.stateMask = LVIS_STATEIMAGEMASK; k.state = moi; SendMessageW(b, LVM_SETITEMSTATE, i, &k as *const _ as isize); } }
+    DANG_VE.store(false, SeqCst);
     InvalidateRect(b, null(), 0);
     let ct = ct.unwrap_or_else(|| "Bấm vào một file trong danh sách để xem chi tiết.".into()).replace("\r\n", "\n").replace('\n', "\r\n");
     let mut cu = vec![0u16; 1 << 16]; let n = GetWindowTextW(con(h, CT), cu.as_mut_ptr(), cu.len() as i32) as usize; if String::from_utf16_lossy(&cu[..n]) != ct { dat(h, CT, &ct) }
     let mut s: Vec<String> = vec![]; for (n, t) in dem.iter().zip(["xong", "cần xem lại", "bị lỗi", "đang chờ"]) { if *n > 0 { s.push(format!("{n} file {t}")) } }
     dat(h, TT, &if DUNG.load(SeqCst) && chay { "Sẽ dừng sau file đang sửa...".into() } else if dong.is_empty() { "Bản cũ luôn được cất lại trước khi sửa.".into() } else { s.join(", ") });
     dat(h, SUA, if chay { "Dừng" } else { "Sửa" });
-    for (i, v) in [(XOA, !chay && !dong.is_empty()), (SL, sl), (SUA, if chay { !DUNG.load(SeqCst) } else { dem[2] + dem[3] > 0 })] { EnableWindow(con(h, i), v as i32); }
+    let mo = file_mo(h).is_some(); for (i, v) in [(MO, mo), (XOA, !chay && !dong.is_empty()), (SL, sl), (SUA, if chay { !DUNG.load(SeqCst) } else { dem[2] + dem[3] > 0 })] { EnableWindow(con(h, i), v as i32); }
 }
 
 fn them(h: HWND, v: Vec<PathBuf>) {
@@ -87,9 +102,10 @@ fn them(h: HWND, v: Vec<PathBuf>) {
     { let mut d = DS.lock().unwrap(); let khoa = |p: &Path| p.to_string_lossy().to_lowercase(); let mut co: HashSet<String> = d.iter().map(|m| khoa(&m.f)).collect();
       for f in ds {
         let f = std::path::absolute(&f).unwrap_or(f);
-        if co.insert(khoa(&f)) { d.push(Muc { f, tt: Tt::Cho, chu: "Chờ sửa".into(), ct: String::new(), sl: None, ng: None, da: None }) }
+        if co.insert(khoa(&f)) { d.push(Muc { f, tt: Tt::Cho, chu: "Chờ sửa".into(), ct: String::new(), sl: None, ng: String::new(), tich: false, da: None }) }
         else if let Some(m) = d.iter_mut().find(|m| khoa(&m.f) == khoa(&f) && m.tt != Tt::Dang) { m.tt = Tt::Cho; m.chu = "Chờ sửa".into(); m.ct.clear() }       // keo lai file da lam thi lam lai
-      } }
+      }
+      if let [m] = &mut d[..] { m.tich = true } }       // chi mot file thi khoi phai tich
     unsafe { ve(h); if !la.is_empty() { hoi(h, &format!("Chỉ nhận file .docx. Không thêm được:\n{}\n\nFile .doc cũ: mở bằng Word rồi lưu lại thành .docx.", la.iter().take(10).cloned().collect::<Vec<_>>().join("\n")), MB_ICONWARNING); } }
 }
 
@@ -100,7 +116,7 @@ fn nguon_lenh(nguon: &str, da: Option<&str>) -> Vec<String> {
 }
 /// Chay mot file, doc loi in ra tung dong. Tra ve ma ket thuc
 fn chay_mot(h: isize, k: usize, f: &Path) -> Result<i32, String> {
-    let (nguon, da) = { let d = DS.lock().unwrap(); (crate::nguon::sach(d[k].ng.as_deref().unwrap_or("")), d[k].da.clone()) };
+    let (nguon, da) = { let d = DS.lock().unwrap(); (crate::nguon::sach(&d[k].ng), d[k].da.clone()) };
     let mut c = Command::new(std::env::current_exe().map_err(|e| e.to_string())?).arg("--sua").args(THEO.load(SeqCst).then_some("--theo")).args(FORM.load(SeqCst).then_some("--format")).args(nguon_lenh(&nguon, da.as_deref())).arg(f).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(0x0800_0000).spawn().map_err(|e| e.to_string())?;
     let mut o = c.stdout.take().unwrap(); *CON.lock().unwrap() = Some(c);
     let (mut dong, mut b) = (vec![], [0u8; 4096]);
@@ -125,7 +141,7 @@ fn bat_dau(h: HWND) {
     unsafe { ve(h) } let h = h as isize;
     std::thread::spawn(move || {
         while !DUNG.load(SeqCst) {
-            let Some((k, f)) = ({ let mut d = DS.lock().unwrap(); d.iter_mut().enumerate().find(|(_, m)| m.tt == Tt::Cho).map(|(k, m)| { m.tt = Tt::Dang; m.chu = "Đang đọc file...".into(); m.ct.clear(); m.sl = None; if m.ng.is_none() { m.ng = Some(CHUNG.lock().unwrap().clone()) } (k, m.f.clone()) }) }) else { break };
+            let Some((k, f)) = ({ let mut d = DS.lock().unwrap(); d.iter_mut().enumerate().find(|(_, m)| m.tt == Tt::Cho).map(|(k, m)| { m.tt = Tt::Dang; m.chu = "Đang đọc file...".into(); m.ct.clear(); m.sl = None; (k, m.f.clone()) }) }) else { break };
             unsafe { PostMessageW(h as HWND, M_VE, 0, 0); }
             let r = chay_mot(h, k, &f);
             { let mut d = DS.lock().unwrap(); let m = &mut d[k]; match r {
@@ -166,8 +182,8 @@ unsafe fn mo_file(h: HWND) {
 unsafe fn xep(h: HWND) {
     let mut r: RECT = std::mem::zeroed(); GetClientRect(h, &mut r); let (w, c, l) = (r.right, r.bottom, px(12)); let (n, ct) = (px(32), px(120));
     let d = |i: usize, x: i32, y: i32, w: i32, h2: i32| { MoveWindow(con(h, i), x, y, w, h2, 1); };
-    d(THEM, l, l, px(110), n); d(XOA, l + px(118), l, px(120), n); d(SL, l + px(246), l, px(150), n); d(CN, l + px(404), l, px(146), n); d(SUA, w - l - px(120), l, px(120), n);
-    d(FM, l, l + n + px(8), w - 2 * l, px(22)); let y1 = l + n + px(36); d(NL, l, y1 + px(3), px(166), px(20)); d(NG, l + px(170), y1, w - 2 * l - px(170), px(24)); let y = y1 + px(32); let y2 = c - ct - px(44); d(BANG, l, y, w - 2 * l, y2 - y); d(CT, l, y2 + px(8), w - 2 * l, ct); let tg = px(330); d(TT, l, c - px(28), w - 2 * l - tg, px(20)); d(TG, w - l - tg, c - px(28), tg, px(20));
+    d(THEM, l, l, px(96), n); d(MO, l + px(102), l, px(118), n); d(XOA, l + px(226), l, px(112), n); d(SL, l + px(344), l, px(120), n); d(CN, l + px(470), l, px(146), n); d(SUA, w - l - px(120), l, px(120), n);
+    d(FM, l, l + n + px(8), w - 2 * l, px(22)); let y1 = l + n + px(36); d(NL, l, y1 + px(3), px(166), px(20)); d(NG, l + px(170), y1, w - 2 * l - px(280), px(24)); d(TH, w - l - px(102), y1 - px(1), px(102), px(26)); let y = y1 + px(32); let y2 = c - ct - px(44); d(BANG, l, y, w - 2 * l, y2 - y); d(CT, l, y2 + px(8), w - 2 * l, ct); let tg = px(330); d(TT, l, c - px(28), w - 2 * l - tg, px(20)); d(TG, w - l - tg, c - px(28), tg, px(20));
     let mut k: RECT = std::mem::zeroed(); GetClientRect(con(h, BANG), &mut k); let (a, g) = (k.right * 36 / 100, k.right * 26 / 100); for (i, x) in [a, g, k.right - a - g].into_iter().enumerate() { SendMessageW(con(h, BANG), LVM_SETCOLUMNWIDTH, i, x as isize); }
 }
 
@@ -176,21 +192,21 @@ unsafe extern "system" fn xu_ly(h: HWND, m: u32, a: WPARAM, b: LPARAM) -> LRESUL
         WM_CREATE => {
             let mut nc: NONCLIENTMETRICSW = std::mem::zeroed(); nc.cbSize = std::mem::size_of::<NONCLIENTMETRICSW>() as u32; SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, nc.cbSize, &mut nc as *mut _ as _, 0); let font = CreateFontIndirectW(&nc.lfMessageFont);
             let nut = WS_TABSTOP | BS_PUSHBUTTON as u32;
-            for (i, lop, chu, kieu, ex) in [(THEM, "BUTTON", "Thêm file...", nut, 0), (XOA, "BUTTON", "Xoá danh sách", nut, 0), (SL, "BUTTON", "Mở bản sao lưu", nut, 0), (CN, "BUTTON", "", nut, 0),
+            for (i, lop, chu, kieu, ex) in [(THEM, "BUTTON", "Thêm file...", nut, 0), (MO, "BUTTON", "Mở trong Word", nut, 0), (XOA, "BUTTON", "Xoá danh sách", nut, 0), (SL, "BUTTON", "Mở bản sao lưu", nut, 0), (CN, "BUTTON", "", nut, 0),
                 (SUA, "BUTTON", "Sửa", WS_TABSTOP | BS_DEFPUSHBUTTON as u32, 0), (BANG, "SysListView32", "", WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER, WS_EX_CLIENTEDGE),
                 (FM, "BUTTON", "Format theo form Tâm Đức (đọc thẻ [TN], [DS], [TLN], [TL] sau chữ \"Câu 1:\")", WS_TABSTOP | BS_AUTOCHECKBOX as u32, 0),
-                (NL, "STATIC", "", 0, 0), (NG, "EDIT", "", WS_TABSTOP | ES_AUTOHSCROLL as u32, WS_EX_CLIENTEDGE),
+                (NL, "STATIC", "", 0, 0), (NG, "EDIT", "", WS_TABSTOP | ES_AUTOHSCROLL as u32, WS_EX_CLIENTEDGE), (TH, "BUTTON", "Chọn tất cả", nut, 0),
                 (CT, "EDIT", "", WS_TABSTOP | WS_VSCROLL | (ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL) as u32, WS_EX_CLIENTEDGE), (TT, "STATIC", "", 0, 0),
                 (TG, "SysLink", &format!("Tác giả: {TAC_GIA}. <a>Báo lỗi qua Facebook</a>"), WS_TABSTOP | LWS_RIGHT, 0)] {
                 let c = CreateWindowExW(ex, w(lop).as_ptr(), w(chu).as_ptr(), WS_CHILD | WS_VISIBLE | kieu, 0, 0, 0, 0, h, i as _, GetModuleHandleW(null()), null()); SendMessageW(c, WM_SETFONT, font as usize, 1);
             }
-            let l = con(h, BANG); SendMessageW(l, LVM_SETEXTENDEDLISTVIEWSTYLE, 0, (LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER) as isize);
+            let l = con(h, BANG); SendMessageW(l, LVM_SETEXTENDEDLISTVIEWSTYLE, 0, (LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_CHECKBOXES) as isize);
             for (i, t) in ["File", "Nguồn sẽ ghi", "Trạng thái"].iter().enumerate() { let mut t = w(t); let mut c: LVCOLUMNW = std::mem::zeroed(); c.mask = LVCF_TEXT | LVCF_WIDTH; c.cx = 100; c.pszText = t.as_mut_ptr(); SendMessageW(l, LVM_INSERTCOLUMNW, i, &c as *const _ as isize); }
-            let goi = w("Ví dụ: GK2 25-26 THPT Duy Tân (để trống: không ghi nguồn)"); SendMessageW(con(h, NG), EM_SETCUEBANNER, 1, goi.as_ptr() as isize); SendMessageW(con(h, NG), EM_LIMITTEXT, 200, 0);
+            SendMessageW(con(h, NG), EM_LIMITTEXT, 200, 0);
             ShowWindow(con(h, CN), SW_HIDE); SendMessageW(con(h, FM), BM_SETCHECK, FORM.load(SeqCst) as usize, 0); DragAcceptFiles(h, 1); xep(h); ve(h); 0
         }
         WM_SIZE => { xep(h); 0 }
-        WM_GETMINMAXINFO => { let k = &mut *(b as *mut MINMAXINFO); k.ptMinTrackSize = POINT { x: px(720), y: px(430) }; 0 }
+        WM_GETMINMAXINFO => { let k = &mut *(b as *mut MINMAXINFO); k.ptMinTrackSize = POINT { x: px(790), y: px(430) }; 0 }
         WM_DROPFILES => {
             let d = a as HDROP; let mut v = vec![]; for i in 0..DragQueryFileW(d, u32::MAX, std::ptr::null_mut(), 0) { let mut t = vec![0u16; DragQueryFileW(d, i, std::ptr::null_mut(), 0) as usize + 1]; let n = DragQueryFileW(d, i, t.as_mut_ptr(), t.len() as u32) as usize; use std::os::windows::ffi::OsStringExt; v.push(std::ffi::OsString::from_wide(&t[..n]).into()) }
             DragFinish(d); them(h, v); 0
@@ -198,7 +214,7 @@ unsafe extern "system" fn xu_ly(h: HWND, m: u32, a: WPARAM, b: LPARAM) -> LRESUL
         WM_COMMAND => { match a & 0xffff {
             FM => FORM.store(SendMessageW(con(h, FM), BM_GETCHECK, 0, 0) == 1, SeqCst),
             NG if (a >> 16) as u32 == EN_CHANGE => go_nguon(h),
-            THEM => mo_file(h), CN => tai_moi(h),
+            THEM => mo_file(h), MO => mo_word(h), TH => tich_het(h), CN => tai_moi(h),
             XOA if !CHAY.load(SeqCst) => { DS.lock().unwrap().clear(); ve(h) }
             SL => { let c = chon(h); let p = { let d = DS.lock().unwrap(); c.and_then(|i| d.get(i)).and_then(|m| m.sl.clone()).or_else(|| d.iter().rev().find_map(|m| m.sl.clone())) }; if let Some(p) = p { let _ = Command::new("explorer").raw_arg(format!("/select,\"{}\"", p.display())).spawn(); } }
             SUA if DANG_TAI.load(SeqCst) => {}
@@ -206,7 +222,11 @@ unsafe extern "system" fn xu_ly(h: HWND, m: u32, a: WPARAM, b: LPARAM) -> LRESUL
             _ => {}
         } 0 }
         WM_NOTIFY => { let n = &*(b as *const NMHDR); if n.idFrom == TG && matches!(n.code, NM_CLICK | NM_RETURN) { mo_fb(); return 0; } if n.idFrom != BANG { return 0; } match n.code {
-            LVN_ITEMCHANGED => { let k = &*(b as *const NMLISTVIEW); if k.uChanged & LVIF_STATE != 0 && (k.uNewState ^ k.uOldState) & LVIS_SELECTED != 0 { PostMessageW(h, M_VE, 0, 0); } 0 }
+            LVN_ITEMCHANGED => { let k = &*(b as *const NMLISTVIEW);
+                if !DANG_VE.load(SeqCst) && k.uChanged & LVIF_STATE != 0 && (k.uNewState ^ k.uOldState) & LVIS_STATEIMAGEMASK != 0 { if let Some(m) = DS.lock().unwrap().get_mut(k.iItem as usize) { m.tich = (k.uNewState & LVIS_STATEIMAGEMASK) >> 12 == 2 } PostMessageW(h, M_VE, 0, 0); }
+                if k.uChanged & LVIF_STATE != 0 && (k.uNewState ^ k.uOldState) & LVIS_SELECTED != 0 { PostMessageW(h, M_VE, 0, 0); } 0 }
+            NM_DBLCLK => { let k = &*(b as *const NMITEMACTIVATE); let mut t: LVHITTESTINFO = std::mem::zeroed(); t.pt = k.ptAction; SendMessageW(n.hwndFrom, LVM_HITTEST, 0, &mut t as *mut _ as isize);       // bam nhanh hai lan vao o tich thi khong mo Word
+                if k.iItem >= 0 && t.flags & LVHT_ONITEMSTATEICON == 0 { mo_word(h) } 0 }
             LVN_GETEMPTYMARKUP => { let k = &mut *(b as *mut NMLVEMPTYMARKUP); k.dwFlags = EMF_CENTERED; for (x, y) in k.szMarkup.iter_mut().zip(w("Kéo file Word (.docx) hoặc thư mục vào đây")) { *x = y } 1 }
             NM_CUSTOMDRAW => { let k = &mut *(b as *mut NMLVCUSTOMDRAW); match k.nmcd.dwDrawStage {
                 CDDS_PREPAINT => CDRF_NOTIFYITEMDRAW as isize,
@@ -364,7 +384,7 @@ pub fn mo(v: Vec<PathBuf>) {
     unsafe {
         let k = INITCOMMONCONTROLSEX { dwSize: 8, dwICC: ICC_LISTVIEW_CLASSES | ICC_STANDARD_CLASSES | ICC_LINK_CLASS }; InitCommonControlsEx(&k);
         let ten = w("MTNhanhCuaSo"); let hi = GetModuleHandleW(null()); let mut c: WNDCLASSW = std::mem::zeroed(); c.lpfnWndProc = Some(xu_ly); c.hInstance = hi; c.lpszClassName = ten.as_ptr(); c.hbrBackground = (COLOR_BTNFACE + 1) as usize as HBRUSH; c.hCursor = LoadCursorW(std::ptr::null_mut(), IDC_ARROW); c.hIcon = LoadIconW(hi, 1 as _); RegisterClassW(&c);
-        let h = CreateWindowExW(0, ten.as_ptr(), w(&format!("TDE Tools v{}: mọi công thức về MathType Euclid 12", crate::caidat::BAN)).as_ptr(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, px(760), px(520), std::ptr::null_mut(), std::ptr::null_mut(), hi, null());
+        let h = CreateWindowExW(0, ten.as_ptr(), w(&format!("TDE Tools v{}: mọi công thức về MathType Euclid 12", crate::caidat::BAN)).as_ptr(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, px(810), px(520), std::ptr::null_mut(), std::ptr::null_mut(), hi, null());
         ShowWindow(h, SW_SHOWNORMAL); if !v.is_empty() { them(h, v) } if TU_WORD.load(SeqCst) { SetForegroundWindow(h); crate::capnhat::hoi_ngam(); bat_dau(h) }
         else { let h = h as isize; std::thread::spawn(move || { crate::capnhat::don(); if let Ok(Some(m)) = crate::capnhat::hoi() { *MOI.lock().unwrap() = Some(m); PostMessageW(h as HWND, M_MOI, 0, 0); } }); }
         let mut m: MSG = std::mem::zeroed(); while GetMessageW(&mut m, std::ptr::null_mut(), 0, 0) > 0 { if IsDialogMessageW(h, &m) == 0 { TranslateMessage(&m); DispatchMessageW(&m); } }
