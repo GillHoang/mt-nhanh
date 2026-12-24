@@ -146,7 +146,7 @@ fn bat_dau(h: HWND) {
             let r = chay_mot(h, k, &f);
             { let mut d = DS.lock().unwrap(); let m = &mut d[k]; match r {
                 Ok(0) => { m.tt = Tt::Xong; if m.chu.starts_with("Không có gì") { m.chu = m.ct.lines().find(|l| l.starts_with("Đã ") && l.contains(" nguồn ")).unwrap_or("Xong, không có gì phải sửa").into() } else if !m.chu.starts_with("Đã ") { m.chu = "Xong".into() } }
-                Ok(1) => { m.tt = Tt::Luu; m.chu = if m.ct.contains("chưa sửa được") || m.ct.contains("chưa đổi được font") { "Xong, còn công thức cần sửa tay (bấm để xem)" } else if m.ct.contains("không giống nguồn đề") { "Xong, chưa ghi được nguồn (bấm để xem)" } else if m.ct.contains("chỗ format cần") { "Xong, có câu cần xem lại (bấm để xem)" } else { "Xong, có công thức bị tràn lề (bấm để xem)" }.into() }
+                Ok(1) => { m.tt = Tt::Luu; m.chu = if m.ct.contains("chưa sửa được") || m.ct.contains("chưa đổi được font") { "Xong, còn công thức cần sửa tay (bấm để xem)" } else if m.ct.contains("không giống nguồn đề") || m.ct.contains("nguồn chưa ghi được") { "Xong, chưa ghi được nguồn (bấm để xem)" } else if m.ct.contains("chỗ format cần") { "Xong, có câu cần xem lại (bấm để xem)" } else { "Xong, có công thức bị tràn lề (bấm để xem)" }.into() }
                 r => { m.tt = Tt::Loi; if !m.chu.starts_with("LỖI") { m.chu = if m.ct.contains("Đã ghi nguồn") { "LỖI: đã ghi nguồn, nhưng chưa sửa được công thức" } else { "LỖI: bị dừng giữa chừng, file của bạn chưa bị thay đổi" }.into(); m.ct += &format!("Hãy thử lại. Vẫn bị thì bấm \"Báo lỗi qua Facebook\" và gửi kèm file này. Mã lỗi: {}", match r { Ok(n) => n.to_string(), Err(e) => e }) } }
             } }
             unsafe { PostMessageW(h as HWND, M_VE, 0, 0); }

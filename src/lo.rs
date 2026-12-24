@@ -108,9 +108,13 @@ extern "system" {
     fn CreateCompatibleDC(h: *mut c_void) -> *mut c_void;
     fn CreateFontA(h: i32, w: i32, e: i32, o: i32, we: i32, i: u32, u: u32, s: u32, cs: u32, op: u32, cp: u32, q: u32, pf: u32, n: *const u8) -> *mut c_void;
     fn SelectObject(d: *mut c_void, o: *mut c_void) -> *mut c_void;
+    fn DeleteDC(d: *mut c_void) -> i32;
+    fn DeleteObject(o: *mut c_void) -> i32;
     fn GetGlyphOutlineA(d: *mut c_void, c: u32, f: u32, m: *mut [i32; 5], n: u32, b: *mut c_void, mat: *const [i16; 8]) -> u32;
 }
 pub struct Phong { dc: *mut c_void, f: HashMap<Vec<u8>, *mut c_void>, g: HashMap<(Vec<u8>, u8), [f64; 4]> }
+/// Khong tra font lai thi chay vai tram file mot luot la het cho cua Windows
+impl Drop for Phong { fn drop(&mut self) { unsafe { DeleteDC(self.dc); for &f in self.f.values() { DeleteObject(f); } } } }
 impl Phong {
     pub fn moi() -> Self { Phong { dc: unsafe { CreateCompatibleDC(std::ptr::null_mut()) }, f: HashMap::new(), g: HashMap::new() } }
     /// Khung muc cua ky tu theo ti le co chu
@@ -245,4 +249,14 @@ pub fn giong(a: &Anh, b: &Anh) -> bool {
     let (Some(mut x), Some(mut y)) = (sx(a), sx(b)) else { return false };
     x.sort(); y.sort();
     x.len() == y.len() && x.iter().all(|p| y.iter().any(|q| p.0 == q.0 && (p.1 - q.1).abs() <= 3 && (p.2 - q.2).abs() <= 3 && (p.3 - q.3).abs() <= 3 && (p.4 - q.4).abs() <= 3))
+}
+
+#[cfg(test)]
+mod thu {
+    use super::*;
+    #[test] fn tra_lai_font() {
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetGuiResources}; let dem = || unsafe { GetGuiResources(GetCurrentProcess(), 0) }; let truoc = dem();
+        for _ in 0..200 { let mut p = Phong::moi(); for t in ["Euclid", "Arial", "Symbol"] { let mut f = vec![0u8; 18]; f[8] = 144; f[9] = 1; f.extend(t.as_bytes()); f.resize(50, 0); p.muc(&f, b'x'); } }
+        assert!(dem() < truoc + 100, "{truoc} -> {}", dem());
+    }
 }

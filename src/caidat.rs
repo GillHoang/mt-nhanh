@@ -1,5 +1,5 @@
 //! Bo cai: chinh file exe nay, khi ten bat dau bang "TDE-Tools-Setup" (hay "MT-Nhanh-Setup": ban cu tai ve luu ten do). Phan mem truoc day ten la MT Nhanh; thu muc cai, ten exe va file nut giu ten cu de cai de len nhau. Cai cho rieng nguoi dung, khong can quyen quan tri.
-use crate::{cuaso, mt, nut, taicho::w, viet};
+use crate::{cuaso, goviet, mt, nut, taicho::w, viet};
 use std::{ffi::c_void, fs, os::windows::process::CommandExt, path::{Path, PathBuf}, ptr::{null, null_mut}};
 use windows_sys::{core::GUID, Win32::{System::{Com::*, Registry::*}, UI::{Shell::*, WindowsAndMessaging::*}}};
 
@@ -51,6 +51,7 @@ fn kien_nhan(im: bool, f: impl Fn() -> Result<(), String>) -> Result<(), String>
 fn cai_that(im: bool, tv: bool) -> Result<bool, String> {
     let g = cho()?; let exe = g.join("MT-Nhanh.exe"); let minh = std::env::current_exe().map_err(|e| e.to_string())?; let nut_f = nut::cho_cai()?.join(nut::TEN);
     fs::create_dir_all(&g).map_err(|e| format!("không tạo được thư mục cài: {e}"))?; fs::create_dir_all(nut_f.parent().unwrap()).map_err(|e| e.to_string())?;
+    goviet::tat();
     if minh != exe { kien_nhan(im, || fs::copy(&minh, &exe).map(|_| ()).map_err(|e| if ban(&e) { "TDE Tools đang mở. Hãy đóng nó rồi bấm Retry.".into() } else { format!("không chép được chương trình: {e}") }))?; }
     let doi = doi_loi_tat(&cho_loi_tat(), &exe)?;
     ghi_so(&exe)?;
@@ -60,6 +61,7 @@ fn cai_that(im: bool, tv: bool) -> Result<bool, String> {
 }
 /// Bo cai do chinh TDE Tools tai ve: nguoi dung da bam Cap nhat nen khong hoi lai, giu nguyen lua chon tieng Viet cu
 pub fn cap_nhat() -> i32 {
+    goviet::tat();
     // cho cua so cu dong han
     if let Ok(exe) = cho().map(|g| g.join("MT-Nhanh.exe")) { for _ in 0..50 { if !exe.exists() || fs::OpenOptions::new().write(true).open(&exe).is_ok() { break; } std::thread::sleep(std::time::Duration::from_millis(100)); } }
     match cai_that(false, viet::da_cai()) {
@@ -83,7 +85,7 @@ pub fn go(im: bool) -> i32 {
         let n = nut::cho_cai()?.join(nut::TEN);
         kien_nhan(im, || match fs::remove_file(&n) { Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(if ban(&e) { "Word đang mở. Hãy đóng hết Word rồi thử lại.\n\nNếu không thấy cửa sổ Word nào thì có Word chạy ngầm: hãy khởi động lại máy rồi gỡ lại.".into() } else { e.to_string() }), _ => Ok(()) })?;
         for g in cho_loi_tat() { for t in [LOI_TAT, LOI_TAT_CU] { let _ = fs::remove_file(g.join(t)); } }
-        viet::go();
+        goviet::tat(); viet::go();
         if let Some(d) = std::env::var_os("LOCALAPPDATA") { for f in fs::read_dir(PathBuf::from(&d).join("MTNhanh")).into_iter().flatten().flatten() { if f.file_name().to_string_lossy().starts_with("congthuc-") || f.file_name().to_string_lossy().starts_with("MT-Nhanh-Setup-v") || f.file_name() == crate::capnhat::SO || f.file_name() == cuaso::KET_QUA { let _ = fs::remove_file(f.path()); } } let _ = fs::remove_dir(PathBuf::from(d).join("MTNhanh")); }
         unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, w(KHOA).as_ptr()); }
         // exe dang chay khong tu xoa duoc: nho cmd xoa sau vai giay

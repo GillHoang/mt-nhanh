@@ -35,6 +35,7 @@ impl<'a> Cay<'a> {
             i = j + 1;
             if b[a + 1] == b'/' {
                 if nay == 0 { return Err("XML thừa thẻ đóng".into()); }
+                if s[a + 2..j].trim_end() != &s[n[nay].ten.0..n[nay].ten.1] { return Err(format!("XML đóng sai thẻ {}", &s[n[nay].ten.0..n[nay].ten.1])); }
                 n[nay].dong = a; n[nay].cuoi = i; nay = n[nay].cha;
                 continue;
             }
@@ -122,4 +123,13 @@ pub fn ap_dung(s: &str, mut v: Vec<Sua>) -> Result<String, String> {
     }
     o.push_str(&s[i..]);
     Ok(o)
+}
+
+#[cfg(test)]
+mod thu {
+    use super::Cay;
+    #[test] fn long_nhau() {
+        for x in ["<a><b></b></a>", "<w:p a='>'><w:r/></w:p >", "<?xml version=\"1.0\"?><a><!-- </b> --></a>"] { assert!(Cay::doc(x).is_ok(), "{x}") }
+        for x in ["<a><b></a></b>", "<a></A>", "<a><b></a>", "</a>", "<a>"] { assert!(Cay::doc(x).is_err(), "{x}") }
+    }
 }

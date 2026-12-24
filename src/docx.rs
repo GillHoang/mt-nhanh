@@ -86,6 +86,8 @@ fn la_tien(s: &str, a: usize, z: usize) -> bool {
     // $5 và $7
     so(g.chars().next()) && g.ends_with(char::is_whitespace) && co_tu
 }
+/// Moi gia tri nam trong dau nhay kep. Do mot lan roi tra bang: do lai ca file cho tung lien ket thi file lon rat cham
+fn trong_nhay(x: &str) -> HashSet<&str> { Regex::new(r#""([^"<]*)""#).unwrap().captures_iter(x).map(|m| m.get(1).unwrap().as_str()).collect() }
 fn re_tex() -> Regex { Regex::new(r"(?s)\$\$(.+?)\$\$|\$([^$]+)\$|\\\[(.+?)\\\]|\\\((.+?)\\\)").unwrap() }
 
 impl TaiLieu {
@@ -220,7 +222,8 @@ impl TaiLieu {
             let x = ap_dung(&p.xml, sua)?; Cay::doc(&x).map_err(|e| format!("lỗi khi ghép {}: {e}", p.ten))?;
             // bo lien ket den anh va cong thuc cu khong con ai dung
             let rl = ds_rels(&p.rels)?; let mut sr: Vec<Sua> = vec![];
-            for i in cu.into_iter().collect::<HashSet<_>>() { if !x.contains(&format!("\"{i}\"")) { if let Some((t, v)) = rl.get(&i) { sr.push((v.0, v.1, String::new())); bo_rels.push(dich(&p.ten, t)) } } }
+            let con_dung = trong_nhay(&x);
+            for i in cu.into_iter().collect::<HashSet<_>>() { if !con_dung.contains(&i[..]) { if let Some((t, v)) = rl.get(&i) { sr.push((v.0, v.1, String::new())); bo_rels.push(dich(&p.ten, t)) } } }
             let r = ap_dung(&p.rels, sr)?.replacen("</Relationships>", &format!("{rel}</Relationships>"), 1);
             let r = if r.contains("</Relationships>") { r } else { Regex::new(r"(<Relationships[^>]*)/>").unwrap().replace(&r, format!("$1>{rel}</Relationships>")).into_owned() };
             thay.insert(ten_rels(&p.ten), r.into_bytes()); thay.insert(p.ten.clone(), x.into_bytes());
@@ -255,7 +258,7 @@ impl TaiLieu {
             let mut z = ZipArchive::new(Cursor::new(z?)).map_err(e)?; for i in 0..z.len() { o.raw_copy_file(z.by_index_raw(i).map_err(e)?).map_err(e)? }
         }
         let b = o.finish().map_err(e)?.into_inner();
-        let tam = ra.with_extension("docx.tam"); fs::write(&tam, b).map_err(|x| format!("không ghi được {}: {x}", tam.display()))?;
+        let tam = ra.with_extension("docx.tam"); crate::taicho::ghi_chac(&tam, &b).map_err(|x| format!("không ghi được {}: {x}", tam.display()))?;
         fs::rename(&tam, ra).map_err(|_| { let _ = fs::remove_file(&tam); format!("{} đang mở, hãy đóng rồi chạy lại", ra.display()) })
     }
 }
@@ -348,6 +351,10 @@ mod thu {
     use super::*;
     /// Cac cong thuc tim thay trong mot doan
     fn tim(t: &str) -> Vec<String> { let x = format!("<w:p><w:r><w:t>{}</w:t></w:r></w:p>", thoat(t)); let c = Cay::doc(&x).unwrap(); let (mut v, mut d) = (vec![], Dem::default()); tex_doan(&c, 1, &re_tex(), &mut v, &mut d, None); assert!(d.loi.is_empty(), "{:?}", d.loi); v.iter().map(|v| match &v.cho { Cho::Tex { xoa, .. } => xml::giai(&x[xoa[0].0..xoa.last().unwrap().1]), _ => String::new() }).collect() }
+    #[test] fn lien_ket_con_dung() {
+        let v = trong_nhay(r#"<a r:id="rId1" t="x>y" r:pict="rId2"/><w:t>nói "to rId3</w:t><b r:id="rId4"/>"#);
+        for i in ["rId1", "rId2", "rId4"] { assert!(v.contains(i), "{i}") } assert!(!v.contains("rId3") && !v.contains("rId"));
+    }
     #[test] fn tien_khong_phai_cong_thuc() { for t in ["Áo giá 100$ hoặc 200$ tùy loại", "Bán 5$ một cái, mua 3$ một cái", "Giá 100 $ hoặc 200 $", "Giá $5 và $7", "có 3$, 4$."] { assert_eq!(tim(t), Vec::<String>::new(), "{t}") } }
     #[test] fn cong_thuc_canh_tien() { assert_eq!(tim("Vé 20$ và 30$; tính $x^2$ rồi $y$"), ["$x^2$", "$y$"]); assert_eq!(tim("Lãi 5$ biết $x=3$"), ["$x=3$"]); }
     #[test] fn cong_thuc_binh_thuong() { for t in ["$x=1 hoặc x=2$", "$ x $", "2$x$", "$100$", "Câu 1 $ x+1 $", "Câu 1 $ y $", "$2 nghiệm$", "$V_{chóp}$", "$$x$$", "$5$"] { assert_eq!(tim(t).len(), 1, "{t}") } assert_eq!(tim("$x$ và $y$, $3$ hoặc $4$").len(), 4); }

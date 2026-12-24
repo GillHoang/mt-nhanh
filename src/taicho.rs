@@ -1,5 +1,5 @@
 //! Sua thang vao file: kiem file con mo, sao luu, thay file trong mot buoc.
-use std::{fs, io::Read, os::windows::fs::OpenOptionsExt, path::{Path, PathBuf}};
+use std::{fs, io::{Read, Write}, os::windows::fs::OpenOptionsExt, path::{Path, PathBuf}};
 use windows_sys::Win32::{Foundation::SYSTEMTIME, Storage::FileSystem::ReplaceFileW, System::{RestartManager::*, SystemInformation::GetLocalTime}};
 
 pub const THU_MUC: &str = "Sao lưu MathType";
@@ -30,6 +30,11 @@ pub fn doc_rieng(f: &Path) -> Result<Vec<u8>, String> {
     }
 }
 
+/// Ghi file va cho Windows ghi han xuong o dia: mat dien ngay sau do van con nguyen
+pub fn ghi_chac(p: &Path, b: &[u8]) -> std::io::Result<()> { let mut f = fs::File::create(p)?; f.write_all(b)?; f.sync_all() }
+/// Hai duong dan cung chi mot file dang co (khac hoa thuong, tuong doi hay tuyet doi deu tinh la mot)
+pub fn trung(a: &Path, b: &Path) -> bool { matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b) }
+
 /// Chep ban goc sang thu muc sao luu canh file, doc lai de chac ban sao dung
 pub fn sao_luu(f: &Path, goc: &[u8]) -> Result<PathBuf, String> {
     let g = f.parent().unwrap_or(Path::new(".")).join(THU_MUC); let e = |e: std::io::Error| format!("không sao lưu được nên KHÔNG sửa file: {e}");
@@ -37,7 +42,7 @@ pub fn sao_luu(f: &Path, goc: &[u8]) -> Result<PathBuf, String> {
     let mut t: SYSTEMTIME = unsafe { std::mem::zeroed() }; unsafe { GetLocalTime(&mut t) }
     let ten = format!("{} ({:04}-{:02}-{:02} {:02}h{:02}m{:02})", f.file_stem().unwrap_or_default().to_string_lossy(), t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
     let mut p = g.join(format!("{ten}.docx")); let mut i = 2; while p.exists() { p = g.join(format!("{ten} {i}.docx")); i += 1 }
-    fs::write(&p, goc).map_err(e)?;
+    ghi_chac(&p, goc).map_err(e)?;
     if fs::read(&p).map_err(e)? != goc { return Err("bản sao lưu không khớp bản gốc nên KHÔNG sửa file".into()); }
     Ok(p)
 }
@@ -53,4 +58,14 @@ pub fn thay(f: &Path, moi: &Path, goc: &[u8]) -> Result<PathBuf, String> {
         return Err(e);
     }
     Ok(sl)
+}
+
+#[cfg(test)]
+mod thu {
+    use super::*;
+    #[test] fn cung_mot_file() {
+        let g = std::env::temp_dir().join(format!("mtn_trung_{}", std::process::id())); fs::create_dir_all(&g).unwrap(); let f = g.join("Goc.docx"); ghi_chac(&f, b"x").unwrap(); ghi_chac(&g.join("khac.docx"), b"x").unwrap();
+        assert!(trung(&f, &g.join("goc.DOCX")) && trung(&f, &g.join(".").join("Goc.docx"))); assert!(!trung(&f, &g.join("khac.docx")) && !trung(&f, &g.join("chua-co.docx")));
+        fs::remove_dir_all(&g).unwrap();
+    }
 }

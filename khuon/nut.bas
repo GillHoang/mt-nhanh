@@ -7,6 +7,13 @@ Private Declare Sub Sleep Lib "kernel32" (ByVal ms As Long)
 #End If
 Private dangChay As Boolean
 
+' Word nap thanh nut (onLoad): chay ngam phan go chu Viet thang vao cua so MathType, no tu tat khi Word dong.
+' Khong dung AutoExec: file nut tu dung khong co vbaData.xml nen Word khong tu goi
+Public Sub MTNhanh_Nap(ribbon As Object)
+    On Error Resume Next
+    If CreateObject("Scripting.FileSystemObject").FileExists(EXE()) Then CreateObject("WScript.Shell").Run """" & EXE() & """ --go-viet", 0, False
+End Sub
+
 Public Sub MTNhanh_Bam(control As Object)
     MTNhanh_Chay
 End Sub
