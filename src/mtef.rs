@@ -34,7 +34,7 @@ const GR: &[(&str, char, u8)] = &[
     ("xi", 'ξ', 0x78), ("psi", 'ψ', 0x79), ("nu", 'ν', 0x6e), ("kappa", 'κ', 0x6b), ("zeta", 'ζ', 0x7a), ("chi", 'χ', 0x63)];
 const GRH: &[(&str, char, u8)] = &[
     ("Delta", 'Δ', 0x44), ("Omega", 'Ω', 0x57), ("Gamma", 'Γ', 0x47), ("Theta", 'Θ', 0x51), ("Lambda", 'Λ', 0x4c), ("Xi", 'Ξ', 0x58), ("Pi", 'Π', 0x50), ("Sigma", 'Σ', 0x53), ("Phi", 'Φ', 0x46), ("Psi", 'Ψ', 0x59)];
-const HAM: &[&str] = &["arcsin", "arccos", "arctan", "sin", "cos", "tan", "cot", "lim", "log", "ln", "max", "min", "Max", "Min", "exp", "sinh", "cosh", "lg"];
+const HAM: &[&str] = &["arcsin", "arccos", "arctan", "sin", "cos", "tan", "cot", "lim", "log", "ln", "max", "min", "Max", "Min", "exp", "sinh", "cosh", "tanh", "coth", "lg"];
 const NUL: &[u8] = &[1, 1];
 const CACH: &[u8] = &[2, 0, 0x98, 2, 0xef];
 
@@ -453,7 +453,7 @@ impl<'a> Om<'a> {
             if vt && c.is_ascii_uppercase() { let b = self.b.viet_tay(c); o.push(Muc::B(b)); j += 1; continue; }
             if c.is_ascii_alphabetic() && !bb {
                 let e = (j..v.len()).find(|&k| !v[k].is_ascii_alphabetic()).unwrap_or(v.len()); let w: String = v[j..e].iter().collect();
-                if let Some(h) = HAM.iter().find(|h| w == **h || (w.len() == h.len() + 1 && w.starts_with(**h))) { o.push(Muc::B(ham(h))); j += h.len(); continue; }
+                if let Some(h) = HAM.iter().find(|h| w == **h).or_else(|| HAM.iter().find(|h| w.len() == h.len() + 1 && w.starts_with(**h))) { o.push(Muc::B(ham(h))); j += h.len(); continue; }
                 if thang { o.push(Muc::B(self.b.chu(&w)?)); j = e; continue; }
             }
             j += 1;
@@ -572,6 +572,8 @@ pub fn tu_omml(c: &Cay, i: usize) -> R<Vec<Manh>> {
 #[cfg(test)]
 mod thu {
     use super::*;
+    /// Ten ham dung rieng trong Equation cua Word phai ra dung mot ham, nhu khi go TeX
+    #[test] fn ham_dai_hon_ham_khac() { for t in ["sin", "sinh", "cosh", "tanh", "coth", "arcsin", "log"] { let x = format!("<m:oMath><m:r><m:t>{t}</m:t></m:r></m:oMath>"); let c = Cay::doc(&x).unwrap(); let v = tu_omml(&c, 1).unwrap(); let [Manh::Toan(b)] = &v[..] else { panic!("{t}") }; assert_eq!(*b, tu_tex(&format!("\\{t}")).unwrap(), "{t}") } }
     #[test] fn khong_mat_so_mu() { for t in ["x^2^3", "a_1_2", "\\int_0_1 x"] { assert!(tu_tex(t).unwrap_err().contains("liền nhau"), "{t}") } }
     #[test] fn mu_dung() { for t in ["x^2_1", "x_1^2", "f'^2", "{x^2}^3", "x^{2^3}", "\\int_0^1 xdx", "\\sum_{i=1}^n i", "90^\\circ", "f''(x)", "\\hat{A}^2"] { if let Err(e) = tu_tex(t) { panic!("{t}: {e}") } } }
     #[test] fn long_sau() { let s = |n: usize| format!("{}x{}", "{".repeat(n), "}".repeat(n)); assert!(tu_tex(&s(20000)).unwrap_err().contains("quá nhiều tầng")); assert!(tu_tex(&s(50)).is_ok()); assert!(tu_tex(&format!("{}x{}", "\\sqrt{".repeat(20000), "}".repeat(20000))).is_err()); }

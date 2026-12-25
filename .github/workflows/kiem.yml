@@ -1,0 +1,33 @@
+# Kiểm mỗi lần đẩy mã: build, test, clippy, thư viện có lỗ hổng. Test cần MathType hoặc mạng được đánh dấu ignore nên không chạy ở đây.
+name: kiem
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 1 * * 1"
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --component clippy
+      - run: cargo test --locked
+      - run: cargo clippy --locked --all-targets -- -A clippy::all -D warnings -D clippy::correctness
+      - run: cargo build --release --locked
+  thu-vien:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo install cargo-audit --locked
+      - run: cargo audit

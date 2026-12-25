@@ -1,10 +1,10 @@
 //! Tim moi loai cong thuc trong file Word va ghep ket qua vao ban moi.
-use crate::{mt::{self, Anh}, kieu::{do_dai, Kieu}, mtef, ngoac::{self, Mau}, xml::{self, ap_dung, ky_tu, thoat, Cay, Sua}};
+use crate::{goi::{self, ds_rels, duong, lay, ten_rels}, mt::{self, Anh}, kieu::{do_dai, Kieu}, mtef, loi::{Loi, Ma}, ngoac::{self, Mau}, xml::{self, ap_dung, ky_tu, thoat, Cay, Sua}};
 use regex::Regex;
 use std::{collections::{HashMap, HashSet}, fs, io::{Cursor, Read, Write}, path::Path};
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
 
-type R<T> = Result<T, String>;
+type R<T> = Result<T, Loi>;
 const RT: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
 const KHUNG: &str = r##"<v:shapetype id="_x0000_t75" coordsize="21600,21600" o:spt="75" o:preferrelative="t" path="m@4@5l@4@11@9@11@9@5xe" filled="f" stroked="f"><v:stroke joinstyle="miter"/><v:formulas><v:f eqn="if lineDrawn pixelLineWidth 0"/><v:f eqn="sum @0 1 0"/><v:f eqn="sum 0 0 @1"/><v:f eqn="prod @2 1 2"/><v:f eqn="prod @3 21600 pixelWidth"/><v:f eqn="prod @3 21600 pixelHeight"/><v:f eqn="sum @0 0 1"/><v:f eqn="prod @6 1 2"/><v:f eqn="prod @7 21600 pixelWidth"/><v:f eqn="sum @8 21600 0"/><v:f eqn="prod @7 21600 pixelHeight"/><v:f eqn="sum @10 21600 0"/></v:formulas><v:path o:extrusionok="f" gradientshapeok="t" o:connecttype="rect"/><o:lock v:ext="edit" aspectratio="t"/></v:shapetype>"##;
 
@@ -26,19 +26,7 @@ struct Phan { ten: String, xml: String, rels: String, viec: Vec<Viec>, giua: Vec
 
 pub struct TaiLieu { theo: bool, goc: Vec<u8>, phan: Vec<Phan>, pub dem: Dem }
 
-fn doc(z: &mut ZipArchive<Cursor<&[u8]>>, t: &str) -> Option<Vec<u8>> { let mut o = vec![]; z.by_name(t).ok()?.read_to_end(&mut o).ok()?; Some(o) }
-fn ten_rels(p: &str) -> String { let (a, b) = p.rsplit_once('/').unwrap_or(("", p)); format!("{a}/_rels/{b}.rels") }
-fn dich(phan: &str, t: &str) -> String {
-    if let Some(x) = t.strip_prefix('/') { return x.into(); }
-    let mut v: Vec<&str> = phan.split('/').collect(); v.pop();
-    for x in t.split('/') { match x { ".." => { v.pop(); } "." => {} _ => v.push(x) } }
-    v.join("/")
-}
-fn ds_rels(s: &str) -> R<HashMap<String, (String, (usize, usize))>> {
-    let c = Cay::doc(s)?;
-    Ok((1..c.n.len()).filter(|&i| c.ten(i).ends_with("Relationship")).filter_map(|i| Some((c.tt(i, "Id")?, (c.tt(i, "Target")?, (c.n[i].dau, c.n[i].cuoi))))).collect())
-}
-
+fn hong() -> Loi { Loi::moi(Ma::FileHong, "file hỏng") }
 fn mtef_ole(b: &[u8]) -> R<Vec<u8>> {
     let mut f = cfb::CompoundFile::open(Cursor::new(b)).map_err(|e| e.to_string())?;
     let mut v = vec![]; f.open_stream("/Equation Native").map_err(|_| "không có mã công thức bên trong")?.read_to_end(&mut v).map_err(|e| e.to_string())?;
@@ -75,16 +63,18 @@ fn song_song<T: Sync, U: Send>(v: &[T], f: impl Fn(&T) -> U + Sync) -> Vec<U> {
     let n = std::thread::available_parallelism().map_or(2, |x| x.get() / 2).clamp(1, 6);
     std::thread::scope(|s| { let h: Vec<_> = v.chunks(v.len().div_ceil(n).max(1)).map(|c| s.spawn(|| c.iter().map(&f).collect::<Vec<_>>())).collect(); h.into_iter().flat_map(|x| x.join().unwrap()).collect() })
 }
+/// '\0' la Tab hay hinh chen giua dong: voi dau $ thi cung nhu khoang trang
+fn trang(c: char) -> bool { c.is_whitespace() || c == '\0' }
 /// Dau $ la tien (100$ hoặc 200$; $5 và $7) chu khong phai cong thuc. Chi nhan khi doan giua khong co dau hieu toan
 fn la_tien(s: &str, a: usize, z: usize) -> bool {
     let g = &s[a + 1..z - 1]; if g.contains(['\\', '^', '_']) { return false; }
     let co_tu = g.split(|c: char| !c.is_alphabetic()).any(|w| w.chars().count() > 1) && !g.contains(['=', '<', '>', '+']);
     let so = |c: Option<char>| c.is_some_and(|c| c.is_ascii_digit()); let truoc = &s[..a];
     // 100$ ...   |   100 $ ...
-    if so(truoc.chars().next_back()) && g.starts_with(|c: char| c.is_whitespace() || ",.;:)".contains(c)) { return true; }
-    if so(truoc.trim_end().chars().next_back()) && g.starts_with(char::is_whitespace) && co_tu { return true; }
+    if so(truoc.chars().next_back()) && g.starts_with(|c: char| trang(c) || ",.;:)".contains(c)) { return true; }
+    if so(truoc.trim_end_matches(trang).chars().next_back()) && g.starts_with(trang) && co_tu { return true; }
     // $5 và $7
-    so(g.chars().next()) && g.ends_with(char::is_whitespace) && co_tu
+    so(g.chars().next()) && g.ends_with(trang) && co_tu
 }
 /// Moi gia tri nam trong dau nhay kep. Do mot lan roi tra bang: do lai ca file cho tung lien ket thi file lon rat cham
 fn trong_nhay(x: &str) -> HashSet<&str> { Regex::new(r#""([^"<]*)""#).unwrap().captures_iter(x).map(|m| m.get(1).unwrap().as_str()).collect() }
@@ -93,15 +83,15 @@ fn re_tex() -> Regex { Regex::new(r"(?s)\$\$(.+?)\$\$|\$([^$]+)\$|\\\[(.+?)\\\]|
 impl TaiLieu {
     /// theo: moi cong thuc lay mau va co chu cua Word tai cho do
     pub fn doc(f: &Path, theo: bool) -> R<Self> {
-        let goc = fs::read(f).map_err(|e| format!("không đọc được file: {e}"))?;
-        let mut z = ZipArchive::new(Cursor::new(&goc[..])).map_err(|_| "không phải file .docx (file .doc cũ: mở bằng Word rồi Lưu thành .docx)")?;
-        let re_phan = Regex::new(r"^word/(document|header\d*|footer\d*|footnotes|endnotes|comments)\d*\.xml$").unwrap(); let ds: Vec<String> = z.file_names().filter(|n| re_phan.is_match(n)).map(|x| x.into()).collect();
-        if !ds.iter().any(|x| x.starts_with("word/document")) { return Err("file Word lạ, không có nội dung chính".into()); }
+        let goc = fs::read(f).map_err(|e| Loi::moi(Ma::KhongMo, format!("không đọc được file: {e}")))?;
+        let mut z = goi::mo(&goc)?;
+        let re_phan = Regex::new(r"^word/(document|header\d*|footer\d*|footnotes|endnotes|comments)\d*\.xml$").unwrap(); let ds: Vec<String> = z.file_names().flatten().filter(|n| re_phan.is_match(n)).map(|x| x.into()).collect();
+        if !ds.iter().any(|x| x.starts_with("word/document")) { return Err(Loi::moi(Ma::FileHong, "file Word lạ, không có nội dung chính")); }
         let (mut phan, mut dem, re) = (vec![], Dem::default(), re_tex());
-        let ki = Kieu::doc(&doc(&mut z, "word/styles.xml").map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()); let theo = theo.then_some(&ki);
+        let ki = Kieu::doc(&lay(&mut z, "word/styles.xml").map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()); let theo = theo.then_some(&ki);
         for ten in ds {
-            let xml = String::from_utf8(doc(&mut z, &ten).ok_or("file hỏng")?).map_err(|_| format!("{ten} không phải UTF-8"))?;
-            let rels = doc(&mut z, &ten_rels(&ten)).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>"#.into());
+            let xml = String::from_utf8(lay(&mut z, &ten).ok_or_else(hong)?).map_err(|_| Loi::moi(Ma::FileHong, format!("{ten} không phải UTF-8")))?;
+            let rels = lay(&mut z, &ten_rels(&ten)).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>"#.into());
             let (mut viec, mut giua) = (vec![], vec![]);
             {
                 let c = Cay::doc(&xml)?; let rl = ds_rels(&rels)?; let muc = Kieu::cac_muc(&c);
@@ -115,10 +105,10 @@ impl TaiLieu {
                         "w:object" => {
                             let Some(o) = c.con(i, "o:OLEObject") else { continue }; let id = c.tt(o, "ProgID").unwrap_or_default();
                             if !id.starts_with("Equation") || c.con(i, "v:shape").is_none() { continue; }
-                            let r = c.tt(o, "r:id").and_then(|r| rl.get(&r).cloned()).ok_or("mất liên kết".to_string()).and_then(|x| doc(&mut z, &dich(&ten, &x.0)).ok_or("mất dữ liệu".into())).and_then(|b| mtef_ole(&b));
+                            let r = c.tt(o, "r:id").and_then(|r| rl.get(&r)).ok_or(Loi::from("mất liên kết")).and_then(|x| lay(&mut z, &duong(&ten, &x.dich)).ok_or("mất dữ liệu".into())).and_then(|b| mtef_ole(&b));
                             let kho = c.con(i, "v:shape").and_then(|s| c.tt(s, "style")).unwrap_or_default(); let rong = do_dai(&kho, "width");
                             if ten.starts_with("word/document") { if let (Some(w), Some(d)) = (rong, ki.rong_dong(&c, i, &muc)) { if w > d + 4.0 { dem.tran.push((gan_do(&c, i), w, d)) } } }
-                            let anh = c.con(i, "v:shape").and_then(|s| c.con(s, "v:imagedata")).and_then(|x| c.tt(x, "r:id")).and_then(|r| rl.get(&r).cloned()).and_then(|x| doc(&mut z, &dich(&ten, &x.0)));
+                            let anh = c.con(i, "v:shape").and_then(|s| c.con(s, "v:imagedata")).and_then(|x| c.tt(x, "r:id")).and_then(|r| rl.get(&r)).and_then(|x| lay(&mut z, &duong(&ten, &x.dich)));
                             // theo mau, co chu Word
                             let mc = theo.map(|k| k.mau_co(&c, c.to_tien(i, "w:r").and_then(|r| c.con(r, "w:rPr")), c.to_tien(i, "w:p"), false)); let ti = mc.map_or(1.0, |x| x.1 / 12.0);
                             let dung = |m: &[u8]| mc.is_none_or(|x| ngoac::dat_mau(m, x.0).is_none() && matches!((rong, anh.as_deref().and_then(rong_anh)), (Some(a), Some(b)) if (a - b * ti).abs() < 0.6));
@@ -142,8 +132,8 @@ impl TaiLieu {
 
     /// eq: ma goc -> anh. Cong thuc khong co trong eq thi giu nguyen
     pub fn ghi<'a>(&self, eq: impl Fn(&[u8]) -> Option<&'a Anh>, ra: &Path) -> R<()> {
-        let mut z = ZipArchive::new(Cursor::new(&self.goc[..])).map_err(|e| e.to_string())?;
-        let ten: Vec<String> = z.file_names().map(|x| x.into()).collect();
+        let mut z = goi::mo(&self.goc)?;
+        let ten: Vec<String> = z.file_names().flatten().map(|x| x.into()).collect();
         let mut tien = "mtn".to_string(); while ten.iter().any(|x| x.contains(&format!("/{tien}"))) { tien.push('n') }
         let (mut moi, mut thay, mut them): (_, HashMap<String, Vec<u8>>, Vec<(String, Vec<u8>)>) = (0usize, HashMap::new(), vec![]);
         let mut ole: Vec<(String, &Vec<u8>)> = vec![]; let mut bo_rels: Vec<String> = vec![]; let mut con_lai: HashSet<String> = HashSet::new();
@@ -219,23 +209,23 @@ impl TaiLieu {
                     },
                 }
             }
-            let x = ap_dung(&p.xml, sua)?; Cay::doc(&x).map_err(|e| format!("lỗi khi ghép {}: {e}", p.ten))?;
+            let x = ap_dung(&p.xml, sua)?; Cay::doc(&x).map_err(|e| Loi::moi(Ma::FileHong, format!("lỗi khi ghép {}: {e}", p.ten)))?;
             // bo lien ket den anh va cong thuc cu khong con ai dung
             let rl = ds_rels(&p.rels)?; let mut sr: Vec<Sua> = vec![];
             let con_dung = trong_nhay(&x);
-            for i in cu.into_iter().collect::<HashSet<_>>() { if !con_dung.contains(&i[..]) { if let Some((t, v)) = rl.get(&i) { sr.push((v.0, v.1, String::new())); bo_rels.push(dich(&p.ten, t)) } } }
+            for i in cu.into_iter().collect::<HashSet<_>>() { if !con_dung.contains(&i[..]) { if let Some(x) = rl.get(&i) { sr.push((x.cho.0, x.cho.1, String::new())); bo_rels.push(duong(&p.ten, &x.dich)) } } }
             let r = ap_dung(&p.rels, sr)?.replacen("</Relationships>", &format!("{rel}</Relationships>"), 1);
             let r = if r.contains("</Relationships>") { r } else { Regex::new(r"(<Relationships[^>]*)/>").unwrap().replace(&r, format!("$1>{rel}</Relationships>")).into_owned() };
             thay.insert(ten_rels(&p.ten), r.into_bytes()); thay.insert(p.ten.clone(), x.into_bytes());
         }
         them.extend(song_song(&ole, |(t, m)| goi_ole(m).map(|b| (t.clone(), b))).into_iter().collect::<R<Vec<_>>>()?);
         for t in ten.iter().filter(|t| t.ends_with(".rels")) {
-            let b = match thay.get(t) { Some(b) => b.clone(), None => doc(&mut z, t).unwrap_or_default() };
+            let b = match thay.get(t) { Some(b) => b.clone(), None => lay(&mut z, t).unwrap_or_default() };
             let chu = t.replacen("_rels/", "", 1); let chu = chu.strip_suffix(".rels").unwrap_or(&chu).to_string();
-            for (d, _) in ds_rels(&String::from_utf8_lossy(&b))?.into_values() { con_lai.insert(dich(&chu, &d)); }
+            for x in ds_rels(&String::from_utf8_lossy(&b))?.into_values() { con_lai.insert(duong(&chu, &x.dich)); }
         }
         let bo: HashSet<String> = bo_rels.into_iter().filter(|x| !con_lai.contains(x)).collect();
-        let mut ct = String::from_utf8_lossy(&doc(&mut z, "[Content_Types].xml").ok_or("file hỏng")?).into_owned();
+        let mut ct = String::from_utf8_lossy(&lay(&mut z, "[Content_Types].xml").ok_or_else(hong)?).into_owned();
         let mut chen = String::new();
         for (duoi, kieu) in [("wmf", "image/x-wmf"), ("bin", "application/vnd.openxmlformats-officedocument.oleObject")] {
             let co = { let c = Cay::doc(&ct)?; let r = (1..c.n.len()).find(|&i| c.ten(i).ends_with("Default") && c.tt(i, "Extension").is_some_and(|e| e.eq_ignore_ascii_case(duoi))).map(|i| c.tt(i, "ContentType").unwrap_or_default()); r };
@@ -247,7 +237,7 @@ impl TaiLieu {
         let mut o = ZipWriter::new(Cursor::new(Vec::with_capacity(self.goc.len()))); let op = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
         let e = |e: zip::result::ZipError| e.to_string();
         for i in 0..z.len() {
-            let f = z.by_index_raw(i).map_err(e)?; let t = f.name().to_string();
+            let f = z.by_index_raw(i).map_err(e)?; let t = goi::ten(&f);
             if bo.contains(&t) { continue; }
             match thay.remove(&t) { Some(b) => { drop(f); o.start_file(t, op).map_err(e)?; o.write_all(&b).map_err(|x| x.to_string())? } None => o.raw_copy_file(f).map_err(e)? }
         }
@@ -259,7 +249,7 @@ impl TaiLieu {
         }
         let b = o.finish().map_err(e)?.into_inner();
         let tam = ra.with_extension("docx.tam"); crate::taicho::ghi_chac(&tam, &b).map_err(|x| format!("không ghi được {}: {x}", tam.display()))?;
-        fs::rename(&tam, ra).map_err(|_| { let _ = fs::remove_file(&tam); format!("{} đang mở, hãy đóng rồi chạy lại", ra.display()) })
+        fs::rename(&tam, ra).map_err(|_| { let _ = fs::remove_file(&tam); format!("{} đang mở, hãy đóng rồi chạy lại", ra.display()).into() })
     }
 }
 
@@ -330,7 +320,13 @@ fn tex_doan(c: &Cay, p: usize, re: &Regex, viec: &mut Vec<Viec>, dem: &mut Dem, 
         let ca = k.get(0).unwrap(); tu = ca.end();
         if k.get(2).is_some() && la_tien(&s, ca.start(), ca.end()) { tu = ca.end() - 1; continue; }         // dau $ sau co the mo mot cong thuc that
         let g = k.iter().skip(1).flatten().next().unwrap().as_str(); let t = g.split_whitespace().collect::<Vec<_>>().join(" ");
-        if t.is_empty() || t.contains('\0') { continue; }
+        if t.is_empty() { continue; }
+        if t.contains('\0') {
+            // Dau $ sau dinh lien chu dung sau no thi no mo cong thuc ke tiep, dau $ truoc la dau le: "Dư $[Tab]$x^2$"
+            let mo_ke = k.get(2).is_some() && (g.trim_matches(trang).is_empty() || g.starts_with(trang)) && s[ca.end()..].starts_with(|c: char| !trang(c) && !",.;:)$".contains(c));
+            if mo_ke { tu = ca.end() - 1; } else if !g.trim_matches(trang).is_empty() && (!(g.starts_with(trang) || g.ends_with(trang)) || g.contains(['\\', '^', '_', '='])) { dem.loi.push(format!("TeX ${}$: có Tab hoặc hình nằm giữa hai dấu $", t.replace('\0', " ").chars().take(80).collect::<String>())) }
+            continue;
+        }
         match crate::an_toan(|| mtef::tu_tex(&t)) {
             Err(e) => dem.loi.push(format!("TeX ${}$: {e}", t.chars().take(80).collect::<String>())),
             Ok(b) => {
@@ -351,6 +347,13 @@ mod thu {
     use super::*;
     /// Cac cong thuc tim thay trong mot doan
     fn tim(t: &str) -> Vec<String> { let x = format!("<w:p><w:r><w:t>{}</w:t></w:r></w:p>", thoat(t)); let c = Cay::doc(&x).unwrap(); let (mut v, mut d) = (vec![], Dem::default()); tex_doan(&c, 1, &re_tex(), &mut v, &mut d, None); assert!(d.loi.is_empty(), "{:?}", d.loi); v.iter().map(|v| match &v.cho { Cho::Tex { xoa, .. } => xml::giai(&x[xoa[0].0..xoa.last().unwrap().1]), _ => String::new() }).collect() }
+    /// (so cong thuc doi duoc, loi) cua mot doan cho san XML
+    fn doan(x: &str) -> (usize, Vec<String>) { let x = format!("<w:p><w:r>{x}</w:r></w:p>"); let c = Cay::doc(&x).unwrap(); let (mut v, mut d) = (vec![], Dem::default()); tex_doan(&c, 1, &re_tex(), &mut v, &mut d, None); (v.len(), d.loi) }
+    #[test] fn tab_giua_tien_va_cong_thuc() { for t in ["Giá 5$</w:t><w:tab/><w:t>$x^2$ và $y^2$", "Giá 5$</w:t><w:tab/><w:t>một cái, tính $x^2$ và $y^2$", "Dư $</w:t><w:tab/><w:t>$x^2$ và $y^2$"] { assert_eq!(doan(&format!("<w:t>{t}</w:t>")), (2, vec![]), "{t}") } }
+    #[test] fn cong_thuc_bi_cat_ngang_thi_bao() {
+        for (t, n) in [("Cho $a</w:t><w:tab/><w:t>=b$ và $x$", 1), ("Cho $x^2</w:t><w:drawing/><w:t>+1$ nhé", 0)] { let (k, l) = doan(&format!("<w:t>{t}</w:t>")); assert_eq!((k, l.len()), (n, 1), "{t} {l:?}"); assert!(crate::loinoi::cong_thuc(&l[0]).contains("Tab hoặc hình"), "{l:?}"); }
+        assert_eq!(doan("<w:t>Tờ $ của </w:t><w:drawing/><w:t> là đô la, viết $ ở trước</w:t>"), (0, vec![]));
+    }
     #[test] fn lien_ket_con_dung() {
         let v = trong_nhay(r#"<a r:id="rId1" t="x>y" r:pict="rId2"/><w:t>nói "to rId3</w:t><b r:id="rId4"/>"#);
         for i in ["rId1", "rId2", "rId4"] { assert!(v.contains(i), "{i}") } assert!(!v.contains("rId3") && !v.contains("rId"));

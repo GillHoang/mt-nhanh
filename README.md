@@ -40,6 +40,15 @@ cargo build --release
 
 File `target/release/mt-nhanh.exe` là chương trình; đổi tên thành `TDE-Tools-Setup-v<bản>.exe` thì nó là bộ cài.
 
+Chạy test: `cargo test --locked`. GitHub Actions ([kiem.yml](.github/workflows/kiem.yml)) chạy lại test, clippy, build và kiểm tra lỗ hổng thư viện ở mỗi lần đẩy mã.
+
+## Ký bản cập nhật
+
+Bản đang cài chỉ nhận bản mới khi mã SHA-256 khớp. Khi `khuon/khoa-cong.txt` có khoá công khai thì bản mới còn phải có chữ ký của tác giả, và bản phát hành thiếu chữ ký bị bỏ qua.
+
+1. Một lần duy nhất: `mt-nhanh.exe --tao-khoa D:\cho-rieng\khoa.txt`, dán dòng khoá công khai nó in ra vào `khuon/khoa-cong.txt`. File khoá riêng không được đưa cho ai; cất thêm một bản ở nơi khác vì mất nó thì không ký được bản mới.
+2. Mỗi bản mới: build, đổi tên thành `TDE-Tools-Setup-v<bản>.exe`, chạy chính nó với `--ky D:\cho-rieng\khoa.txt`, rồi đính kèm cả file `.exe` và `.exe.ky` vào bản phát hành.
+
 ## Tiếng Việt hoạt động thế nào
 
 MathType chỉ vẽ được bảng mã Tây Âu nên `ế`, `ộ`, `ữ`… thành `?`. TDE Tools đặt mỗi chữ Việt vào một ô của hai font riêng (MTNhanhViet, MTNhanhHoa) để MathType dàn trang, rồi đổi ảnh trong Word sang Palatino Linotype có sẵn của Windows. Nhờ vậy máy không cài TDE Tools vẫn xem và in đúng. Xem `src/viet.rs`.

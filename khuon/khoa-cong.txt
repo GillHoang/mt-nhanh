@@ -1,0 +1,2 @@
+# Khoa cong khai de kiem ban cap nhat, moi dong mot khoa (128 ky tu hex). De trong thi chi doi chieu SHA-256.
+# Tao khoa: mt-nhanh.exe --tao-khoa D:\cho-rieng\khoa.txt

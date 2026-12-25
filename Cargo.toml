@@ -1,12 +1,13 @@
 [package]
 name = "mt-nhanh"
-version = "2026.12.15"
+version = "2026.12.16"
 authors = ["GillHoang (Hoàng Hải Anh)"]
 edition = "2021"
 license = "GPL-3.0-only"
 
 [dependencies]
-zip = { version = "2", default-features = false, features = ["deflate"] }
+# 9.0.x: ban 9.4 tro len keo them rustversion, build ban phat hanh hong tren may tac gia (file script build vua tao thi mat, nghi phan mem diet virus)
+zip = { version = ">=9.0.5, <9.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 regex = "1"
 serde_json = "1"
 cfb = "0.10"

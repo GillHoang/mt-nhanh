@@ -1,8 +1,8 @@
 //! Ghi nguon de vao dau moi cau: "Câu 1. (GK2 25-26 THPT Duy Tân) ...", chu dam mau xanh la. Chi them hoac thay dung cho do, phan con lai cua file giu nguyen.
-use crate::{form::{doc_kieu, So}, xml::{ap_dung, ky_tu, thoat, Cay, Sua}};
+use crate::{goi, loi::{Loi, Ma}, form::{doc_kieu, So}, xml::{ap_dung, ky_tu, thoat, Cay, Sua}};
 use regex::Regex;
-use std::{io::{Cursor, Read, Write}, sync::LazyLock};
-use zip::{write::SimpleFileOptions, ZipArchive, ZipWriter};
+use std::{io::{Cursor, Write}, sync::LazyLock};
+use zip::{write::SimpleFileOptions, ZipWriter};
 
 pub const MAU: &str = "00B050";
 macro_rules! re { ($t:expr) => { LazyLock::new(|| Regex::new($t).unwrap()) } }
@@ -46,20 +46,20 @@ pub enum Che { /// chi cau chua co nguon
 pub fn khoa(s: &str) -> String { gon_ngoac(s).to_lowercase() }
 fn gon_ngoac(s: &str) -> String { let s = s.trim(); let s = match s.strip_prefix('(') { Some(x) => x.strip_suffix(')').unwrap_or(x), None if s.matches(')').count() > s.matches('(').count() => s.strip_suffix(')').unwrap_or(s), None => s }; s.split_whitespace().collect::<Vec<_>>().join(" ") }
 /// Xem file dang co nhung nguon nao, khong sua gi
-pub fn xem(goc: &[u8]) -> Result<Bao, String> { ghi(goc, Some(""), &Che::Moi).map(|x| x.1) }
+pub fn xem(goc: &[u8]) -> Result<Bao, Loi> { ghi(goc, Some(""), &Che::Moi).map(|x| x.1) }
 
 /// Mot ky tu cua doan: vi tri byte, nut chua no (w:t, hoac vat the khac khi c = U+FFFC, Tab)
 struct Kt { c: char, a: usize, b: usize, nut: usize }
 
 /// nguon: ghi cho cac cau dung truoc the [NGUỒN] dau tien; None thi chi lam theo the. Tra ve None neu file khong doi
-pub fn ghi(goc: &[u8], nguon: Option<&str>, che: &Che) -> Result<(Option<Vec<u8>>, Bao), String> {
-    let e = |e: zip::result::ZipError| e.to_string(); let mut z = ZipArchive::new(Cursor::new(goc)).map_err(|_| "không phải file .docx")?;
-    let mut lay = |t: &str| { let mut o = vec![]; z.by_name(t).ok()?.read_to_end(&mut o).ok()?; String::from_utf8(o).ok() };
-    let xml = lay("word/document.xml").ok_or("file Word lạ, không có nội dung chính")?; let kieu = doc_kieu(&lay("word/styles.xml").unwrap_or_default()); let mut so = So::doc(&lay("word/numbering.xml").unwrap_or_default());
+pub fn ghi(goc: &[u8], nguon: Option<&str>, che: &Che) -> Result<(Option<Vec<u8>>, Bao), Loi> {
+    let e = |e: zip::result::ZipError| e.to_string(); let mut z = goi::mo(goc)?;
+    let mut lay = |t: &str| String::from_utf8(goi::lay(&mut z, t)?).ok();
+    let xml = lay("word/document.xml").ok_or_else(|| Loi::moi(Ma::FileHong, "file Word lạ, không có nội dung chính"))?; let kieu = doc_kieu(&lay("word/styles.xml").unwrap_or_default()); let mut so = So::doc(&lay("word/numbering.xml").unwrap_or_default());
     let (sua, bao) = tim_cho(&Cay::doc(&xml)?, &kieu.so, &mut so, nguon, che); if sua.is_empty() { return Ok((None, bao)); }
-    let ra = ap_dung(&xml, sua)?; Cay::doc(&ra).map_err(|e| format!("lỗi khi ghép: {e}"))?;
+    let ra = ap_dung(&xml, sua)?; Cay::doc(&ra).map_err(|e| Loi::moi(Ma::FileHong, format!("lỗi khi ghép: {e}")))?;
     let mut o = ZipWriter::new(Cursor::new(vec![]));
-    for i in 0..z.len() { let f = z.by_index_raw(i).map_err(e)?; if f.name() == "word/document.xml" { drop(f); o.start_file("word/document.xml", SimpleFileOptions::default()).map_err(e)?; o.write_all(ra.as_bytes()).map_err(|e| e.to_string())? } else { o.raw_copy_file(f).map_err(e)? } }
+    for i in 0..z.len() { let f = z.by_index_raw(i).map_err(e)?; if goi::ten(&f) == "word/document.xml" { drop(f); o.start_file("word/document.xml", SimpleFileOptions::default()).map_err(e)?; o.write_all(ra.as_bytes()).map_err(|e| e.to_string())? } else { o.raw_copy_file(f).map_err(e)? } }
     Ok((Some(o.finish().map_err(e)?.into_inner()), bao))
 }
 

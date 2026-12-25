@@ -1,5 +1,5 @@
 //! Bo cai: chinh file exe nay, khi ten bat dau bang "TDE-Tools-Setup" (hay "MT-Nhanh-Setup": ban cu tai ve luu ten do). Phan mem truoc day ten la MT Nhanh; thu muc cai, ten exe va file nut giu ten cu de cai de len nhau. Cai cho rieng nguoi dung, khong can quyen quan tri.
-use crate::{cuaso, goviet, mt, nut, taicho::w, viet};
+use crate::{cuaso, goviet, loi::{Loi, Ma}, mt, nut, taicho::w, viet};
 use std::{ffi::c_void, fs, os::windows::process::CommandExt, path::{Path, PathBuf}, ptr::{null, null_mut}};
 use windows_sys::{core::GUID, Win32::{System::{Com::*, Registry::*}, UI::{Shell::*, WindowsAndMessaging::*}}};
 
@@ -44,15 +44,15 @@ fn ban(e: &std::io::Error) -> bool { matches!(e.raw_os_error(), Some(5 | 32 | 33
 fn sap() -> bool { mt::file_font().exists() }
 
 /// Lam f; Word hay TDE Tools dang giu file thi hoi thu lai
-fn kien_nhan(im: bool, f: impl Fn() -> Result<(), String>) -> Result<(), String> {
-    loop { match f() { Err(e) if !im && e.contains("đang mở") => if cuaso::hoi_chung(&e, MB_RETRYCANCEL | MB_ICONWARNING) != IDRETRY { return Err(e); }, r => return r } }
+fn kien_nhan(im: bool, f: impl Fn() -> Result<(), Loi>) -> Result<(), Loi> {
+    loop { match f() { Err(e) if !im && e.ma == Ma::DangMo => if cuaso::hoi_chung(&e.chu, MB_RETRYCANCEL | MB_ICONWARNING) != IDRETRY { return Err(e); }, r => return r } }
 }
 /// true: vua doi tu ten MT Nhanh sang TDE Tools
-fn cai_that(im: bool, tv: bool) -> Result<bool, String> {
+fn cai_that(im: bool, tv: bool) -> Result<bool, Loi> {
     let g = cho()?; let exe = g.join("MT-Nhanh.exe"); let minh = std::env::current_exe().map_err(|e| e.to_string())?; let nut_f = nut::cho_cai()?.join(nut::TEN);
     fs::create_dir_all(&g).map_err(|e| format!("không tạo được thư mục cài: {e}"))?; fs::create_dir_all(nut_f.parent().unwrap()).map_err(|e| e.to_string())?;
     goviet::tat();
-    if minh != exe { kien_nhan(im, || fs::copy(&minh, &exe).map(|_| ()).map_err(|e| if ban(&e) { "TDE Tools đang mở. Hãy đóng nó rồi bấm Retry.".into() } else { format!("không chép được chương trình: {e}") }))?; }
+    if minh != exe { kien_nhan(im, || fs::copy(&minh, &exe).map(|_| ()).map_err(|e| if ban(&e) { Loi::moi(Ma::DangMo, "TDE Tools đang mở. Hãy đóng nó rồi bấm Retry.") } else { format!("không chép được chương trình: {e}").into() }))?; }
     let doi = doi_loi_tat(&cho_loi_tat(), &exe)?;
     ghi_so(&exe)?;
     if tv { viet::cai()? } else { viet::go() }
@@ -66,7 +66,7 @@ pub fn cap_nhat() -> i32 {
     if let Ok(exe) = cho().map(|g| g.join("MT-Nhanh.exe")) { for _ in 0..50 { if !exe.exists() || fs::OpenOptions::new().write(true).open(&exe).is_ok() { break; } std::thread::sleep(std::time::Duration::from_millis(100)); } }
     match cai_that(false, viet::da_cai()) {
         Ok(doi) => { cuaso::bao(&format!("Đã cập nhật TDE Tools lên v{BAN}.\n\n{}Mở lại Word là dùng được.", if doi { "MT Nhanh nay đổi tên thành TDE Tools, lối tắt ở Desktop cũng mang tên mới. Cách dùng không đổi.\n\n" } else { "" }), false); if let Ok(g) = cho() { let _ = std::process::Command::new(g.join("MT-Nhanh.exe")).current_dir(&g).spawn(); } 0 }
-        Err(e) => { cuaso::bao(&format!("Chưa cập nhật xong: {e}"), true); 2 }
+        Err(e) => { crate::nhatky::ghi(&format!("cập nhật: {e}")); cuaso::bao(&format!("Chưa cập nhật xong: {e}"), true); 2 }
     }
 }
 pub fn cai(im: bool, mut tv: bool) -> i32 {
@@ -76,17 +76,17 @@ pub fn cai(im: bool, mut tv: bool) -> i32 {
     }
     match cai_that(im, tv) {
         Ok(_) => { println!("Đã cài v{BAN}"); if !im { cuaso::bao(&format!("Đã cài TDE Tools v{BAN}.\n\nĐóng hết Word rồi mở lại: nút Chuẩn Euclid 12 nằm cuối thẻ Home.\n\nVẫn chưa thấy nút? Có Word đang chạy ngầm: hãy khởi động lại máy.\n\nTác giả: {}\nBáo lỗi: {}", cuaso::TAC_GIA, cuaso::BAO_LOI), false) } 0 }
-        Err(e) => { println!("LỖI: {e}"); if !im { cuaso::bao(&format!("Chưa cài xong: {e}"), true) } 2 }
+        Err(e) => { crate::nhatky::ghi(&format!("cài: {e}")); println!("LỖI: {e}"); if !im { cuaso::bao(&format!("Chưa cài xong: {e}"), true) } 2 }
     }
 }
 pub fn go(im: bool) -> i32 {
     if !im && cuaso::hoi_chung("Gỡ TDE Tools và nút trong Word?\n\nFile Word và các bản sao lưu của bạn được giữ nguyên.", MB_YESNO | MB_ICONQUESTION) != IDYES { return 1; }
-    let r = (|| -> Result<(), String> {
+    let r = (|| -> Result<(), Loi> {
         let n = nut::cho_cai()?.join(nut::TEN);
-        kien_nhan(im, || match fs::remove_file(&n) { Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(if ban(&e) { "Word đang mở. Hãy đóng hết Word rồi thử lại.\n\nNếu không thấy cửa sổ Word nào thì có Word chạy ngầm: hãy khởi động lại máy rồi gỡ lại.".into() } else { e.to_string() }), _ => Ok(()) })?;
+        kien_nhan(im, || match fs::remove_file(&n) { Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(if ban(&e) { Loi::moi(Ma::DangMo, "Word đang mở. Hãy đóng hết Word rồi thử lại.\n\nNếu không thấy cửa sổ Word nào thì có Word chạy ngầm: hãy khởi động lại máy rồi gỡ lại.") } else { e.to_string().into() }), _ => Ok(()) })?;
         for g in cho_loi_tat() { for t in [LOI_TAT, LOI_TAT_CU] { let _ = fs::remove_file(g.join(t)); } }
         goviet::tat(); viet::go();
-        if let Some(d) = std::env::var_os("LOCALAPPDATA") { for f in fs::read_dir(PathBuf::from(&d).join("MTNhanh")).into_iter().flatten().flatten() { if f.file_name().to_string_lossy().starts_with("congthuc-") || f.file_name().to_string_lossy().starts_with("MT-Nhanh-Setup-v") || f.file_name() == crate::capnhat::SO || f.file_name() == cuaso::KET_QUA { let _ = fs::remove_file(f.path()); } } let _ = fs::remove_dir(PathBuf::from(d).join("MTNhanh")); }
+        if let Some(d) = std::env::var_os("LOCALAPPDATA") { for f in fs::read_dir(PathBuf::from(&d).join("MTNhanh")).into_iter().flatten().flatten() { if f.file_name().to_string_lossy().starts_with("congthuc-") || f.file_name().to_string_lossy().starts_with("MT-Nhanh-Setup-v") || f.file_name() == crate::capnhat::SO || [crate::nhatky::TEN, crate::nhatky::TEN_CU, cuaso::KET_QUA].iter().any(|t| f.file_name() == *t) { let _ = fs::remove_file(f.path()); } } let _ = fs::remove_dir(PathBuf::from(d).join("MTNhanh")); }
         unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, w(KHOA).as_ptr()); }
         // exe dang chay khong tu xoa duoc: nho cmd xoa sau vai giay
         let g = cho()?; let exe = g.join("MT-Nhanh.exe");

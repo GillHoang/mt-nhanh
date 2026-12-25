@@ -14,19 +14,33 @@ extern "system" {
     fn CloseHandle(h: *mut c_void) -> i32;
     fn GetShortPathNameW(n: *const u16, o: *mut u16, k: u32) -> u32;
 }
-fn w(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
+use crate::{ketqua::{noi, Tin}, loi::{Loi, Ma}, taicho::w};
 
 pub const PHAN_DAU: &[u8] = include_bytes!("../khuon/phandau.bin");
 const DUOI: usize = 28;
 /// Vi tri byte kieu (trong dong / rieng dong), ngay sau ten "DSMT7\0": byte duy nhat trong phan dau duoc phep khac
 pub const KIEU: usize = 11;
+fn ban(s: impl Into<String>) -> Loi { Loi::moi(Ma::MtBan, s) }
 const QUA_PHIEN: &str = "MathType báo quá nhiều phiên đang mở. Hãy lưu bài, đóng hết Word và MathType rồi chạy lại.";
 
 #[derive(Clone)]
 pub struct Anh { pub mtef: Vec<u8>, pub wmf: Vec<u8>, pub dims: [i32; 3] }
 
 type FEqn = unsafe extern "system" fn(i16, i16, *const u8, i32, i16, i16, *mut u8, i32, *const c_char, *mut Dims) -> i32;
-pub struct May { h: *mut c_void, khoa: *mut c_void, eqn: FEqn, dim: unsafe extern "system" fn(i16) -> i32, tam: PathBuf, noi: bool }
+/// Khoa chung cho ca may: moi luc chi mot chuong trinh duoc goi MathType
+struct Khoa(*mut c_void);
+impl Drop for Khoa { fn drop(&mut self) { unsafe { ReleaseMutex(self.0); CloseHandle(self.0); } } }
+/// Cho toi luot, qua lau ms thi thoi: lenh dang giu co the da treo. Lenh do sap (0x80) thi khoa ve minh nhu thuong
+fn cho_khoa(ten: &str, lau: u32) -> Result<Khoa, Loi> {
+    unsafe {
+        let k = CreateMutexW(std::ptr::null_mut(), 0, w(ten).as_ptr()); if k.is_null() { return Err(Loi::moi(Ma::MtBan, "không tạo được khoá chung")); }
+        let ngan = lau.min(1500); let mut r = WaitForSingleObject(k, ngan); if r == 0x102 && lau > ngan { noi(Tin::Tien("Đang chờ lệnh khác dùng MathType xong...".into())); r = WaitForSingleObject(k, lau - ngan); }
+        if matches!(r, 0 | 0x80) { Ok(Khoa(k)) } else { CloseHandle(k); Err(Loi::moi(Ma::MtBan, format!("MathType đang bận: lệnh khác giữ quá {} giây (mã {r:#x})", lau / 1000))) }
+    }
+}
+/// Mot dot ve lau nhat cung chi vai phut
+const CHO_KHOA: u32 = 600_000;
+pub struct May { h: *mut c_void, _khoa: Khoa, eqn: FEqn, dim: unsafe extern "system" fn(i16) -> i32, tam: PathBuf, noi: bool }
 
 fn u16_(b: &[u8], i: usize) -> usize { b.get(i..i + 2).map_or(0, |x| u16::from_le_bytes([x[0], x[1]]) as usize) }
 fn u32_(b: &[u8], i: usize) -> usize { b.get(i..i + 4).map_or(0, |x| u32::from_le_bytes([x[0], x[1], x[2], x[3]]) as usize) }
@@ -38,10 +52,10 @@ pub fn file_font() -> PathBuf { thu_muc().join("Preferences").join("Euclid 12.eq
 /// Ten ngan 8.3, neu o dia co
 fn ten_ngan(p: &Path) -> Option<PathBuf> { let mut b = [0u16; 600]; let n = unsafe { GetShortPathNameW(w(&p.to_string_lossy()).as_ptr(), b.as_mut_ptr(), 600) } as usize; (n > 0 && n < 600).then(|| PathBuf::from(String::from_utf16_lossy(&b[..n]))) }
 /// MT6.dll chi hieu duong dan khong dau. Ten nguoi dung Windows co dau (C:\Users\Hải Anh) thi tim cho khac de ghi anh tam
-fn cho_tam() -> Result<PathBuf, String> {
+fn cho_tam() -> Result<PathBuf, Loi> {
     let bien = |k: &str| std::env::var_os(k).map(PathBuf::from); let t = std::env::temp_dir();
     let ds = [Some(t.clone()), ten_ngan(&t), bien("PUBLIC"), bien("ProgramData")];
-    ds.into_iter().flatten().filter(|p| p.to_string_lossy().is_ascii()).map(|p| p.join(format!("mtnhanh_{}.wmf", std::process::id()))).find(|f| fs::write(f, b"").is_ok()).ok_or("không có chỗ ghi ảnh tạm cho MathType".into())
+    ds.into_iter().flatten().filter(|p| p.to_string_lossy().is_ascii()).map(|p| p.join(format!("mtnhanh_{}.wmf", std::process::id()))).find(|f| fs::write(f, b"").is_ok()).ok_or_else(|| Loi::moi(Ma::MtBan, "không có chỗ ghi ảnh tạm cho MathType"))
 }
 
 /// Cong thuc da dung Euclid 12 san
@@ -70,52 +84,51 @@ fn go_ket() {
 }
 
 impl May {
-    pub fn mo() -> Result<Self, String> { Self::mo_(false) }
+    pub fn mo() -> Result<Self, Loi> { Self::mo_(false) }
     /// Tien trinh con: chi noi thu, me dang giu khoa nen khong cho khoa
     pub fn thu() -> bool { Self::mo_(true).is_ok() }
-    fn mo_(thu: bool) -> Result<Self, String> {
+    fn mo_(thu: bool) -> Result<Self, Loi> {
         unsafe {
-            let khoa = CreateMutexW(std::ptr::null_mut(), 0, w(if thu { "TamDucMathTypeThu" } else { "TamDucMathType" }).as_ptr());
-            if WaitForSingleObject(khoa, 1500) == 0x102 { println!("  Đang chờ lệnh khác dùng MathType xong..."); WaitForSingleObject(khoa, u32::MAX); }
-            let mut m = May { h: std::ptr::null_mut(), khoa, eqn: std::mem::transmute::<usize, FEqn>(1), dim: std::mem::transmute::<usize, _>(1), tam: PathBuf::new(), noi: false };
+            let khoa = cho_khoa(if thu { "TamDucMathTypeThu" } else { "TamDucMathType" }, CHO_KHOA)?;
+            let mut m = May { h: std::ptr::null_mut(), _khoa: khoa, eqn: std::mem::transmute::<usize, FEqn>(1), dim: std::mem::transmute::<usize, _>(1), tam: PathBuf::new(), noi: false };
             let dll = thu_muc().join("System").join("64").join("MT6.dll");
-            if !dll.exists() || !file_font().exists() { return Err(format!("Không thấy MathType 7 ở {}. Nếu cài chỗ khác, đặt biến MATHTYPE_DIR.", thu_muc().display())); }
+            if !dll.exists() || !file_font().exists() { return Err(Loi::moi(Ma::ChuaCaiMt, format!("Không thấy MathType 7 ở {}. Nếu cài chỗ khác, đặt biến MATHTYPE_DIR.", thu_muc().display()))); }
             m.tam = cho_tam()?;
             AddDllDirectory(w(&thu_muc().join("System").to_string_lossy()).as_ptr());
             m.h = LoadLibraryExW(w(&dll.to_string_lossy()).as_ptr(), std::ptr::null_mut(), 0x1100);
-            if m.h.is_null() { return Err("Không nạp được MT6.dll".into()); }
+            if m.h.is_null() { return Err(ban("Không nạp được MT6.dll")); }
             m.eqn = std::mem::transmute::<*mut c_void, FEqn>(m.ham("MTXFormEqn")?);
             m.dim = std::mem::transmute::<*mut c_void, _>(m.ham("MTGetLastDimension")?);
             let noi: unsafe extern "system" fn(i16, i16) -> i32 = std::mem::transmute(m.ham("MTAPIConnect")?);
             if !thu { go_ket() }
             let r = noi(0, 30);
-            if r != 0 { return Err(format!("Không kết nối được MathType (mã {r})")); }
+            if r != 0 { return Err(ban(format!("Không kết nối được MathType (mã {r})"))); }
             m.noi = true;
             let doc: unsafe extern "system" fn(*const c_char, *mut u8, i16) -> i32 = std::mem::transmute(m.ham("MTGetPrefsFromFile")?);
             let f = file_font(); let f = if f.to_string_lossy().is_ascii() { f } else { ten_ngan(&f).unwrap_or(f) }; let f = CString::new(f.to_string_lossy().as_bytes()).map_err(|e| e.to_string())?;
             let n = doc(f.as_ptr(), std::ptr::null_mut(), 0);
-            if n == -12 { return Err(QUA_PHIEN.into()); }
-            if n < 0 { return Err(format!("MathType không đọc được bộ font Euclid 12 (mã {n})")); }
-            let mut b = vec![0u8; n as usize + 10];
-            doc(f.as_ptr(), b.as_mut_ptr(), n as i16 + 10);
+            if n == -12 { return Err(Loi::moi(Ma::QuaPhien, QUA_PHIEN)); }
+            if n < 0 { return Err(ban(format!("MathType không đọc được bộ font Euclid 12 (mã {n})"))); }
+            let dai = i16::try_from(n + 10).map_err(|_| ban(format!("bộ font Euclid 12 dài lạ ({n})")))?; let mut b = vec![0u8; dai as usize];
+            doc(f.as_ptr(), b.as_mut_ptr(), dai);
             let xoa: unsafe extern "system" fn() -> i32 = std::mem::transmute(m.ham("MTXFormReset")?);
             let dat: unsafe extern "system" fn(i16, *const u8) -> i32 = std::mem::transmute(m.ham("MTXFormSetPrefs")?);
-            if xoa() != 0 || dat(3, b.as_ptr()) != 0 { return Err("MathType không nhận bộ font Euclid 12".into()); }
+            if xoa() != 0 || dat(3, b.as_ptr()) != 0 { return Err(ban("MathType không nhận bộ font Euclid 12")); }
             Ok(m)
         }
     }
-    unsafe fn ham(&self, t: &str) -> Result<*mut c_void, String> {
+    unsafe fn ham(&self, t: &str) -> Result<*mut c_void, Loi> {
         let p = GetProcAddress(self.h, CString::new(t).unwrap().as_ptr());
-        if p.is_null() { Err(format!("MT6.dll thiếu hàm {t}")) } else { Ok(p) }
+        if p.is_null() { Err(ban(format!("MT6.dll thiếu hàm {t}"))) } else { Ok(p) }
     }
-    pub fn ve(&self, e: &[u8]) -> Result<Anh, String> {
+    pub fn ve(&self, e: &[u8]) -> Result<Anh, Loi> {
         let f = CString::new(self.tam.to_string_lossy().as_bytes()).map_err(|e| e.to_string())?;
         for _ in 0..6 {
             let _ = fs::remove_file(&self.tam);
             let mut d = Dims::default();
             let r = unsafe { (self.eqn)(-3, 4, e.as_ptr(), e.len() as i32, -4, 6, std::ptr::null_mut(), 0, f.as_ptr(), &mut d) };
-            if r == -12 { return Err(QUA_PHIEN.into()); }
-            if r < 0 { return Err(format!("MathType từ chối công thức (mã {r})")); }
+            if r == -12 { return Err(Loi::moi(Ma::QuaPhien, QUA_PHIEN)); }
+            if r < 0 { return Err(format!("MathType từ chối công thức (mã {r})").into()); }
             let dims = unsafe { [(self.dim)(1), (self.dim)(2), (self.dim)(3)] };
             let Ok(b) = fs::read(&self.tam) else { continue };
             if b.len() < 60 || dims[0] != i16_(&b, 10) - i16_(&b, 6) || dims[1] != i16_(&b, 12) - i16_(&b, 8) { continue; }
@@ -130,7 +143,6 @@ impl Drop for May {
         unsafe {
             if self.noi { if let Ok(p) = self.ham("MTAPIDisconnect") { let f: unsafe extern "system" fn() -> i32 = std::mem::transmute(p); f(); } }
             let _ = fs::remove_file(&self.tam);
-            ReleaseMutex(self.khoa); CloseHandle(self.khoa);
         }
     }
 }
@@ -231,6 +243,13 @@ impl Kho {
 #[cfg(test)]
 mod thu {
     use super::*;
+    /// Chuong trinh khac treo luc dang giu MathType: cho co han roi bao, khong treo theo
+    #[test] fn cho_co_han() {
+        let ten = format!("TamDucThu{}", std::process::id()); let (a, b) = (std::sync::mpsc::channel::<()>(), std::sync::mpsc::channel::<()>()); let t = ten.clone();
+        let n = std::thread::spawn(move || { let _k = cho_khoa(&t, 0).unwrap(); a.0.send(()).unwrap(); let _ = b.1.recv(); }); a.1.recv().unwrap();
+        let (x, y) = std::sync::mpsc::channel(); let t = ten.clone(); std::thread::spawn(move || x.send(cho_khoa(&t, 50).err()).unwrap()); let e = y.recv_timeout(std::time::Duration::from_secs(5)); b.0.send(()).unwrap(); n.join().unwrap();
+        assert!(crate::loinoi::ca_file(&e.expect("cho mai khong ve").expect("khong bao loi")).starts_with("MathType đang bận")); assert!(cho_khoa(&ten, 50).is_ok());
+    }
     fn anh(k: u8) -> Anh { Anh { mtef: vec![k; 30], wmf: vec![k; 90], dims: [k as i32, 2, 3] } }
     fn co(k: &Kho, e: u8) -> bool { k.lay(&[e]).is_some_and(|a| a.mtef == vec![e; 30] && a.wmf == vec![e; 90] && a.dims[0] == e as i32) }
     #[test] fn bo_nho() {

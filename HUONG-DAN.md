@@ -1,10 +1,10 @@
 # TDE Tools
 
-Tác giả: **GillHoang (Hoàng Hải Anh)**. Báo lỗi: [Facebook](https://www.facebook.com/gdtamduc.gillhoang), gửi kèm file Word bị lỗi và ảnh chụp thông báo.
+Tác giả: **GillHoang (Hoàng Hải Anh)**. Báo lỗi: [Facebook](https://www.facebook.com/gdtamduc.gillhoang), gửi kèm file Word bị lỗi, ảnh chụp thông báo và file `%LOCALAPPDATA%\MTNhanh\nhatky.txt` nếu có.
 
 ## Cài
 
-Chạy `TDE-Tools-Setup-v2026.12.15.exe`, để nguyên dấu tích **Cài tiếng Việt cho MathType**, bấm **Cài đặt**. Cài cho riêng người dùng, không cần quyền quản trị. Đóng hết Word rồi mở lại. Chưa thấy nút thì có Word chạy ngầm: khởi động lại máy.
+Chạy `TDE-Tools-Setup-v2026.12.16.exe`, để nguyên dấu tích **Cài tiếng Việt cho MathType**, bấm **Cài đặt**. Cài cho riêng người dùng, không cần quyền quản trị. Đóng hết Word rồi mở lại. Chưa thấy nút thì có Word chạy ngầm: khởi động lại máy.
 
 Gỡ: Settings > Apps > TDE Tools > Uninstall. File Word và bản sao lưu được giữ nguyên.
 
@@ -99,7 +99,7 @@ Tự nhận trong cùng một file: TeX (`$..$`, `$$..$$`, `\(..\)`, `\[..\]`), 
 
 - Cần MathType 7 cài trên máy. Cài chỗ khác thì đặt biến `MATHTYPE_DIR`.
 - Công thức không đọc được sẽ giữ nguyên và được liệt kê trong ô chi tiết.
-- Công thức đã vẽ được nhớ ở `%LOCALAPPDATA%\MTNhanh`; xoá thư mục đó thì lần sau vẽ lại từ đầu.
+- Công thức đã vẽ được nhớ ở `%LOCALAPPDATA%\MTNhanh`; xoá thư mục đó thì lần sau vẽ lại từ đầu. File `nhatky.txt` trong đó ghi giờ, tên file và lỗi, chỉ nằm trên máy bạn.
 - Không chạy song song nhiều lệnh MathType: MathType dùng chung vùng nhớ, ảnh sẽ bị lẫn. Chương trình tự xếp hàng.
 - Dòng lệnh: `--sua file.docx` sửa thẳng có sao lưu, `--sua --theo file.docx` công thức theo màu, cỡ chữ Word, `--moi file.docx` ghi ra `_MathType.docx`, `file.docx --ra ketqua.docx` ghi ra file khác.
 - Mỗi lần gọi, MathType tốn thời gian gần như cố định dù công thức ngắn hay dài. Chương trình xếp 40 công thức vào một lần gọi rồi cắt ra; không khớp thì tự chia nhỏ hoặc vẽ lẻ.
@@ -107,7 +107,7 @@ Tự nhận trong cùng một file: TeX (`$..$`, `$$..$$`, `\(..\)`, `\[..\]`), 
 - Gõ tiếng Việt thẳng trong cửa sổ MathType: `src/goviet.rs` (`--go-viet`, Word gọi qua `onLoad` của thanh nút, `MTNhanh_Nap` trong `khuon/nut.bas`). Cửa sổ MathType không nhận Unicode, nên móc phím chặn chữ Việt Unikey gửi tới rồi dán MTEF thay vào.
 - Tiếng Việt: `src/viet.rs`. MathType chỉ vẽ được bảng mã Tây Âu, nên mỗi chữ Việt nằm ở một ô của font riêng MTNhanhViet / MTNhanhHoa (dựng từ STIX, giấy phép SIL OFL, độ rộng theo Palatino); ảnh trong Word được đổi sang Palatino Linotype. `khuon/tao-font-viet.py` sinh font và `src/bangviet.rs`. Sửa độ rộng thì phải đổi tên font, vì MathType đang mở còn nhớ độ rộng cũ. Cài im lặng không kèm tiếng Việt: `--cai --im --khong-viet`.
 - Chữ gõ thẳng trong MathType: font MTNhanhMong / MTNhanhMongHoa (đứng và nghiêng), dựng bằng `khuon/tao-font-mong.py` từ cmr10, cmti10 (giấy phép BaKoMa). Xem ảnh thử: `cargo test anh_mong -- --ignored`.
-- Cập nhật: `src/capnhat.rs` hỏi các bản phát hành trên GitHub (tag `v<bản>`, đính kèm đúng một file `.exe`; bản nháp, bản thử không tính), không gửi thông tin nào của người dùng, và chỉ chạy file khi mã SHA-256 khớp với mã GitHub công bố.
+- Cập nhật: `src/capnhat.rs` hỏi các bản phát hành trên GitHub (tag `v<bản>`, đính kèm đúng một file `.exe`; bản nháp, bản thử không tính), không gửi thông tin nào của người dùng, và chỉ chạy file khi mã SHA-256 khớp với mã GitHub công bố. Khi `khuon/khoa-cong.txt` có khoá thì bản mới còn phải có chữ ký (`src/chuky.rs`), cách ký ở README.
 - Ngoặc và màu sửa ngay trên mã MTEF: `src/ngoac.rs`. Màu, cỡ chữ, độ rộng dòng của Word: `src/kieu.rs`. Khuôn `\iint`, `\oint` và `\bigcup` không cận làm MT6.dll sập, đừng thêm.
-- Ghi chú phát hành: viết `ghi-chu/v<bản>.md`, mở đầu bằng `### Tóm tắt` và 1 đến 3 gạch đầu dòng ngắn (dưới 160 chữ), rồi dùng nguyên file làm nội dung trên Releases: `gh release create v<bản> TDE-Tools-Setup-v<bản>.exe --title "TDE Tools v<bản>" --notes-file ghi-chu/v<bản>.md`. Cửa sổ cập nhật lấy đúng phần Tóm tắt này; thiếu file thì `cargo test` báo hỏng. Số bản cách để bắt cập nhật: `BAT_BUOC` trong `src/capnhat.rs`, có tác dụng với máy đang dùng từ 2026.12.15.
+- Ghi chú phát hành: viết `ghi-chu/v<bản>.md`, mở đầu bằng `### Tóm tắt` và 1 đến 3 gạch đầu dòng ngắn (dưới 160 chữ), rồi dùng nguyên file làm nội dung trên Releases: `gh release create v<bản> TDE-Tools-Setup-v<bản>.exe --title "TDE Tools v<bản>" --notes-file ghi-chu/v<bản>.md` (đã bật chữ ký thì đính kèm thêm file `.exe.ky`). Cửa sổ cập nhật lấy đúng phần Tóm tắt này; thiếu file thì `cargo test` báo hỏng. Số bản cách để bắt cập nhật: `BAT_BUOC` trong `src/capnhat.rs`, có tác dụng với máy đang dùng từ 2026.12.15.
 - Biên dịch lại: `cargo build --release`. Bộ cài chính là file exe đó đổi tên thành `TDE-Tools-Setup-v<bản>.exe`. Đổi số bản ở `Cargo.toml` và `khuon/app.rc` (dịch lại bằng `rc /fo app.res app.rc`).

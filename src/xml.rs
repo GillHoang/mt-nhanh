@@ -1,4 +1,5 @@
 //! Doc XML thanh cay chi gom vi tri trong chuoi goc. Sua bang cach thay tung doan, phan khong dung toi giu nguyen tung byte.
+use crate::loi::{Loi, Ma};
 pub struct Nut {
     pub ten: (usize, usize),
     pub dau: usize,
@@ -14,14 +15,15 @@ pub struct Cay<'a> {
     pub n: Vec<Nut>,
 }
 
+fn hong(s: impl Into<String>) -> Loi { Loi::moi(Ma::FileHong, s) }
 impl<'a> Cay<'a> {
-    pub fn doc(s: &'a str) -> Result<Self, String> {
+    pub fn doc(s: &'a str) -> Result<Self, Loi> {
         let b = s.as_bytes();
         let mut n = vec![Nut { ten: (0, 0), dau: 0, mo_het: 0, dong: s.len(), cuoi: s.len(), cha: 0, con: vec![] }];
         let (mut i, mut nay) = (0, 0);
         while let Some(k) = s[i..].find('<') {
             let a = i + k;
-            let het = |m: &str| s[a..].find(m).map(|x| a + x + m.len()).ok_or("XML cụt".to_string());
+            let het = |m: &str| s[a..].find(m).map(|x| a + x + m.len()).ok_or_else(|| hong("XML cụt"));
             if s[a..].starts_with("<!--") { i = het("-->")?; continue; }
             if s[a..].starts_with("<![CDATA[") { i = het("]]>")?; continue; }
             if s[a..].starts_with("<?") { i = het("?>")?; continue; }
@@ -31,11 +33,11 @@ impl<'a> Cay<'a> {
                 if nhay != 0 { if b[j] == nhay { nhay = 0 } } else if b[j] == b'"' || b[j] == b'\'' { nhay = b[j] }
                 j += 1;
             }
-            if j >= b.len() { return Err("XML cụt".into()); }
+            if j >= b.len() { return Err(hong("XML cụt")); }
             i = j + 1;
             if b[a + 1] == b'/' {
-                if nay == 0 { return Err("XML thừa thẻ đóng".into()); }
-                if s[a + 2..j].trim_end() != &s[n[nay].ten.0..n[nay].ten.1] { return Err(format!("XML đóng sai thẻ {}", &s[n[nay].ten.0..n[nay].ten.1])); }
+                if nay == 0 { return Err(hong("XML thừa thẻ đóng")); }
+                if s[a + 2..j].trim_end() != &s[n[nay].ten.0..n[nay].ten.1] { return Err(hong(format!("XML đóng sai thẻ {}", &s[n[nay].ten.0..n[nay].ten.1]))); }
                 n[nay].dong = a; n[nay].cuoi = i; nay = n[nay].cha;
                 continue;
             }
@@ -45,7 +47,7 @@ impl<'a> Cay<'a> {
             n[nay].con.push(id);
             if b[j - 1] != b'/' { nay = id }
         }
-        if nay != 0 { return Err("XML thiếu thẻ đóng".into()); }
+        if nay != 0 { return Err(hong("XML thiếu thẻ đóng")); }
         Ok(Cay { s, n })
     }
     pub fn ten(&self, i: usize) -> &'a str { &self.s[self.n[i].ten.0..self.n[i].ten.1] }
@@ -114,11 +116,11 @@ pub fn thoat(s: &str) -> String { s.replace('&', "&amp;").replace('<', "&lt;").r
 
 pub type Sua = (usize, usize, String);
 
-pub fn ap_dung(s: &str, mut v: Vec<Sua>) -> Result<String, String> {
+pub fn ap_dung(s: &str, mut v: Vec<Sua>) -> Result<String, Loi> {
     v.sort_by_key(|x| (x.0, x.1));
     let (mut o, mut i) = (String::with_capacity(s.len()), 0);
     for (a, b, t) in v {
-        if a < i { return Err("Hai chỗ sửa chồng nhau".into()); }
+        if a < i { return Err(hong("Hai chỗ sửa chồng nhau")); }
         o.push_str(&s[i..a]); o.push_str(&t); i = b;
     }
     o.push_str(&s[i..]);

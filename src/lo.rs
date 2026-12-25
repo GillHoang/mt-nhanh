@@ -3,16 +3,20 @@
 use crate::mt::{Anh, May, KIEU, PHAN_DAU};
 use std::{collections::HashMap, ffi::c_void};
 
-fn u16_(b: &[u8], i: usize) -> Option<usize> { b.get(i..i + 2).map(|x| u16::from_le_bytes([x[0], x[1]]) as usize) }
+pub fn u16_(b: &[u8], i: usize) -> Option<usize> { b.get(i..i + 2).map(|x| u16::from_le_bytes([x[0], x[1]]) as usize) }
 fn i16_(b: &[u8], i: usize) -> Option<i32> { u16_(b, i).map(|x| x as u16 as i16 as i32) }
 
 // ---------------------------------------------------------------- MTEF
+/// So nguyen mot byte, hoac 255 roi hai byte: (gia tri, vi tri sau no)
+pub fn so(m: &[u8], i: usize) -> Option<(usize, usize)> { let v = *m.get(i)? as usize; if v == 255 { Some((u16_(m, i + 1)?, i + 3)) } else { Some((v, i + 1)) } }
+/// Phan day chu (tuy chon 8) nam sau byte tuy chon dai may byte
+pub fn day(m: &[u8], i: usize, o: u8) -> Option<usize> { if o & 8 == 0 { return Some(0); } Some(if (*m.get(i)?, *m.get(i + 1)?) == (128, 128) { 6 } else { 2 }) }
 /// (het phan dau cua ban ghi, co danh sach con khong)
 pub fn ban_ghi(m: &[u8], mut i: usize) -> Option<(usize, bool)> {
     let g = |i: usize| m.get(i).copied();
-    let day = |i: &mut usize, o: u8| -> Option<()> { if o & 8 != 0 { let x = (g(*i)?, g(*i + 1)?); *i += 2; if x == (128, 128) { *i += 4 } } Some(()) };
+    let day = |i: &mut usize, o: u8| -> Option<()> { *i += day(m, *i, o)?; Some(()) };
     let thuoc = |i: &mut usize| -> Option<()> { if g(*i)? == 7 { *i += 1 } let n = g(*i)? as usize; *i += 1 + 3 * n; Some(()) };
-    let so = |i: &mut usize| -> Option<usize> { let v = g(*i)?; *i += 1; if v == 255 { let r = u16_(m, *i)?; *i += 2; Some(r) } else { Some(v as usize) } };
+    let so = |i: &mut usize| -> Option<usize> { let r = so(m, *i)?; *i = r.1; Some(r.0) };
     let chuoi = |i: usize| m.get(i..)?.iter().position(|&x| x == 0).map(|n| i + n + 1);
     let nib = |i: &mut usize| -> Option<()> { let n = g(*i)?; *i += 1; let mut d = 0; while d < n { let v = g(*i)?; *i += 1; for h in [v >> 4, v & 15] { if d < n && h == 15 { d += 1 } } } Some(()) };
     let t = g(i)?; i += 1; let mut ds = false;

@@ -1,13 +1,13 @@
 //! Format: tu file cau tho (Câu 1: [TN] ...) dung ra file dung form Tam Duc (khuon/form.docx, xem khuon/tao-form.py).
 //! Doc tung doan thanh day ky tu + vat the (cong thuc, hinh), nhan cau va phuong an, roi viet lai tung khoi theo mau.
 //! Chot an toan: moi chu cai, chu so, cong thuc, hinh cua file goc phai ra du trong file moi, thieu la bao loi va khong ghi.
-use crate::{taicho::w, xml::{ap_dung, giai, ky_tu, thoat, Cay, Sua}};
+use crate::{loi::{Loi, Ma}, goi::{self, ds_rels, duong, lay, lay_chu, ten_rels, Rel, Zip}, taicho::w, xml::{ap_dung, giai, ky_tu, thoat, Cay, Sua}};
 use regex::Regex;
-use std::{collections::{HashMap, HashSet}, io::{Cursor, Read, Write}, rc::Rc, sync::LazyLock};
+use std::{collections::{HashMap, HashSet}, io::{Cursor, Write}, rc::Rc, sync::LazyLock};
 use windows_sys::Win32::{Foundation::SIZE, Graphics::Gdi::*};
-use zip::{write::SimpleFileOptions, ZipArchive, ZipWriter};
+use zip::{write::SimpleFileOptions, ZipWriter};
 
-type R<T> = Result<T, String>;
+type R<T> = Result<T, Loi>;
 const FORM: &[u8] = include_bytes!("../khuon/form.docx");
 const PAL: &str = r#"<w:rFonts w:ascii="Palatino Linotype" w:hAnsi="Palatino Linotype" w:cs="Times New Roman"/>"#;
 /// Danh sach "Câu 1." va dau muc cua "Trả lời" trong form.docx. Word luu lai la doi ma nay va ma style, nen file goc phai nhan theo ten va noi dung
@@ -70,24 +70,11 @@ impl Thuoc {
 impl Drop for Thuoc { fn drop(&mut self) { unsafe { DeleteDC(self.dc); for f in self.f { DeleteObject(f); } } } }
 
 // ---------------------------------------------------------------- doc zip, chep cac phan sang file moi
-struct Rel { kieu: String, dich: String, ngoai: bool }
-fn ds_rels(s: &str) -> R<HashMap<String, Rel>> {
-    let c = Cay::doc(s)?; Ok((1..c.n.len()).filter(|&i| c.ten(i).ends_with("Relationship")).filter_map(|i| Some((c.tt(i, "Id")?, Rel { kieu: c.tt(i, "Type")?, dich: c.tt(i, "Target")?, ngoai: c.tt(i, "TargetMode").is_some_and(|x| x == "External") }))).collect())
-}
-fn duong(phan: &str, t: &str) -> String {
-    if let Some(x) = t.strip_prefix('/') { return x.into(); }
-    let mut v: Vec<&str> = phan.split('/').collect(); v.pop(); for x in t.split('/') { match x { ".." => { v.pop(); } "." => {} _ => v.push(x) } } v.join("/")
-}
-fn ten_rels(p: &str) -> String { let (a, b) = p.rsplit_once('/').unwrap_or(("", p)); format!("{a}/_rels/{b}.rels") }
-type Zip<'a> = ZipArchive<Cursor<&'a [u8]>>;
-fn lay(z: &mut Zip, t: &str) -> Option<Vec<u8>> { let mut o = vec![]; z.by_name(t).ok()?.read_to_end(&mut o).ok()?; Some(o) }
-fn lay_chu(z: &mut Zip, t: &str) -> Option<String> { lay(z, t).map(|b| String::from_utf8_lossy(&b).into_owned()) }
-
 struct Nhap<'a> { z: Zip<'a>, rels: HashMap<String, Rel>, da: HashMap<String, String>, rid: HashMap<String, String>, moi: Vec<(String, Vec<u8>)>, rel_moi: String, kieu: String, chen_kieu: Vec<(String, String)>, dem: usize }
 impl<'a> Nhap<'a> {
     fn moi(goc: &'a [u8]) -> R<Self> {
-        let mut z = ZipArchive::new(Cursor::new(goc)).map_err(|_| "không phải file .docx")?;
-        let rels = ds_rels(&lay_chu(&mut z, "word/_rels/document.xml.rels").unwrap_or_else(|| "<R/>".into()))?; let kieu = lay_chu(&mut z, "[Content_Types].xml").ok_or("file hỏng")?;
+        let mut z = goi::mo(goc)?;
+        let rels = ds_rels(&lay_chu(&mut z, "word/_rels/document.xml.rels").unwrap_or_else(|| "<R/>".into()))?; let kieu = lay_chu(&mut z, "[Content_Types].xml").ok_or_else(|| Loi::moi(Ma::FileHong, "file hỏng"))?;
         Ok(Nhap { z, rels, da: HashMap::new(), rid: HashMap::new(), moi: vec![], rel_moi: String::new(), kieu, chen_kieu: vec![], dem: 0 })
     }
     fn kieu_cua(&self, p: &str) -> Option<String> {
@@ -98,7 +85,7 @@ impl<'a> Nhap<'a> {
     fn phan(&mut self, p: &str) -> R<String> {
         if let Some(x) = self.da.get(p) { return Ok(x.clone()); }
         self.dem += 1; let duoi = p.rsplit('.').next().unwrap_or("bin").to_lowercase(); let ten = format!("word/{}/f{}.{duoi}", if p.contains("/embeddings/") { "embeddings" } else if p.contains("/media/") { "media" } else { "nhap" }, self.dem);
-        self.da.insert(p.into(), ten.clone()); let b = lay(&mut self.z, p).ok_or_else(|| format!("file thiếu {p}"))?;
+        self.da.insert(p.into(), ten.clone()); let b = lay(&mut self.z, p).ok_or_else(|| Loi::moi(Ma::FileHong, format!("file thiếu {p}")))?;
         if let Some(k) = self.kieu_cua(p) { self.chen_kieu.push((ten.clone(), k)) }
         if let Some(r) = lay_chu(&mut self.z, &ten_rels(p)) {
             let mut o = String::new();
@@ -545,19 +532,19 @@ fn banner(x: &str, a: &str, b: &str) -> String {
 
 /// goc: noi dung file .docx (cong thuc nen doi sang MathType truoc, de biet be rong that)
 pub fn dung(goc: &[u8]) -> R<(Vec<u8>, Bao)> {
-    let mut n = Nhap::moi(goc)?; let xml = lay_chu(&mut n.z, "word/document.xml").ok_or("file Word lạ, không có nội dung chính")?; let c = Cay::doc(&xml)?;
-    let mut f = ZipArchive::new(Cursor::new(FORM)).map_err(|e| e.to_string())?; let fx = lay_chu(&mut f, "word/document.xml").unwrap(); let fc = Cay::doc(&fx)?; let than = |c: &Cay| (1..c.n.len()).find(|&i| c.ten(i) == "w:body");
+    let mut n = Nhap::moi(goc)?; let xml = lay_chu(&mut n.z, "word/document.xml").ok_or_else(|| Loi::moi(Ma::FileHong, "file Word lạ, không có nội dung chính"))?; let c = Cay::doc(&xml)?;
+    let mut f = goi::mo(FORM)?; let fx = lay_chu(&mut f, "word/document.xml").unwrap(); let fc = Cay::doc(&fx)?; let than = |c: &Cay| (1..c.n.len()).find(|&i| c.ten(i) == "w:body");
     let fb = than(&fc).unwrap(); let fcon = &fc.n[fb].con; let kieu = doc_kieu(&lay_chu(&mut n.z, "word/styles.xml").unwrap_or_default()); let so = So::doc(&lay_chu(&mut n.z, "word/numbering.xml").unwrap_or_default());
     let form = doc_kieu(&lay_chu(&mut f, "word/styles.xml").unwrap()).ten.into_iter().map(|(a, b)| (b, a)).collect();
     // file da qua Format hay soan san tren file mau: cac khoi dung form duoc giu nguyen
     let la_form = xml.contains(r#"w:name="_TDE_"#) || (["bài", "dạng"].iter().all(|x| kieu.ten.values().any(|t| t == x)) && xml.contains(r#"w:fill="FEECFA""#) && so.cap.values().any(|x| x.1 == "Câu %1."));
-    let mut d = Doc { c: &c, n, kieu, so, la_form, form, mat: 0, truong: 0, bang_cau: 0, thuong: Rc::new(St::default()) }; let mut ds = vec![]; d.khoi(than(&c).ok_or("file Word lạ, không có nội dung chính")?, &mut ds)?;
+    let mut d = Doc { c: &c, n, kieu, so, la_form, form, mat: 0, truong: 0, bang_cau: 0, thuong: Rc::new(St::default()) }; let mut ds = vec![]; d.khoi(than(&c).ok_or_else(|| Loi::moi(Ma::FileHong, "file Word lạ, không có nội dung chính"))?, &mut ds)?;
     let tong = dem_khoi(&ds); let (muc, bo, bo_vat) = chia(ds);
     if !muc.iter().any(|m| matches!(m, Muc::Cau(_))) { return Err("không thấy câu nào. Mỗi câu phải bắt đầu bằng \"Câu 1:\" hoặc có thẻ [TN], [DS], [TLN], [TL]".into()); }
     let mut v = Viet { do_: Thuoc::moi("Palatino Linotype"), m: fcon[..8].iter().map(|&i| fc.tho(i).to_string()).collect(), sect: fc.tho(fcon[8]).into(), o: String::new(), chu: 0, vat: 0, dau: 0, so: 0, num: String::new(), bao: Bao::default(), dau_so: 16 };
     let can = muc.iter().map(dem_muc).fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
     for m in muc { v.tieu_de(m) } v.khung();
-    if v.chu < can.0 || v.vat != can.1 || can.0 + bo < tong.0 || can.1 + bo_vat != tong.1 { return Err(format!("có chỗ chưa đọc được nên dừng lại để không mất nội dung ({}/{}/{} chữ, {}/{}/{} công thức và hình). Hãy gửi file này để sửa", v.chu, can.0, tong.0 - bo.min(tong.0), v.vat, can.1, tong.1 - bo_vat)); }
+    if v.chu < can.0 || v.vat != can.1 || can.0 + bo < tong.0 || can.1 + bo_vat != tong.1 { return Err(format!("có chỗ chưa đọc được nên dừng lại để không mất nội dung ({}/{}/{} chữ, {}/{}/{} công thức và hình). Hãy gửi file này để sửa", v.chu, can.0, tong.0 - bo.min(tong.0), v.vat, can.1, tong.1 - bo_vat).into()); }
     if d.mat > 0 { v.bao.canh.push(format!("Có {} chú thích cuối trang không đưa vào form được, hãy chép lại từ bản cũ.", d.mat)) }
     if d.truong > 0 { v.bao.canh.push(format!("Có {} công thức kiểu trường EQ của Word không đưa vào được, hãy gõ lại bằng $...$.", d.truong)) }
     if d.bang_cau > 0 { v.bao.canh.push(format!("Có {} câu nằm trong bảng: bảng được giữ nguyên, câu bên trong chưa format.", d.bang_cau)) }
@@ -567,13 +554,64 @@ pub fn dung(goc: &[u8]) -> R<(Vec<u8>, Bao)> {
     let goc_mo = |c: &Cay, x: &str| { let i = (1..c.n.len()).find(|&i| c.ten(i) == "w:document").unwrap(); x[c.n[i].dau..c.n[i].mo_het].to_string() }; let (mf, mg) = (goc_mo(&fc, &fx), goc_mo(&c, &xml));
     static NS: LazyLock<Regex> = re!(r#"\s(xmlns:([\w.]+)="[^"]*")"#); static IG: LazyLock<Regex> = re!(r#"mc:Ignorable="([^"]*)""#); let co: HashSet<String> = NS.captures_iter(&mf).map(|m| m[2].to_string()).collect(); let them: String = NS.captures_iter(&mg).filter(|m| !co.contains(&m[2])).map(|m| format!(" {}", &m[1])).collect();
     let mut mo = mf.trim_end_matches('>').to_string() + &them + ">"; if let (Some(a), Some(b)) = (IG.captures(&mf), IG.captures(&mg)) { let mut l: Vec<&str> = a[1].split_whitespace().collect(); for x in b[1].split_whitespace() { if !l.contains(&x) { l.push(x) } } mo = mo.replacen(&a[0], &format!(r#"mc:Ignorable="{}""#, l.join(" ")), 1) }
-    let ra = format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>{mo}<w:body>{}{}</w:body></w:document>"#, v.o, v.sect); Cay::doc(&ra).map_err(|e| format!("lỗi khi ghép: {e}"))?;
+    let ra = format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>{mo}<w:body>{}{}</w:body></w:document>"#, v.o, v.sect); Cay::doc(&ra).map_err(|e| Loi::moi(Ma::FileHong, format!("lỗi khi ghép: {e}")))?;
     let mut ct = lay_chu(&mut f, "[Content_Types].xml").unwrap(); let mut chen = String::new(); for (t, k) in &n.chen_kieu { chen += &format!(r#"<Override PartName="/{t}" ContentType="{}"/>"#, thoat(k)) } ct = ct.replacen("</Types>", &format!("{chen}</Types>"), 1);
     if !ct.contains(r#"Extension="rels""#) { return Err("form hỏng".into()); }
     let rel = lay_chu(&mut f, "word/_rels/document.xml.rels").unwrap().replacen("</Relationships>", &format!("{}</Relationships>", n.rel_moi), 1); let mut nu = lay_chu(&mut f, "word/numbering.xml").unwrap();
     if !v.num.is_empty() { let a = So::doc(&nu).num[SO_CAU].0.clone(); nu = nu.replacen("</w:numbering>", &format!("{}</w:numbering>", v.num.replace("@A@", &a)), 1) }
     let mut o = ZipWriter::new(Cursor::new(vec![])); let op = SimpleFileOptions::default(); let e = |e: zip::result::ZipError| e.to_string(); let thay = [("[Content_Types].xml", ct), ("word/document.xml", ra), ("word/_rels/document.xml.rels", rel), ("word/numbering.xml", nu)];
-    for i in 0..f.len() { let x = f.by_index_raw(i).map_err(e)?; match thay.iter().find(|t| t.0 == x.name()) { Some((t, b)) => { drop(x); o.start_file(*t, op).map_err(e)?; o.write_all(b.as_bytes()).map_err(|e| e.to_string())? } None => o.raw_copy_file(x).map_err(e)? } }
+    for i in 0..f.len() { let x = f.by_index_raw(i).map_err(e)?; match thay.iter().find(|t| t.0 == goi::ten(&x)) { Some((t, b)) => { drop(x); o.start_file(*t, op).map_err(e)?; o.write_all(b.as_bytes()).map_err(|e| e.to_string())? } None => o.raw_copy_file(x).map_err(e)? } }
     for (t, b) in std::mem::take(&mut n.moi) { o.start_file(t, op).map_err(e)?; o.write_all(&b).map_err(|e| e.to_string())? }
     Ok((o.finish().map_err(e)?.into_inner(), v.bao))
+}
+
+#[cfg(test)]
+mod thu {
+    use super::*;
+    /// File Word nho nhat: moi dong mot doan, dong bat dau bang '<' la XML cho san
+    fn goi(dong: &[&str], phan: &[(&str, &[u8])]) -> Vec<u8> {
+        let p: String = dong.iter().map(|d| if d.starts_with('<') { d.to_string() } else { format!(r#"<w:p><w:r><w:t xml:space="preserve">{d}</w:t></w:r></w:p>"#) }).collect(); let xml = format!(r#"<w:document xmlns:w="w" xmlns:r="r"><w:body>{p}</w:body></w:document>"#);
+        let mut z = ZipWriter::new(Cursor::new(vec![])); let ct = r#"<Types><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/></Types>"#;
+        for (t, b) in [("[Content_Types].xml", ct.as_bytes()), ("word/document.xml", xml.as_bytes())].iter().chain(phan) { z.start_file(*t, SimpleFileOptions::default()).unwrap(); z.write_all(b).unwrap() } z.finish().unwrap().into_inner()
+    }
+    fn phan(b: &[u8], t: &str) -> String { lay_chu(&mut goi::mo(b).unwrap(), t).unwrap() }
+    /// Chu cua tung doan, bo khung de copy o cuoi file
+    fn chu_ra(b: &[u8]) -> Vec<String> {
+        let x = phan(b, "word/document.xml"); let c = Cay::doc(&x).unwrap(); let v: Vec<String> = (1..c.n.len()).filter(|&i| c.ten(i) == "w:p").map(|i| c.chau(i).into_iter().filter_map(|j| match c.ten(j) { "w:t" => Some(giai(&c.s[c.n[j].mo_het..c.n[j].dong])), "w:tab" if c.ten(c.n[j].cha) == "w:r" => Some("\t".into()), _ => None }).collect::<String>()).collect();
+        v.into_iter().take_while(|t| !t.starts_with("KHUNG ĐỂ COPY")).filter(|t| !t.trim().is_empty()).collect()
+    }
+    const BON: [&str; 13] = ["Câu 1: [TN] Số nào chẵn?", "A. một B. hai C. ba D. năm", "Câu 2: [DS] Xét các ý sau", "a) ý thứ nhất", "b) ý thứ hai", "c) ý thứ ba", "d) ý thứ tư", "Câu 3: [TLN] Tính tổng", "Câu 4: [TL] Giải bài toán", "a) phần đầu", "b) phần sau", "Lời giải.", "Ta có điều cần tìm"];
+    #[test] fn bon_loai() {
+        let (b, bao) = dung(&goi(&BON, &[])).unwrap(); assert_eq!((bao.dem, bao.doan, bao.canh.len()), ([1; 4], 0, 0), "{:?}", bao.canh); let v = chu_ra(&b);
+        assert_eq!(v[0].trim_end(), "Số nào chẵn?"); assert_eq!(v[1], "A. Một\tB. Hai\tC. Ba\tD. Năm"); assert!(v.iter().all(|t| !t.contains("Câu ") && !t.contains('[')), "{v:?}"); for t in ["Xét các ý sau", "Tính tổng", "Giải bài toán", "Ta có điều cần tìm"] { assert!(v.iter().any(|x| x == t), "{t} {v:?}") }
+        let x = phan(&b, "word/document.xml"); for t in ["_TDE_TN_1", "_TDE_DS_2", "_TDE_TLN_3", "_TDE_TL_4"] { assert!(x.contains(t), "{t}") }
+    }
+    /// Format lai file da format: khong doi chu, khong doi loai
+    #[test] fn lam_hai_lan() { let (a, x) = dung(&goi(&BON, &[])).unwrap(); let (b, y) = dung(&a).unwrap(); assert_eq!(x.dem, y.dem); assert_eq!(chu_ra(&a), chu_ra(&b)); }
+    #[test] fn khong_co_cau() { let e = dung(&goi(&["Chỉ có chữ thường"], &[])).unwrap_err(); assert!(e.chu.contains("không thấy câu nào"), "{e}"); assert!(dung(b"khong phai zip").is_err()); }
+    #[test] fn thieu_phuong_an_thi_nhac() { let (b, bao) = dung(&goi(&["Câu 1: [TN] Hỏi", "A. một B. hai C. ba"], &[])).unwrap(); assert_eq!(bao.canh.len(), 1); assert!(bao.canh[0].contains("Câu 1 [TN]")); assert!(chu_ra(&b).concat().contains("ba")); }
+    #[test] fn tu_doan_loai() {
+        let (_, bao) = dung(&goi(&["Câu 1. Hỏi", "A. một B. hai C. ba D. bốn", "Câu 2. Xét", "a) một", "b) hai", "c) ba", "d) bốn", "Câu 3. Chứng minh"], &[])).unwrap(); assert_eq!((bao.dem, bao.doan), ([1, 1, 0, 1], 3));
+        // ten phan cho biet loai thi khong phai doan
+        let (_, bao) = dung(&goi(&["PHẦN III. Câu trắc nghiệm trả lời ngắn", "Câu 1. Tính"], &[])).unwrap(); assert_eq!((bao.dem, bao.doan), ([0, 0, 1, 0], 0));
+    }
+    #[test] fn dap_an_to_mau() {
+        let r = |t: &str, do_: bool| format!(r#"<w:r>{}<w:t xml:space="preserve">{t}</w:t></w:r>"#, if do_ { r#"<w:rPr><w:color w:val="FF0000"/></w:rPr>"# } else { "" }); let p = |x: String| format!("<w:p>{x}</w:p>"); let gach = |x: &str| x.matches(r#"<w:u w:val="single"/>"#).count();
+        let mot = p(r("A. một ", false) + &r("B. hai ", true) + &r("C. ba D. bốn", false)); let het = p(r("A. một B. hai C. ba D. bốn", true)); let ra = |x: &str| { let x = phan(&dung(&goi(&["Câu 1: [TN] Hỏi", x], &[])).unwrap().0, "word/document.xml"); let i = x.find("KHUNG ĐỂ COPY").unwrap(); gach(&x[..i]) };
+        assert_eq!((ra(&mot), ra(&het)), (1, 0));        // to ca bon thi khong phai danh dau dap an
+    }
+    #[test] fn dem_lai_tu_mot() { let (b, _) = dung(&goi(&["Câu 1: [TLN] Tính", "Câu 2: [TLN] Tính", "Câu 1: [TLN] Tính"], &[])).unwrap(); let n = phan(&b, "word/numbering.xml"); assert_eq!(n.matches(r#"<w:num w:numId="903">"#).count(), 1); assert_eq!(phan(&b, "word/document.xml").matches(r#"<w:numId w:val="903"/>"#).count(), 1); }
+    #[test] fn dau_muc() { let (b, _) = dung(&goi(&["[CHƯƠNG] II | Giới hạn", "[BÀI] Bài 3. Hàm số", "[LT] Kiến thức", "Nội dung cần nhớ", "[DẠNG] Tính giới hạn", "Câu 1: [TL] Tính"], &[])).unwrap(); let t = chu_ra(&b).join("|"); for x in ["CHƯƠNG II", "GIỚI HẠN", "§3: Hàm số", "KIẾN THỨC", "Nội dung cần nhớ", "Tính giới hạn"] { assert!(t.contains(x), "{x} {t}") } }
+    const HINH: &str = r#"<w:p><w:r><w:drawing><wp:inline><wp:extent cx="1270000" cy="1270000"/><a:blip r:embed="rId1"/></wp:inline></w:drawing></w:r></w:p>"#; const LK: &[u8] = br#"<Relationships><Relationship Id="rId1" Type="t/image" Target="media/a.png"/></Relationships>"#;
+    #[test] fn hinh_theo_sang_file_moi() {
+        let (b, _) = dung(&goi(&["Câu 1: [TL] Xem hình", HINH], &[("word/_rels/document.xml.rels", LK), ("word/media/a.png", b"anh")])).unwrap(); let mut z = goi::mo(&b).unwrap(); let r = ds_rels(&lay_chu(&mut z, "word/_rels/document.xml.rels").unwrap()).unwrap();
+        let x = lay_chu(&mut z, "word/document.xml").unwrap(); let id = Regex::new(r#"r:embed="(rIdF\d+)""#).unwrap().captures(&x).unwrap()[1].to_string(); assert_eq!(lay(&mut z, &duong("word/document.xml", &r[&id].dich)).unwrap(), b"anh");
+        assert!(dung(&goi(&["Câu 1: [TL] Xem hình", HINH], &[("word/_rels/document.xml.rels", LK)])).unwrap_err().chu.contains("file thiếu"));
+    }
+    #[test] fn danh_so_cua_word() {
+        assert_eq!([(1, "lowerLetter"), (27, "upperLetter"), (4, "upperRoman"), (1994, "lowerRoman"), (7, "decimal")].map(|(n, f)| so_kieu(n, f)), ["a", "AA", "IV", "mcmxciv", "7"]);
+        let l = |c: u8, f: &str, t: &str| format!(r#"<w:lvl w:ilvl="{c}"><w:start w:val="1"/><w:numFmt w:val="{f}"/><w:lvlText w:val="{t}"/></w:lvl>"#);
+        let mut s = So::doc(&format!(r#"<w:numbering><w:abstractNum w:abstractNumId="0">{}{}</w:abstractNum><w:num w:numId="5"><w:abstractNumId w:val="0"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="3"/></w:lvlOverride></w:num></w:numbering>"#, l(0, "decimal", "Câu %1."), l(1, "lowerLetter", "%1.%2)")));
+        assert_eq!([("0"), ("1"), ("1"), ("0"), ("1")].map(|c| s.nhan("5", c).unwrap()), ["Câu 3.", "3.a)", "3.b)", "Câu 4.", "4.a)"]); assert!(s.nhan("6", "0").is_none());
+    }
 }

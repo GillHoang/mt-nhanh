@@ -69,7 +69,7 @@ pub fn giong(f: &Path, exe: &Path) -> bool {
     doc().is_some_and(|s| s.contains(&dau(exe)))
 }
 
-pub fn tao(ra: &Path, exe: &Path) -> Result<(), String> {
+pub fn tao(ra: &Path, exe: &Path) -> Result<(), crate::loi::Loi> {
     let vba = du_an(&exe.to_string_lossy())?;
     const X: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"; const R: &str = "http://schemas.openxmlformats.org";
     let rel = |s: String| format!("{X}<Relationships xmlns=\"{R}/package/2006/relationships\">{s}</Relationships>").into_bytes();
@@ -85,5 +85,5 @@ pub fn tao(ra: &Path, exe: &Path) -> Result<(), String> {
     ];
     let e = |e: zip::result::ZipError| e.to_string(); let mut z = zip::ZipWriter::new(Cursor::new(vec![]));
     for (t, b) in phan { z.start_file(t, zip::write::SimpleFileOptions::default()).map_err(e)?; z.write_all(&b).map_err(|e| e.to_string())? }
-    std::fs::write(ra, z.finish().map_err(e)?.into_inner()).map_err(|e| if matches!(e.raw_os_error(), Some(32 | 33)) { "Word đang mở. Hãy đóng hết Word rồi thử lại.\n\nNếu không thấy cửa sổ Word nào thì có Word chạy ngầm: hãy khởi động lại máy rồi cài lại.".into() } else { format!("không ghi được {}: {e}", ra.display()) })
+    std::fs::write(ra, z.finish().map_err(e)?.into_inner()).map_err(|e| if matches!(e.raw_os_error(), Some(32 | 33)) { crate::loi::Loi::moi(crate::loi::Ma::DangMo, "Word đang mở. Hãy đóng hết Word rồi thử lại.\n\nNếu không thấy cửa sổ Word nào thì có Word chạy ngầm: hãy khởi động lại máy rồi cài lại.") } else { format!("không ghi được {}: {e}", ra.display()).into() })
 }
