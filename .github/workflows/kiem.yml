@@ -19,6 +19,8 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal --component clippy
+      # may trong chua co font tieng Viet, thieu thi test go chu Viet hong
+      - run: cargo run --locked -- --cai-font
       - run: cargo test --locked
       - run: cargo clippy --locked --all-targets -- -A clippy::all -D warnings -D clippy::correctness
       - run: cargo build --release --locked

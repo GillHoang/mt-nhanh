@@ -40,7 +40,7 @@ cargo build --release
 
 File `target/release/mt-nhanh.exe` là chương trình; đổi tên thành `TDE-Tools-Setup-v<bản>.exe` thì nó là bộ cài.
 
-Chạy test: `cargo test --locked`. GitHub Actions ([kiem.yml](.github/workflows/kiem.yml)) chạy lại test, clippy, build và kiểm tra lỗ hổng thư viện ở mỗi lần đẩy mã.
+Chạy test: `cargo test --locked` (máy chưa cài phần tiếng Việt thì chạy `cargo run -- --cai-font` trước). GitHub Actions ([kiem.yml](.github/workflows/kiem.yml)) chạy lại test, clippy, build và kiểm tra lỗ hổng thư viện ở mỗi lần đẩy mã.
 
 ## Ký bản cập nhật
 
