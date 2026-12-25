@@ -5,11 +5,15 @@ use std::{fs, path::PathBuf, ptr::{null, null_mut}, time::{SystemTime, UNIX_EPOC
 use windows_sys::Win32::{Networking::WinHttp::*, Security::Cryptography::{BCryptHash, BCRYPT_SHA256_ALG_HANDLE}};
 
 // Kho van ten mt-nhanh: ban cu chi nhan dia chi nay, doi ten kho la nguoi dang dung het cap nhat duoc
-const API: &str = "https://api.github.com/repos/GillHoang/mt-nhanh/releases/latest";
+const API: &str = "https://api.github.com/repos/GillHoang/mt-nhanh/releases?per_page=30";
+/// Cu hon ban moi nhat tung nay ban thi bat cap nhat
+const BAT_BUOC: usize = 10;
 const TOI_DA: usize = 64 << 20;
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct Moi { pub ban: String, pub url: String, pub ma: String }
+/// cach: so ban da ra sau ban dang dung; tt: tom tat cac ban do, moi nhat truoc
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Moi { pub ban: String, pub url: String, pub ma: String, pub cach: usize, pub tt: Vec<String> }
+impl Moi { pub fn ep(&self) -> bool { self.cach >= BAT_BUOC } }
 
 pub fn cho() -> Option<PathBuf> { Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("MTNhanh")) }
 pub const SO: &str = "capnhat.txt";
@@ -39,17 +43,39 @@ fn tai(url: &str, tien: impl Fn(usize, usize)) -> Result<Vec<u8>, String> {
         Ok(o)
     }
 }
-fn doc(t: &str) -> Option<Moi> {
-    let ban = Regex::new(r#""tag_name"\s*:\s*"v?(\d+(?:\.\d+)+)""#).unwrap().captures(t)?[1].to_string();
-    // ma va dia chi phai cua cung mot file, va dung kho cua tac gia
-    let m = Regex::new(r#""digest"\s*:\s*"sha256:([0-9a-f]{64})"[^{}]*?"browser_download_url"\s*:\s*"(https://github\.com/GillHoang/mt-nhanh/releases/download/[^"\\]+\.exe)""#).unwrap().captures(t)?;
-    Some(Moi { ban, ma: m[1].to_string(), url: m[2].to_string() })
+/// Bo dau markdown, ky tu dieu khien; dai qua thi cat
+fn sach(l: &str) -> String {
+    let l = Regex::new(r"\[([^\]]*)\]\([^)]*\)").unwrap().replace_all(l, "$1").replace("**", "").replace('`', ""); let l: String = l.chars().filter(|c| !c.is_control()).collect(); let l = l.trim();
+    if l.chars().count() > 160 { format!("{}...", l.chars().take(157).collect::<String>().trim_end()) } else { l.to_string() }
+}
+/// Phan "### Tóm tắt" trong ghi chu ban phat hanh: toi da 3 gach dau dong. Khong co thi lay dong dau
+fn tom_tat(t: &str) -> Vec<String> {
+    let gach = |l: &str| l.trim().strip_prefix("- ").or(l.trim().strip_prefix("* ")).map(sach).filter(|x| !x.is_empty());
+    let mut v = vec![]; let mut l = t.lines().skip_while(|l| !(l.trim_start().starts_with('#') && sach(l.trim_start_matches([' ', '#'])).trim_end_matches(':').to_lowercase() == "tóm tắt"));
+    if l.next().is_some() { for x in l.filter(|x| !x.trim().is_empty()) { match gach(x) { Some(x) => v.push(x), None => break } } }
+    if v.is_empty() { v.extend(t.lines().map(|l| gach(l).unwrap_or_else(|| sach(l.trim_start_matches([' ', '#'])))).find(|l| !l.is_empty())) }
+    v.truncate(3); v
+}
+/// Doc danh sach ban phat hanh, so voi ban dang dung. Ban nhap, ban thu, ban chua dinh kem bo cai thi bo qua
+fn doc(t: &str, dang: &str) -> Option<Moi> {
+    let (tag, ma, url) = (Regex::new(r"^v?(\d+(?:\.\d+)+)$").unwrap(), Regex::new("^sha256:([0-9a-f]{64})$").unwrap(), Regex::new(r"^https://github\.com/GillHoang/mt-nhanh/releases/download/[^\\]+\.exe$").unwrap());
+    let d: serde_json::Value = serde_json::from_str(t).ok()?;
+    let mut v: Vec<(Moi, &str)> = d.as_array()?.iter().filter(|r| r["draft"] != true && r["prerelease"] != true).filter_map(|r| {
+        let ban = tag.captures(r["tag_name"].as_str()?)?[1].to_string();
+        // ma va dia chi phai cua cung mot file, va dung kho cua tac gia
+        let (ma, url) = r["assets"].as_array()?.iter().find_map(|a| { let u = a["browser_download_url"].as_str()?; url.is_match(u).then_some(())?; Some((ma.captures(a["digest"].as_str()?)?[1].to_string(), u.to_string())) })?;
+        Some((Moi { ban, url, ma, cach: 0, tt: vec![] }, r["body"].as_str().unwrap_or("")))
+    }).collect();
+    v.sort_by_key(|x| std::cmp::Reverse(so(&x.0.ban)));
+    let cach = v.iter().filter(|x| moi_hon(&x.0.ban, dang)).count(); let tt = v[..cach].iter().flat_map(|x| tom_tat(x.1)).take(5).collect();
+    v.into_iter().next().map(|x| Moi { cach, tt, ..x.0 })
 }
 fn moi_hon(a: &str, b: &str) -> bool { so(a) > so(b) }
-/// Hoi GitHub. Ok(None): dang dung ban moi nhat
+/// Hoi GitHub va ghi lai de nhac trong Word. Ok(None): dang dung ban moi nhat
 pub fn hoi() -> Result<Option<Moi>, String> {
-    let m = doc(&String::from_utf8_lossy(&tai(API, |_, _| {})?)).ok_or("Không đọc được thông tin bản mới.")?;
-    Ok(moi_hon(&m.ban, BAN).then_some(m))
+    let m = doc(&String::from_utf8_lossy(&tai(API, |_, _| {})?), BAN).ok_or("Không đọc được thông tin bản mới.")?; let m = moi_hon(&m.ban, BAN).then_some(m);
+    let (ban, cach, tt) = m.clone().map_or_else(Default::default, |m| (m.ban, m.cach, m.tt)); ghi_so(&So { luc: bay_gio(), ban, cach, tt, ..doc_so() });
+    Ok(m)
 }
 fn sha256(b: &[u8]) -> Option<String> { let mut o = [0u8; 32]; (unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, null(), 0, b.as_ptr(), b.len() as u32, o.as_mut_ptr(), 32) } == 0).then(|| o.iter().map(|x| format!("{x:02x}")).collect()) }
 fn dung(b: &[u8], ma: &str) -> bool { b.starts_with(b"MZ") && sha256(b).as_deref() == Some(ma) }
@@ -63,14 +89,23 @@ pub fn lay(m: &Moi, tien: impl Fn(usize, usize)) -> Result<PathBuf, String> {
 pub fn don() { if let Some(g) = cho() { for f in fs::read_dir(g).into_iter().flatten().flatten() { if f.file_name().to_string_lossy().starts_with("MT-Nhanh-Setup-v") { let _ = fs::remove_file(f.path()); } } } }
 
 // ---------------------------------------------------------------- nhac trong Word: moi ngay hoi mot lan, moi ban nhac mot lan
-fn doc_so() -> (u64, String, String) { let t = cho().and_then(|g| fs::read_to_string(g.join(SO)).ok()).unwrap_or_default(); let mut l = t.lines().map(|x| x.to_string()); (l.next().and_then(|x| x.parse().ok()).unwrap_or(0), l.next().unwrap_or_default(), l.next().unwrap_or_default()) }
-fn ghi_so(luc: u64, moi: &str, nhac: &str) { if let Some(g) = cho() { let _ = fs::create_dir_all(&g); let _ = fs::write(g.join(SO), format!("{luc}\n{moi}\n{nhac}\n")); } }
-pub fn hoi_ngam() {
-    let nay = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |x| x.as_secs()); if nay.abs_diff(doc_so().0) < 86400 { return; }
-    std::thread::spawn(move || if let Ok(m) = hoi() { ghi_so(nay, &m.map_or(String::new(), |m| m.ban), &doc_so().2) });
+/// Ba dong dau giu nguyen thu tu cua ban truoc 2026.12.15
+#[derive(Default, Debug, PartialEq)]
+struct So { luc: u64, ban: String, nhac: String, cach: usize, thu: String, tt: Vec<String> }
+fn doc_chu(t: &str) -> So { let mut l = t.lines().map(|x| x.to_string()); let mut k = || l.next().unwrap_or_default(); So { luc: k().parse().unwrap_or(0), ban: k(), nhac: k(), cach: k().parse().unwrap_or(0), thu: k(), tt: l.collect() } }
+fn viet_chu(s: &So) -> String { format!("{}\n{}\n{}\n{}\n{}\n{}", s.luc, s.ban, s.nhac, s.cach, s.thu, s.tt.iter().map(|x| format!("{x}\n")).collect::<String>()) }
+fn doc_so() -> So { doc_chu(&cho().and_then(|g| fs::read_to_string(g.join(SO)).ok()).unwrap_or_default()) }
+fn ghi_so(s: &So) { if let Some(g) = cho() { let _ = fs::create_dir_all(&g); let _ = fs::write(g.join(SO), viet_chu(s)); } }
+fn bay_gio() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |x| x.as_secs()) }
+pub fn hoi_ngam() { if bay_gio().abs_diff(doc_so().luc) >= 86400 { std::thread::spawn(hoi); } }
+/// Ban moi can nhac trong Word: moi ban mot lan, da qua cu thi lan nao cung nhac
+pub fn nhac() -> Option<Moi> {
+    let s = doc_so(); if !moi_hon(&s.ban, BAN) { return None; } let m = Moi { ban: s.ban.clone(), cach: s.cach, tt: s.tt.clone(), ..Default::default() };
+    if s.ban == s.nhac { return m.ep().then_some(m); } ghi_so(&So { nhac: s.ban.clone(), ..s }); Some(m)
 }
-/// Ban moi chua nhac lan nao
-pub fn nhac() -> Option<String> { let (l, m, n) = doc_so(); if m.is_empty() || m == n || !moi_hon(&m, BAN) { return None; } ghi_so(l, &m, &m); Some(m) }
+/// Bat buoc cap nhat ma da thu ban nay roi van con ban cu (bi chan, dang mo Word...): lan sau cho dung tam, khong khoa nguoi dung o ngoai
+pub fn ghi_thu(ban: &str) { ghi_so(&So { thu: ban.into(), ..doc_so() }) }
+pub fn da_thu(ban: &str) -> bool { doc_so().thu == ban }
 
 #[cfg(test)]
 mod thu {
@@ -78,9 +113,25 @@ mod thu {
     #[test] fn so_ban() { assert!(moi_hon("2026.12.10", "2026.12.9")); assert!(moi_hon("2027.1.0", "2026.12.31")); assert!(!moi_hon("2026.12.5", "2026.12.5")); assert!(!moi_hon("2026.12.4", "2026.12.5")); }
     #[test] fn ma_sai() { let b = b"MZabc"; let m = sha256(b).unwrap(); assert!(dung(b, &m)); assert!(!dung(b"MZabd", &m)); assert!(!dung(b"<html>", &sha256(b"<html>").unwrap())); assert_eq!(sha256(b"abc").unwrap(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"); }
     #[test] fn mat_mang() { assert!(tai("https://khong-co-that.invalid/x", |_, _| {}).unwrap_err().contains("mạng")); assert!(tai("http://github.com/x", |_, _| {}).is_err()); }
+    fn r(ban: &str, kho: &str, them: &str, chu: &str) -> String { format!(r#"{{"tag_name":"v{ban}","draft":false,"prerelease":false,{them}"assets":[{{"name":"x","uploader":{{"id":1}},"digest":"sha256:{}","browser_download_url":"https://github.com/{kho}/mt-nhanh/releases/download/v{ban}/a.exe"}}],"body":{}}}"#, "a".repeat(64), serde_json::Value::from(chu)) }
     #[test] fn doc_tin() {
-        let d = "a".repeat(64); let j = |u: &str| format!(r#"{{"tag_name":"v2099.1.2","assets":[{{"name":"x","uploader":{{"id":1}},"digest":"sha256:{d}","browser_download_url":"{u}"}}],"body":"\"tag_name\":\"v1\""}}"#);
-        assert_eq!(doc(&j("https://github.com/GillHoang/mt-nhanh/releases/download/v2099.1.2/a.exe")).unwrap().ban, "2099.1.2"); assert!(doc(&j("https://github.com/ke-gian/mt-nhanh/releases/download/v1/a.exe")).is_none()); assert!(doc("{}").is_none());
+        let g = "GillHoang"; let d = |v: &[String], dang: &str| doc(&format!("[{}]", v.join(",")), dang);
+        let m = d(&[r("2099.1.2", g, "", "\"tag_name\":\"v9999.1\""), r("2099.1.10", g, "", "### Tóm tắt\n- A"), r("2099.1.1", g, "", "x")], "2099.1.1").unwrap(); assert_eq!((m.ban.as_str(), m.cach, m.tt[0].as_str()), ("2099.1.10", 2, "A")); assert!(m.url.contains("/v2099.1.10/") && !m.ep());
+        assert_eq!(d(&[r("2099.1.1", g, "", "")], "2099.1.1").unwrap().cach, 0);
+        assert!(d(&[r("2099.1.2", "ke-gian", "", "")], "1.0").is_none()); assert!(doc("{}", "1.0").is_none()); assert!(doc("[]", "1.0").is_none()); assert!(doc("<html>", "1.0").is_none());
+        let thieu = r#"{"tag_name":"v2099.9.9","draft":false,"prerelease":false,"assets":[],"body":null}"#.to_string(); assert_eq!(d(&[thieu, r("2099.8.8", g, r#""x":1,"#, "")], "1.0").unwrap().ban, "2099.8.8");
+        let nhap = r("2099.9.9", g, "", "").replace(r#""prerelease":false"#, r#""prerelease":true"#); assert_eq!(d(&[nhap, r("2099.8.8", g, "", "")], "1.0").unwrap().ban, "2099.8.8");
     }
-    #[test] #[ignore] fn that() { let m = doc(&String::from_utf8_lossy(&tai(API, |_, _| {}).unwrap())).unwrap(); println!("{m:?}"); let f = lay(&m, |_, _| {}).unwrap(); println!("{} {}", f.display(), fs::metadata(&f).unwrap().len()); let sai = Moi { ma: "0".repeat(64), ..m }; println!("{:?}", lay(&sai, |_, _| {})); }
+    #[test] fn qua_cu() { for (n, ep) in [(9, false), (10, true), (11, true)] { let v: Vec<_> = (1..=n).map(|i| r(&format!("2099.1.{i}"), "GillHoang", "", &format!("### Tóm tắt\n- Mục {i}\n- Hai"))).collect(); let m = doc(&format!("[{}]", v.join(",")), "2099.1.0").unwrap(); assert_eq!((m.cach, m.ep(), m.tt.len()), (n, ep, 5)); assert_eq!(m.tt[0], format!("Mục {n}")); } }
+    #[test] fn tom() {
+        assert_eq!(tom_tat("Chào\r\n\r\n## Tóm tắt:\r\n\r\n- **Mới:** gõ `x`, xem [ở đây](https://a.b)\r\n* Hai\r\n\r\n### Chi tiết\r\n- Ba"), ["Mới: gõ x, xem ở đây", "Hai"]);
+        assert_eq!(tom_tat("**Sửa lỗi gõ.**\n- Một"), ["Sửa lỗi gõ."]); assert_eq!(tom_tat("### Tóm tắt\n- 1\n- 2\n- 3\n- 4").len(), 3); assert!(tom_tat(" \n").is_empty()); assert_eq!(tom_tat(&"ă".repeat(300))[0].chars().count(), 160);
+    }
+    /// Quen viet ghi chu cho ban sap phat hanh thi test hong
+    #[test] fn ghi_chu_ban_nay() { let t = include_str!(concat!("../ghi-chu/v", env!("CARGO_PKG_VERSION"), ".md")); assert!(t.lines().any(|l| l == "### Tóm tắt")); let v = tom_tat(t); assert!(!v.is_empty() && v.iter().all(|x| !x.ends_with("...")), "{v:?}"); }
+    #[test] fn so_nho() {
+        let s = So { luc: 5, ban: "2099.1.2".into(), nhac: String::new(), cach: 12, thu: "2099.1.1".into(), tt: vec!["A".into(), "B".into()] }; assert_eq!(doc_chu(&viet_chu(&s)), s); assert_eq!(doc_chu(""), So::default());
+        let cu = doc_chu("7\n2099.1.2\n2099.1.2\n"); assert_eq!((cu.luc, cu.ban.as_str(), cu.nhac.as_str(), cu.cach), (7, "2099.1.2", "2099.1.2", 0));
+    }
+    #[test] #[ignore] fn that() { let m = doc(&String::from_utf8_lossy(&tai(API, |_, _| {}).unwrap()), "2026.12.3").unwrap(); println!("{m:#?}"); let f = lay(&m, |_, _| {}).unwrap(); println!("{} {}", f.display(), fs::metadata(&f).unwrap().len()); let sai = Moi { ma: "0".repeat(64), ..m }; println!("{:?}", lay(&sai, |_, _| {})); }
 }

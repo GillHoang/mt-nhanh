@@ -5,9 +5,18 @@ use std::{fs, path::PathBuf, ptr::null_mut, sync::OnceLock};
 use windows_sys::Win32::{Graphics::Gdi::*, System::Registry::*, UI::WindowsAndMessaging::*};
 
 /// Chu thuong va chu hoa hai font: mot font thi thieu o, phai dung ca nhung o MathType tuong la dau phep tinh nen gian chu
-pub const FONT: [&str; 2] = ["MTNhanhViet", "MTNhanhHoa"];
+/// Hai font sau (dung va nghieng) net manh nhu Euclid, cho chu go thang trong cua so MathType: dung canh chu Euclid nen Palatino trong day va lech
+pub const FONT: [&str; 4] = ["MTNhanhViet", "MTNhanhHoa", "MTNhanhMong", "MTNhanhMongHoa"];
+pub const MONG: usize = 2;
 const TTF: [&[u8]; 2] = [include_bytes!("../khuon/viet0.ttf"), include_bytes!("../khuon/viet1.ttf")];
-const GIAY_PHEP: &[u8] = include_bytes!("../khuon/viet-OFL.txt");
+const TTF_MONG: [[&[u8]; 2]; 2] = [[include_bytes!("../khuon/viet2.ttf"), include_bytes!("../khuon/viet2i.ttf")], [include_bytes!("../khuon/viet3.ttf"), include_bytes!("../khuon/viet3i.ttf")]];
+const GIAY_PHEP: &[u8] = include_bytes!("../khuon/viet-OFL.txt"); const GIAY_PHEP_MONG: &[u8] = include_bytes!("../khuon/mong-LICENSE.txt");
+/// (file, muc trong registry, noi dung)
+fn moi_font() -> Vec<(String, String, &'static [u8])> {
+    let mut o: Vec<_> = (0..MONG).map(|k| (format!("{}.ttf", FONT[k]), format!("{} (TrueType)", FONT[k]), TTF[k])).collect();
+    for k in 0..2 { let t = FONT[MONG + k]; o.push((format!("{t}.ttf"), format!("{t} (TrueType)"), TTF_MONG[k][0])); o.push((format!("{t}-Italic.ttf"), format!("{t} Italic (TrueType)"), TTF_MONG[k][1])); }
+    o
+}
 const KHOA: &str = r"Software\Microsoft\Windows NT\CurrentVersion\Fonts";
 
 /// Ghep dau roi (Unicode to hop) thanh chu dung san
@@ -44,24 +53,55 @@ fn lenh(b: &[u8]) -> Option<Vec<(u16, &[u8])>> {
 /// Anh con ve bang font rieng (nguoi dung vua sua cong thuc trong MathType): can ve lai
 pub fn con_font(b: &[u8]) -> bool { lenh(b).is_some_and(|v| v.iter().any(|(f, d)| *f == 0x2fb && la_font(d).is_some())) }
 
-/// Doi chu font rieng trong anh sang Palatino Linotype, bang ma Viet 1258
+/// Duong net mot o cua font manh, don vi 1/2048 co chu, y huong len: tung vong kin
+fn net(k: usize, ng: bool, o: u8) -> Option<Vec<Vec<(i32, i32)>>> {
+    unsafe {
+        let dc = CreateCompatibleDC(null_mut()); let t = w(FONT[k]); let f = CreateFontW(-2048, 0, 0, 0, 400, ng as u32, 0, 0, ANSI_CHARSET as u32, OUT_TT_ONLY_PRECIS as u32, 0, 0, 0, t.as_ptr()); let cu = SelectObject(dc, f);
+        let mut ten = [0u16; 40]; GetTextFaceW(dc, 40, ten.as_mut_ptr()); SetTextAlign(dc, TA_BASELINE); SetBkMode(dc, TRANSPARENT as i32);
+        BeginPath(dc); TextOutA(dc, 0, 0, &o, 1); EndPath(dc); FlattenPath(dc);
+        let n = GetPath(dc, null_mut(), null_mut(), 0); let (mut d, mut loai) = (vec![windows_sys::Win32::Foundation::POINT { x: 0, y: 0 }; n.max(0) as usize], vec![0u8; n.max(0) as usize]); if n > 0 { GetPath(dc, d.as_mut_ptr(), loai.as_mut_ptr(), n); }
+        SelectObject(dc, cu); DeleteObject(f); DeleteDC(dc);
+        if n <= 0 || ten[..t.len()] != t[..] { return None; }
+        let mut v: Vec<Vec<(i32, i32)>> = vec![]; for (p, l) in d.iter().zip(&loai) { if *l == PT_MOVETO as u8 { v.push(vec![]) } v.last_mut()?.push((p.x, -p.y)) }
+        Some(v)
+    }
+}
+/// Doi chu font rieng trong anh. Palatino Linotype, bang ma Viet 1258, cho chu trong $...$; duong net cho chu go thang (font manh, may khac khong co)
 pub fn sua_anh(b: Vec<u8>) -> Vec<u8> { if con_font(&b) { doi(&b).unwrap_or(b) } else { b } }
 fn doi(b: &[u8]) -> Option<Vec<u8>> {
     let u = |d: &[u8], i: usize| d.get(i..i + 2).map(|x| u16::from_le_bytes([x[0], x[1]]));
-    let mut ob: Vec<Option<Option<Option<usize>>>> = vec![]; let mut dang = None; let mut o: Vec<Vec<u8>> = vec![];       // o vat the: None trong, Some(Some(font rieng nao)) la font
+    let mut ob: Vec<Option<Option<Option<(usize, i32, bool)>>>> = vec![]; let mut dang = None; let (mut cho, mut mau, mut can) = ((0i32, 0i32), [0u8; 4], 0u16); let mut o: Vec<Vec<u8>> = vec![]; let mut them_vat = 0;       // o vat the: None trong, Some(Some(font rieng nao, co, nghieng)) la font
     for (f, d) in lenh(b)? {
         let mut d = d.to_vec(); let mut them = None;
         match f {
-            0x2fb => { let v = la_font(&d); if v.is_some() { d.truncate(18); d[13] = 163; d.extend(b"Palatino Linotype\0"); d.resize(50, 0) } them = Some(Some(v)) }
+            0x2fb => { let v = la_font(&d);
+                if let Some(k) = v { d.truncate(18); if k < MONG { d[13] = 163; d.extend(b"Palatino Linotype\0") } else { d.extend(b"Euclid\0") } d.resize(50, 0) }
+                let co = -(u(&d, 0)? as i16 as i32); them = Some(Some(v.map(|k| (k, co, d[10] != 0)))) }
             0x2fa | 0x2fc | 0xf7 | 0x1f9 | 0x142 | 0x6ff => them = Some(None),
             0x12d => if let Some(Some(v)) = ob.get(u(&d, 0)? as usize)? { dang = *v },
             0x1f0 => *ob.get_mut(u(&d, 0)? as usize)? = None,
+            0x12e => can = u(&d, 0)?,
+            0x209 => mau.copy_from_slice(d.get(..4)?),
+            0x214 => cho = (u(&d, 2)? as i16 as i32, u(&d, 0)? as i16 as i32),
             0x521 if dang.is_some() => return None,
+            0xa32 if dang.is_some_and(|(k, ..)| k >= MONG) => {
+                let (k, co, ng) = dang?; let (n, c6) = (u(&d, 4)? as usize, u(&d, 6)?); let p = if c6 & 6 != 0 { 16 } else { 8 }; let q = p + n + n % 2; if can != 0x19 || co <= 0 { return None; }       // MathType luon viet tai cho dang dung, theo chan chu
+                let mut ghi = |f: u16, d: &[u16]| { let mut r = (d.len() as u32 + 3).to_le_bytes().to_vec(); r.extend(f.to_le_bytes()); for x in d { r.extend(x.to_le_bytes()) } o.push(r) };
+                let trong = |ob: &Vec<Option<_>>, bo: Option<usize>| (0..).find(|i| Some(*i) != bo && ob.get(*i).is_none_or(Option::is_none)).unwrap(); let but = trong(&ob, None); let son = trong(&ob, Some(but));
+                ghi(0x1e, &[]); ghi(0x2fa, &[5, 0, 0, 0, 0]); ghi(0x2fc, &[0, u16::from_le_bytes([mau[0], mau[1]]), mau[2] as u16, 0]); ghi(0x12d, &[but as u16]); ghi(0x12d, &[son as u16]); ghi(0x106, &[2]);
+                for i in 0..n {
+                    let tl = |x: i32| (x * co + 1024).div_euclid(2048); let mut v: Vec<Vec<(i32, i32)>> = net(k, ng, *d.get(p + i)?)?.iter().map(|v| v.iter().map(|&(x, y)| (cho.0 + tl(x), cho.1 - tl(y))).collect()).collect();
+                    for x in &mut v { x.dedup(); if x.len() > 1 && x.first() == x.last() { x.pop(); } } v.retain(|x| x.len() > 2);
+                    let mut m = vec![v.len() as u16]; m.extend(v.iter().map(|x| x.len() as u16)); m.extend(v.iter().flatten().flat_map(|&(x, y)| [x as i16 as u16, y as i16 as u16])); ghi(0x538, &m);
+                    cho.0 += u(&d, q + 2 * i)? as i16 as i32;
+                }
+                ghi(0x127, &[u16::MAX]); ghi(0x1f0, &[but as u16]); ghi(0x1f0, &[son as u16]); ghi(0x214, &[cho.1 as i16 as u16, cho.0 as i16 as u16]); them_vat = 2; continue;
+            }
             0xa32 if dang.is_some() => {
                 let (n, co) = (u(&d, 4)? as usize, u(&d, 6)?); let p = if co & 6 != 0 { 16 } else { 8 }; let q = p + n + n % 2;
                 let (mut s, mut dx) = (vec![], vec![]);
                 for i in 0..n {
-                    let c = *d.get(p + i)?; let m = BANG.iter().find(|x| Some(x.1) == dang && x.2 == c).map_or(vec![c], |x| x.3.to_vec());
+                    let c = *d.get(p + i)?; let m = BANG.iter().find(|x| Some(x.1) == dang.map(|x| x.0) && x.2 == c).map_or(vec![c], |x| x.3.to_vec());
                     dx.extend(d.get(q + 2 * i..q + 2 * i + 2)?); dx.extend(vec![0; 2 * (m.len() - 1)]); s.extend(m);
                 }
                 let mut m = d[..4].to_vec(); m.extend((s.len() as u16).to_le_bytes()); m.extend(&d[6..p]); if s.len() % 2 == 1 { s.push(0) } m.extend(s); m.extend(dx); d = m;
@@ -71,44 +111,62 @@ fn doi(b: &[u8]) -> Option<Vec<u8>> {
         if let Some(t) = them { match ob.iter().position(|x| x.is_none()) { Some(i) => ob[i] = Some(t), None => ob.push(Some(t)) } }
         let mut r = ((d.len() / 2 + 3) as u32).to_le_bytes().to_vec(); r.extend(f.to_le_bytes()); r.extend(d); o.push(r);
     }
-    let mut h = b[..40].to_vec(); let tong = o.iter().map(|x| x.len()).sum::<usize>() / 2 + 9; let lon = o.iter().map(|x| x.len() / 2).max()?;
+    let mut h = b[..40].to_vec(); let vat = u(b, 32)? + them_vat; h[32..34].copy_from_slice(&vat.to_le_bytes()); let tong = o.iter().map(|x| x.len()).sum::<usize>() / 2 + 9; let lon = o.iter().map(|x| x.len() / 2).max()?;
     h[28..32].copy_from_slice(&(tong as u32).to_le_bytes()); h[34..38].copy_from_slice(&(lon as u32).to_le_bytes()); h.extend(o.concat()); Some(h)
 }
 
 // ---------------------------------------------------------------- cai font cho rieng nguoi dung
 unsafe extern "system" fn thay(_: *const LOGFONTW, _: *const TEXTMETRICW, _: u32, p: isize) -> i32 { *(p as *mut bool) = true; 0 }
-/// Windows da co ca hai font
-pub fn co_font() -> bool {
-    static C: OnceLock<bool> = OnceLock::new();
-    *C.get_or_init(|| unsafe {
+/// Windows da co hai font chu thuong, chu hoa
+pub fn co_font() -> bool { static C: OnceLock<bool> = OnceLock::new(); *C.get_or_init(|| co(&FONT[..MONG])) }
+/// Co them hai font manh
+pub fn co_mong() -> bool { static C: OnceLock<bool> = OnceLock::new(); *C.get_or_init(|| co(&FONT[MONG..])) }
+fn co(ten: &[&str]) -> bool {
+    unsafe {
         let dc = CreateCompatibleDC(null_mut());
-        let du = FONT.iter().all(|t| {
+        let du = ten.iter().all(|t| {
             let mut l: LOGFONTW = std::mem::zeroed(); l.lfCharSet = DEFAULT_CHARSET; for (i, x) in t.encode_utf16().enumerate() { l.lfFaceName[i] = x }
             let mut co = false; EnumFontFamiliesExW(dc, &l, Some(thay), &mut co as *mut bool as isize, 0); co
         });
         DeleteDC(dc); du
-    })
+    }
 }
 fn cho() -> Result<PathBuf, String> { Ok(PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("không thấy LOCALAPPDATA")?).join(r"Microsoft\Windows\Fonts")) }
-pub fn da_cai() -> bool { cho().is_ok_and(|g| FONT.iter().all(|t| g.join(format!("{t}.ttf")).exists())) }
+/// Nguoi dung da chon cai phan tieng Viet. Chi xet hai font dau: ban truoc 2026.12.15 chua co font manh, cap nhat len phai cai them chu khong go
+pub fn da_cai() -> bool { cho().is_ok_and(|g| FONT[..MONG].iter().all(|t| g.join(format!("{t}.ttf")).exists())) }
 /// MathType, Word dang mo cung nhan ra font ngay
 fn bao_font() { unsafe { SendMessageTimeoutW(HWND_BROADCAST, WM_FONTCHANGE, 0, 0, SMTO_ABORTIFHUNG, 1000, null_mut()); } }
-fn muc(k: usize) -> String { format!("{} (TrueType)", FONT[k]) }
 pub fn cai() -> Result<(), String> {
     let g = cho()?; let e = |e: std::io::Error| format!("không cài được font tiếng Việt: {e}");
-    fs::create_dir_all(&g).map_err(e)?; let _ = fs::write(g.join("MTNhanhViet-OFL.txt"), GIAY_PHEP);
-    for k in 0..2 {
-        let f = g.join(format!("{}.ttf", FONT[k])); let v = w(&f.to_string_lossy());
-        if fs::read(&f).ok().as_deref() != Some(TTF[k]) { unsafe { RemoveFontResourceW(v.as_ptr()) }; fs::write(&f, TTF[k]).map_err(e)? }
+    fs::create_dir_all(&g).map_err(e)?; let _ = fs::write(g.join("MTNhanhViet-OFL.txt"), GIAY_PHEP); let _ = fs::write(g.join("MTNhanhMong-LICENSE.txt"), GIAY_PHEP_MONG);
+    for (ten, muc, ttf) in moi_font() {
+        let f = g.join(ten); let v = w(&f.to_string_lossy());
+        if fs::read(&f).ok().as_deref() != Some(ttf) { unsafe { RemoveFontResourceW(v.as_ptr()) }; fs::write(&f, ttf).map_err(e)? }
         unsafe {
-            if RegSetKeyValueW(HKEY_CURRENT_USER, w(KHOA).as_ptr(), w(&muc(k)).as_ptr(), REG_SZ, v.as_ptr() as _, v.len() as u32 * 2) != 0 { return Err("không ghi được font tiếng Việt vào Windows".into()); }
+            if RegSetKeyValueW(HKEY_CURRENT_USER, w(KHOA).as_ptr(), w(&muc).as_ptr(), REG_SZ, v.as_ptr() as _, v.len() as u32 * 2) != 0 { return Err("không ghi được font tiếng Việt vào Windows".into()); }
             if AddFontResourceW(v.as_ptr()) == 0 { return Err("Windows không nhận font tiếng Việt".into()); }
         }
     }
     bao_font(); Ok(())
 }
 pub fn go() {
-    let Ok(g) = cho() else { return }; let fs_: Vec<_> = FONT.iter().map(|t| g.join(format!("{t}.ttf"))).collect(); if !fs_.iter().any(|f| f.exists()) { return; }
-    for (k, f) in fs_.iter().enumerate() { unsafe { let v = w(&f.to_string_lossy()); for _ in 0..20 { if RemoveFontResourceW(v.as_ptr()) == 0 { break; } } RegDeleteKeyValueW(HKEY_CURRENT_USER, w(KHOA).as_ptr(), w(&muc(k)).as_ptr()); } }
-    bao_font(); for f in fs_ { let _ = fs::remove_file(f); } let _ = fs::remove_file(g.join("MTNhanhViet-OFL.txt"));
+    let Ok(g) = cho() else { return }; let fs_: Vec<_> = moi_font().into_iter().map(|(t, m, _)| (g.join(t), m)).collect(); if !fs_.iter().any(|f| f.0.exists()) { return; }
+    for (f, muc) in &fs_ { unsafe { let v = w(&f.to_string_lossy()); for _ in 0..20 { if RemoveFontResourceW(v.as_ptr()) == 0 { break; } } RegDeleteKeyValueW(HKEY_CURRENT_USER, w(KHOA).as_ptr(), w(muc).as_ptr()); } }
+    bao_font(); for (f, _) in fs_ { let _ = fs::remove_file(f); } for t in ["MTNhanhViet-OFL.txt", "MTNhanhMong-LICENSE.txt"] { let _ = fs::remove_file(g.join(t)); }
+}
+
+#[cfg(test)]
+mod thu {
+    use super::*;
+    /// Can MathType: cargo test anh_mong -- --ignored
+    #[test] #[ignore] fn anh_mong() {
+        for t in ["viet2", "viet2i", "viet3", "viet3i"] { assert!(unsafe { AddFontResourceW(w(&format!(r"{}\khuon\{t}.ttf", env!("CARGO_MANIFEST_DIR"))).as_ptr()) } > 0); }
+        let m = crate::mt::May::mo().unwrap(); let g = std::env::temp_dir().join("mong"); fs::create_dir_all(&g).unwrap();
+        for (ten, ng, tex) in [("nghieng", true, r"h\text{ư}\text{ơ}ng"), ("dung", false, r"\text{h}\text{ư}\text{ơ}\text{ng}"), ("nguyen", true, r"nguy\text{ễ}n"), ("mu", true, r"\frac{\text{ở}}{x^{\text{ộ}}}\text{Ễ}")] {
+            let mut e = crate::mtef::tu_tex(tex).unwrap();
+            for f in 0..2 { let cu = [FONT[f].as_bytes(), &[0, 8]].concat(); if let Some(i) = e.windows(cu.len()).position(|x| x == cu) { let j = i + cu.len(); let so = e[j]; e.splice(i..j + 2, [FONT[MONG + f].as_bytes(), &[0, 8, so, 2 * ng as u8]].concat()); } }
+            let a = m.ve(&e).unwrap(); fs::write(g.join(format!("{ten}.wmf")), &a.wmf).unwrap(); assert!(!con_font(&a.wmf), "{ten}"); assert!(lenh(&a.wmf).unwrap().iter().any(|x| x.0 == 0x538), "{ten}");
+        }
+        for t in ["viet2", "viet2i", "viet3", "viet3i"] { unsafe { RemoveFontResourceW(w(&format!(r"{}\khuon\{t}.ttf", env!("CARGO_MANIFEST_DIR"))).as_ptr()); } }
+    }
 }

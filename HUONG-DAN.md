@@ -4,13 +4,15 @@ Tác giả: **GillHoang (Hoàng Hải Anh)**. Báo lỗi: [Facebook](https://www
 
 ## Cài
 
-Chạy `TDE-Tools-Setup-v2026.12.14.exe`, để nguyên dấu tích **Cài tiếng Việt cho MathType**, bấm **Cài đặt**. Cài cho riêng người dùng, không cần quyền quản trị. Đóng hết Word rồi mở lại. Chưa thấy nút thì có Word chạy ngầm: khởi động lại máy.
+Chạy `TDE-Tools-Setup-v2026.12.15.exe`, để nguyên dấu tích **Cài tiếng Việt cho MathType**, bấm **Cài đặt**. Cài cho riêng người dùng, không cần quyền quản trị. Đóng hết Word rồi mở lại. Chưa thấy nút thì có Word chạy ngầm: khởi động lại máy.
 
 Gỡ: Settings > Apps > TDE Tools > Uninstall. File Word và bản sao lưu được giữ nguyên.
 
 ## Cập nhật
 
-Mở **TDE Tools** ở Desktop. Có bản mới thì hiện cửa sổ hỏi: đóng hết Word rồi bấm **Cập nhật ngay** (bấm **Để sau** thì nút **Cập nhật** vẫn nằm sẵn ở phía trên), chương trình tự tải, tự cài và mở lại. Khi sửa công thức trong Word, mỗi bản mới được nhắc một lần. Không có mạng thì chương trình vẫn dùng bình thường.
+Mở **TDE Tools** ở Desktop. Có bản mới thì hiện cửa sổ tóm tắt bản đó có gì: đóng hết Word rồi bấm **Cập nhật ngay** (bấm **Để sau** thì nút **Cập nhật** vẫn nằm sẵn ở phía trên), chương trình tự tải, tự cài và mở lại. Khi sửa công thức trong Word, mỗi bản mới được nhắc một lần.
+
+Máy cũ hơn bản mới nhất từ 10 bản trở lên thì phải cập nhật mới dùng tiếp được cửa sổ TDE Tools; các nút trong Word vẫn chạy nhưng lần nào cũng nhắc. Đã thử cập nhật mà không được thì có nút **Dùng tạm bản cũ**. Không có mạng thì chương trình vẫn dùng bình thường.
 
 Bản 2026.12.4 trở về trước chưa có nút này: tải và chạy bộ cài mới một lần, từ đó về sau chỉ cần bấm nút.
 
@@ -74,6 +76,7 @@ Gõ Unikey Unicode bình thường ngay trong `$...$`, rồi bấm **Chuẩn Euc
 
 - Từ có dấu và các từ không dấu đứng cạnh nó ("không gian mẫu") tự thành chữ. Cụm không có dấu nào ("khi", "hay") thì gõ `\text{ khi }`.
 - Chữ hiện bằng Palatino Linotype có sẵn trong Windows, nên máy không cài TDE Tools vẫn xem và in đúng.
+- Chữ gõ thẳng trong cửa sổ MathType thì dùng nét mảnh như Euclid, nghiêng hay đứng theo kiểu đang gõ. Trong Word các chữ này là đường nét nên máy khác cũng xem và in đúng.
 - Gõ chữ Việt thẳng vào cửa sổ MathType (**Insert Inline**): Unikey để Unicode, bấm `Ctrl+Shift+E` (kiểu Text) trước khi gõ chữ để cả từ đứng thẳng, gõ xong về Word bấm **Chuẩn Euclid 12**. Phần này chạy ngầm khi Word mở và tự tắt khi Word đóng. Nó mượn clipboard trong lúc gõ rồi trả lại khi rời MathType; công thức hay đối tượng nhúng đang chép dở có thể chỉ còn dạng chữ/ảnh.
 - Máy không cài tiếng Việt: công thức có chữ Việt được giữ nguyên và báo ra.
 
@@ -103,6 +106,8 @@ Tự nhận trong cùng một file: TeX (`$..$`, `$$..$$`, `\(..\)`, `\[..\]`), 
 - Kiểm khi sửa mã: `cargo test --release` (không cần MathType), và `mt-nhanh --soat file.docx` so từng công thức vẽ gộp với vẽ lẻ, phải ra `khác 0`.
 - Gõ tiếng Việt thẳng trong cửa sổ MathType: `src/goviet.rs` (`--go-viet`, Word gọi qua `onLoad` của thanh nút, `MTNhanh_Nap` trong `khuon/nut.bas`). Cửa sổ MathType không nhận Unicode, nên móc phím chặn chữ Việt Unikey gửi tới rồi dán MTEF thay vào.
 - Tiếng Việt: `src/viet.rs`. MathType chỉ vẽ được bảng mã Tây Âu, nên mỗi chữ Việt nằm ở một ô của font riêng MTNhanhViet / MTNhanhHoa (dựng từ STIX, giấy phép SIL OFL, độ rộng theo Palatino); ảnh trong Word được đổi sang Palatino Linotype. `khuon/tao-font-viet.py` sinh font và `src/bangviet.rs`. Sửa độ rộng thì phải đổi tên font, vì MathType đang mở còn nhớ độ rộng cũ. Cài im lặng không kèm tiếng Việt: `--cai --im --khong-viet`.
-- Cập nhật: `src/capnhat.rs` hỏi bản phát hành mới nhất trên GitHub (tag `v<bản>`, đính kèm đúng một file `.exe`), không gửi thông tin nào của người dùng, và chỉ chạy file khi mã SHA-256 khớp với mã GitHub công bố.
+- Chữ gõ thẳng trong MathType: font MTNhanhMong / MTNhanhMongHoa (đứng và nghiêng), dựng bằng `khuon/tao-font-mong.py` từ cmr10, cmti10 (giấy phép BaKoMa). Xem ảnh thử: `cargo test anh_mong -- --ignored`.
+- Cập nhật: `src/capnhat.rs` hỏi các bản phát hành trên GitHub (tag `v<bản>`, đính kèm đúng một file `.exe`; bản nháp, bản thử không tính), không gửi thông tin nào của người dùng, và chỉ chạy file khi mã SHA-256 khớp với mã GitHub công bố.
 - Ngoặc và màu sửa ngay trên mã MTEF: `src/ngoac.rs`. Màu, cỡ chữ, độ rộng dòng của Word: `src/kieu.rs`. Khuôn `\iint`, `\oint` và `\bigcup` không cận làm MT6.dll sập, đừng thêm.
+- Ghi chú phát hành: viết `ghi-chu/v<bản>.md`, mở đầu bằng `### Tóm tắt` và 1 đến 3 gạch đầu dòng ngắn (dưới 160 chữ), rồi dùng nguyên file làm nội dung trên Releases: `gh release create v<bản> TDE-Tools-Setup-v<bản>.exe --title "TDE Tools v<bản>" --notes-file ghi-chu/v<bản>.md`. Cửa sổ cập nhật lấy đúng phần Tóm tắt này; thiếu file thì `cargo test` báo hỏng. Số bản cách để bắt cập nhật: `BAT_BUOC` trong `src/capnhat.rs`, có tác dụng với máy đang dùng từ 2026.12.15.
 - Biên dịch lại: `cargo build --release`. Bộ cài chính là file exe đó đổi tên thành `TDE-Tools-Setup-v<bản>.exe`. Đổi số bản ở `Cargo.toml` và `khuon/app.rc` (dịch lại bằng `rc /fo app.res app.rc`).

@@ -58,12 +58,23 @@ unsafe fn khong_nho() { let k = khoi(&[0; 4]); if !k.is_null() && SetClipboardDa
 
 /// Chu nay phai dan thay cho go
 fn can_dan(c: u32) -> Option<char> { char::from_u32(c).filter(|&c| viet::co_viet(c.encode_utf8(&mut [0; 4]))) }
-fn cong_thuc(c: char) -> Option<Vec<u8>> { mtef::tu_tex(&format!("\\text{{{c}}}")).ok() }
+/// Kieu Math (0) va Variable (803) thi chu cai nghieng: chu Viet cung nghieng theo, khong thi "hương" co chu nghieng chu dung
+fn nghieng(k: u32) -> bool { matches!(k, 0 | 803) }
+/// Mot chu Viet bang font manh cung net voi Euclid: lay cong thuc cua mtef roi doi ten font, bat co nghieng
+fn cong_thuc(c: char, ng: bool) -> Option<Vec<u8>> {
+    let m = mtef::tu_tex(&format!("\\text{{{c}}}")).ok()?; let f = viet::o_chu(c)?.0; let cu = [viet::FONT[f].as_bytes(), &[0, 8]].concat();       // sau ten font la [8, so font, dam/nghieng]
+    let i = m.windows(cu.len()).position(|x| x == cu)?; let j = i + cu.len(); if *m.get(j + 1)? != 0 { return None; }
+    Some([&m[..i], viet::FONT[viet::MONG + f].as_bytes(), &[0, 8, m[j], if ng { 2 } else { 0 }], &m[j + 2..]].concat())
+}
 
 unsafe fn doi_cua_so(h: HWND) {
     let (cua, mt) = (CUA.load(SeqCst) as HWND, la_mt(h)); if DANG_MT.swap(mt, SeqCst) == mt { return; }
     PostThreadMessageW(LUONG.load(SeqCst), M_MOC, mt as usize, 0); if mt { cat(cua) } else { tra(cua) }
 }
+/// Mo Insert Inline: MathType ra truoc, Windows bao tiep "Word ra truoc" roi MathType lai o truoc ma khong bao nua. Nghe moi loi bao thi go mat moc phim,
+/// chu Viet thanh ?. Nen con tu nhin cua so dang o truoc theo nhip. Khong co cua so nao (dang chuyen) thi giu nguyen
+const NHIP: u32 = 100;
+unsafe fn nhin() { let h = GetForegroundWindow(); if !h.is_null() && !DANG_DAN.load(SeqCst) { doi_cua_so(h) } }
 unsafe extern "system" fn truoc_mat(_: windows_sys::Win32::UI::Accessibility::HWINEVENTHOOK, _: u32, h: HWND, _: i32, _: i32, _: u32, _: u32) { if !DANG_DAN.load(SeqCst) { doi_cua_so(h) } }
 
 fn con_word() -> bool {
@@ -84,10 +95,11 @@ unsafe extern "system" fn xu_ly(h: HWND, m: u32, a: WPARAM, b: LPARAM) -> LRESUL
         }
         // MathType doc toi day moi dua chu: biet chac no da xu ly het phim lui dung truoc
         // Luc nay no dung doi, chua dan: doc kieu chu o day moi dung. Doc som hon thi vuong phim lui, menu bao Math thoang qua
-        WM_RENDERFORMAT => { if let Some(k) = kieu(GetMenu(GetForegroundWindow())) { KIEU.store(k, SeqCst); } if let Some(d) = can_dan(CHU.load(SeqCst)).and_then(cong_thuc) { SetClipboardData(a as u32, khoi(&d)); } SetEvent(DA_LAY.load(SeqCst) as HANDLE); 0 }
+        WM_RENDERFORMAT => { if let Some(k) = kieu(GetMenu(GetForegroundWindow())) { KIEU.store(k, SeqCst); } if let Some(d) = can_dan(CHU.load(SeqCst)).and_then(|c| cong_thuc(c, nghieng(KIEU.load(SeqCst)))) { SetClipboardData(a as u32, khoi(&d)); } SetEvent(DA_LAY.load(SeqCst) as HANDLE); 0 }
         // nguoi dung chep thu khac trong MathType: do moi la thu can giu
         WM_CLIPBOARDUPDATE => { if GetClipboardOwner() != h { DA_THAY.store(false, SeqCst); if DANG_MT.load(SeqCst) { cat(h) } } 0 }
         M_XONG => { if !DANG_DAN.load(SeqCst) { doi_cua_so(GetForegroundWindow()) } 0 }
+        WM_TIMER if a == 2 => { nhin(); 0 }
         WM_TIMER => { if !con_word() { SendMessageW(h, WM_CLOSE, 0, 0); } 0 }
         // Tra truoc khi huy: dang huy thi Windows khong cho cua so nay mo clipboard nua
         WM_CLOSE => { tra(h); DestroyWindow(h); 0 }
@@ -138,8 +150,10 @@ unsafe fn dan(c: char, k0: u32) -> bool {
 unsafe extern "system" fn moc(n: i32, a: WPARAM, b: LPARAM) -> LRESULT {
     if n == HC_ACTION as i32 {
         let k = &*(b as *const KBDLLHOOKSTRUCT);
+        // Phim do minh gui thi khong chuyen tiep cho Unikey: thay Ctrl+V la no quen tu dang go, "lo6c5" ra "loc5" (chu o mu) vi khong bo dau nguoc lai duoc
+        if k.dwExtraInfo == DAU { return 0; }
         let xuong = a as u32 == WM_KEYDOWN || a as u32 == WM_SYSKEYDOWN;
-        if k.dwExtraInfo != DAU && la_mt(GetForegroundWindow()) {
+        if la_mt(GetForegroundWindow()) {
             // Unikey xoa chu cu bang phim lui roi moi gui chu moi. MathType dang xoa thi menu bao Math thoang qua, nen phai nho kieu tu truoc phim lui dau tien
             let (doc, luc) = (|| kieu(GetMenu(GetForegroundWindow())).unwrap_or(0), LUC_LUI.load(SeqCst)); let lui = luc != 0 && k.time.wrapping_sub(luc) < 300;
             if xuong && k.vkCode == VK_BACK as u32 { if !lui { KIEU_LUI.store(doc(), SeqCst); } LUC_LUI.store(k.time.max(1), SeqCst); }
@@ -159,14 +173,14 @@ unsafe fn luong_moc() {
 
 pub fn chay() -> i32 {
     unsafe {
-        if !viet::co_font() { return 1; }
+        if !viet::co_font() || !viet::co_mong() { return 1; }
         CreateMutexW(null(), 0, w("TDEGoVietMot").as_ptr()); if GetLastError() == ERROR_ALREADY_EXISTS { return 0; }
-        let _ = cong_thuc('ư');       // nap san, lan go dau khoi cham
+        let _ = cong_thuc('ư', true);       // nap san, lan go dau khoi cham
         DA_LAY.store(CreateEventW(null(), 0, 0, null()) as isize, SeqCst);
         let ten = w(LOP); let hi = GetModuleHandleW(null()); let mut c: WNDCLASSW = std::mem::zeroed(); c.lpfnWndProc = Some(xu_ly); c.hInstance = hi; c.lpszClassName = ten.as_ptr(); RegisterClassW(&c);
         let h = CreateWindowExW(0, ten.as_ptr(), ten.as_ptr(), 0, 0, 0, 0, 0, HWND_MESSAGE, null_mut(), hi, null()); if h.is_null() { return 2; } CUA.store(h as isize, SeqCst);
         std::thread::spawn(|| luong_moc()); while LUONG.load(SeqCst) == 0 { Sleep(1) }
-        AddClipboardFormatListener(h); SetTimer(h, 1, 20_000, None);
+        AddClipboardFormatListener(h); SetTimer(h, 1, 20_000, None); SetTimer(h, 2, NHIP, None);
         if SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, null_mut(), Some(truoc_mat), 0, 0, WINEVENT_OUTOFCONTEXT).is_null() { return 2; } doi_cua_so(GetForegroundWindow());
         let mut m: MSG = std::mem::zeroed(); while GetMessageW(&mut m, null_mut(), 0, 0) > 0 { DispatchMessageW(&m); }
     }
@@ -191,7 +205,9 @@ mod thu {
         }
     }
     #[test] fn chon_chu() {
-        for c in "ưươếộữđĐƯỚôà".chars() { assert_eq!(can_dan(c as u32), Some(c)); let m = cong_thuc(c).unwrap(); let (f, o) = viet::o_chu(c).unwrap(); assert!(m.windows(viet::FONT[f].len()).any(|x| x == viet::FONT[f].as_bytes()), "{c}"); assert!(m.contains(&o)); }
+        for c in "ưươếộữđĐƯỚôà".chars() { assert_eq!(can_dan(c as u32), Some(c)); let (f, o) = viet::o_chu(c).unwrap();
+            for ng in [false, true] { let m = cong_thuc(c, ng).unwrap(); let t = [viet::FONT[viet::MONG + f].as_bytes(), &[0, 8]].concat(); let i = m.windows(t.len()).position(|x| x == t).unwrap() + t.len(); assert_eq!(m[i + 1], 2 * ng as u8, "{c}"); assert!(m.contains(&o)); assert!(crate::font::sua(&m).0.is_none()); } }
+        assert!(nghieng(0) && nghieng(803) && !nghieng(801) && !nghieng(802));
         for c in "ag1+ ?".chars() { assert_eq!(can_dan(c as u32), None) }
         assert!(bo_qua(2, "") && bo_qua(0xc009, "DataObject") && !bo_qua(13, "") && !bo_qua(0xc100, "PNG"));
     }

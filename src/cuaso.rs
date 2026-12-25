@@ -32,6 +32,8 @@ const M_VE: u32 = WM_APP + 1; const M_XONG: u32 = WM_APP + 2; const M_MOI: u32 =
 static MOI: Mutex<Option<crate::capnhat::Moi>> = Mutex::new(None);
 static TAI: Mutex<Option<Result<PathBuf, String>>> = Mutex::new(None);
 static DANG_TAI: AtomicBool = AtomicBool::new(false);
+/// Ban dang dung qua cu nhung cap nhat khong duoc: cho dung tam trong lan mo nay
+static TAM: AtomicBool = AtomicBool::new(false);
 
 /// Tac gia va cho bao loi, hien o cua so chinh, bo cai, muc go cai dat
 pub const TAC_GIA: &str = "GillHoang (Hoàng Hải Anh)";
@@ -163,12 +165,22 @@ fn tai_moi(h: HWND) {
 }
 unsafe fn ten_nut_moi(h: HWND) { if let Some(m) = &*MOI.lock().unwrap() { dat(h, CN, &format!("Cập nhật {}", m.ban)) } EnableWindow(con(h, CN), 1); ShowWindow(con(h, CN), SW_SHOW); }
 
+fn co_gi(m: &crate::capnhat::Moi) -> String { if m.tt.is_empty() { String::new() } else { format!("Có gì mới:\n{}\n\n", m.tt.iter().map(|x| format!("•  {x}")).collect::<Vec<_>>().join("\n")) } }
+/// (tieu de, noi dung, nut thu hai). tam: da thu cap nhat ma khong duoc, cho dung tam
+fn loi_moi(m: &crate::capnhat::Moi, tam: bool) -> (String, String, &'static str) {
+    let duoi = format!("{}Chương trình sẽ tự tải và tự cài. Hãy lưu và đóng hết Word trước khi cập nhật.", co_gi(m)); let ban = crate::caidat::BAN;
+    if m.ep() { (format!("Cần cập nhật lên bản {} để dùng tiếp", m.ban), format!("Bạn đang dùng bản {ban}, đã cũ {} bản.\n\n{duoi}", m.cach), if tam { "Dùng tạm bản cũ" } else { "Thoát" }) }
+    else { (format!("Đã có TDE Tools bản mới: {}", m.ban), format!("Bạn đang dùng bản {ban}.\n\n{duoi}"), "Để sau") }
+}
+/// Dang phai cap nhat moi cho dung tiep
+fn phai_moi() -> bool { !TAM.load(SeqCst) && MOI.lock().unwrap().as_ref().is_some_and(|m| m.ep()) }
 /// Cua so bao co ban moi. Dang sua file hay dang mo hop thoai khac thi de sau
 unsafe fn hoi_moi(h: HWND) {
-    let Some(b) = MOI.lock().unwrap().as_ref().map(|m| m.ban.clone()) else { return };
+    let Some(m) = MOI.lock().unwrap().clone() else { return };
     if CHAY.load(SeqCst) || DANG_TAI.load(SeqCst) || IsWindowEnabled(h) == 0 { CHUA_HOI.store(true, SeqCst); return; }
-    CHUA_HOI.store(false, SeqCst);
-    if hop(h, &format!("Đã có TDE Tools bản mới: {b}"), &format!("Bạn đang dùng bản {}.\n\nChương trình sẽ tự tải và tự cài. Hãy lưu và đóng hết Word trước khi cập nhật.", crate::caidat::BAN), &["Cập nhật ngay", "Để sau"], TD_INFORMATION_ICON, "") == 0 { tai_moi(h) }
+    CHUA_HOI.store(false, SeqCst); let tam = crate::capnhat::da_thu(&m.ban); let (a, b, nut) = loi_moi(&m, tam);
+    if hop(h, &a, &b, &["Cập nhật ngay", nut], if m.ep() { TD_WARNING_ICON } else { TD_INFORMATION_ICON }, "") == 0 { if m.ep() { crate::capnhat::ghi_thu(&m.ban) } tai_moi(h) }
+    else if m.ep() { if tam { TAM.store(true, SeqCst) } else { DestroyWindow(h); } }
 }
 
 unsafe fn mo_file(h: HWND) {
@@ -218,6 +230,7 @@ unsafe extern "system" fn xu_ly(h: HWND, m: u32, a: WPARAM, b: LPARAM) -> LRESUL
             XOA if !CHAY.load(SeqCst) => { DS.lock().unwrap().clear(); ve(h) }
             SL => { let c = chon(h); let p = { let d = DS.lock().unwrap(); c.and_then(|i| d.get(i)).and_then(|m| m.sl.clone()).or_else(|| d.iter().rev().find_map(|m| m.sl.clone())) }; if let Some(p) = p { let _ = Command::new("explorer").raw_arg(format!("/select,\"{}\"", p.display())).spawn(); } }
             SUA if DANG_TAI.load(SeqCst) => {}
+            SUA if !CHAY.load(SeqCst) && phai_moi() => hoi_moi(h),
             SUA => if CHAY.load(SeqCst) { DUNG.store(true, SeqCst); ve(h) } else { bat_dau(h) },
             _ => {}
         } 0 }
@@ -240,8 +253,8 @@ unsafe extern "system" fn xu_ly(h: HWND, m: u32, a: WPARAM, b: LPARAM) -> LRESUL
         M_CAI => {
             let r = TAI.lock().unwrap().take();
             match r {
-                Some(Ok(f)) => match Command::new(&f).arg("--cap-nhat").spawn() { Ok(_) => { DestroyWindow(h); } Err(_) => { DANG_TAI.store(false, SeqCst); ten_nut_moi(h); hoi(h, "Đã tải bản mới nhưng Windows không cho mở. Có thể phần mềm diệt virus đang chặn.", MB_ICONERROR); } },
-                Some(Err(e)) => { DANG_TAI.store(false, SeqCst); ten_nut_moi(h); hoi(h, &e, MB_ICONWARNING); }
+                Some(Ok(f)) => match Command::new(&f).arg("--cap-nhat").spawn() { Ok(_) => { DestroyWindow(h); } Err(_) => { DANG_TAI.store(false, SeqCst); TAM.store(true, SeqCst); ten_nut_moi(h); hoi(h, "Đã tải bản mới nhưng Windows không cho mở. Có thể phần mềm diệt virus đang chặn.", MB_ICONERROR); } },
+                Some(Err(e)) => { DANG_TAI.store(false, SeqCst); TAM.store(true, SeqCst); ten_nut_moi(h); hoi(h, &e, MB_ICONWARNING); }
                 None => {}
             } 0 }
         M_XONG => {
@@ -292,7 +305,11 @@ fn hop(h: HWND, tua: &str, than: &str, nut: &[&str], hinh: windows_sys::core::PC
     if unsafe { TaskDialogIndirect(&d, &mut n, std::ptr::null_mut(), std::ptr::null_mut()) } < 0 { let k = if nut.len() > 1 { MB_OKCANCEL } else { MB_OK }; return if hoi_chung(&format!("{tua}\n\n{than}"), k) == IDOK { 0 } else { nut.len() - 1 }; }
     if n >= 100 { n as usize - 100 } else { nut.len() - 1 }
 }
-unsafe fn nhac_word(h: HWND) { if let Some(b) = crate::capnhat::nhac() { hoi(h, &format!("Đã có TDE Tools bản mới (v{b}).\n\nKhi nào rảnh: đóng Word, mở TDE Tools ở Desktop rồi bấm Cập nhật ngay."), MB_ICONINFORMATION | MB_SETFOREGROUND); } }
+/// Dang o trong Word thi khong chan viec dang lam, chi nhac va mo giup cua so chinh
+fn nhac_word(h: HWND) {
+    let Some(m) = crate::capnhat::nhac() else { return }; let (a, b) = if m.ep() { (format!("TDE Tools đã cũ {} bản, cần cập nhật", m.cach), "Hãy cập nhật sớm: lần tới mở TDE Tools ở Desktop sẽ phải cập nhật mới dùng tiếp được.") } else { (format!("Đã có TDE Tools bản mới: {}", m.ban), "Khi nào rảnh hãy cập nhật.") };
+    if hop(h, &a, &format!("{}{b} Nhớ lưu và đóng hết Word trước khi cập nhật.", co_gi(&m)), &["Mở TDE Tools", "Để sau"], if m.ep() { TD_WARNING_ICON } else { TD_INFORMATION_ICON }, "") == 0 { if let Ok(x) = std::env::current_exe() { let _ = Command::new(x).spawn(); } }
+}
 
 /// Ghi ket qua cho lan goi --ket-qua. false: file bi loi hoac khong ghi duoc, phai bao ngay
 fn de_lai() -> bool {
@@ -319,7 +336,7 @@ pub fn ket_qua(giay10: u64) {
     let Some(f) = crate::capnhat::cho().map(|g| g.join(KET_QUA)) else { return }; let Ok(t) = std::fs::read_to_string(&f) else { return }; let _ = std::fs::remove_file(&f);
     let (a, b, xem) = loi_ket_qua(&t, giay10); let chan = if t.contains("\nBản cũ vẫn còn") { format!("Bản cũ nằm trong thư mục \"{}\" cạnh file này.", crate::taicho::THU_MUC) } else { String::new() };
     hop(std::ptr::null_mut(), &a, &b, &["Đóng"], if xem { TD_WARNING_ICON } else { TD_INFORMATION_ICON }, &chan);
-    unsafe { nhac_word(std::ptr::null_mut()) }
+    nhac_word(std::ptr::null_mut())
 }
 pub fn hoi_chung(s: &str, k: u32) -> i32 { unsafe { hoi(std::ptr::null_mut(), s, k | MB_SETFOREGROUND) } }
 pub fn bao(s: &str, loi: bool) { unsafe { hoi(std::ptr::null_mut(), s, MB_SETFOREGROUND | if loi { MB_ICONERROR } else { MB_ICONINFORMATION }); } }
@@ -393,7 +410,13 @@ pub fn mo(v: Vec<PathBuf>) {
 
 #[cfg(test)]
 mod thu {
-    use super::loi_ket_qua;
+    use super::{loi_ket_qua, loi_moi};
+    #[test] fn bao_ban_moi() {
+        let mut m = crate::capnhat::Moi { ban: "2099.1.2".into(), cach: 9, tt: vec!["Một".into(), "Hai".into()], ..Default::default() };
+        let (a, b, n) = loi_moi(&m, false); assert!(a.contains("2099.1.2") && b.contains("Có gì mới:\n•  Một\n•  Hai\n") && n == "Để sau");
+        m.cach = 10; let (a, b, n) = loi_moi(&m, false); assert!(a.starts_with("Cần cập nhật") && b.contains("đã cũ 10 bản") && n == "Thoát"); assert_eq!(loi_moi(&m, true).2, "Dùng tạm bản cũ");
+        m.tt.clear(); assert!(!loi_moi(&m, false).1.contains("Có gì mới"));
+    }
     #[test] fn bang_ket_qua() {
         let (a, b, x) = loi_ket_qua("C:\\a\\Bài 4.docx\nTìm thấy 60 công thức: 58 cần sửa, 2 đã đúng sẵn.\nĐã sửa xong 58 công thức (1 giây).\nBản cũ vẫn còn, nằm trong thư mục\nSố ký tự: 12.345 (không tính công thức).\n", 32);
         assert_eq!(a, "Đã sửa xong trong 3,2 giây"); assert!(b.starts_with("Bài 4.docx\n") && b.contains("vừa sửa: 58\n") && b.contains("trong file: 60\n") && b.contains("ký tự trong file: 12.345 (")); assert!(!x);
