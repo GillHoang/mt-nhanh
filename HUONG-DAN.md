@@ -4,7 +4,7 @@ Tác giả: **GillHoang (Hoàng Hải Anh)**. Báo lỗi: [Facebook](https://www
 
 ## Cài
 
-Chạy `TDE-Tools-Setup-v2026.12.20.exe`, để nguyên dấu tích **Cài tiếng Việt cho MathType**, bấm **Cài đặt**. Cài cho riêng người dùng, không cần quyền quản trị. Đóng hết Word rồi mở lại. Chưa thấy nút thì có Word chạy ngầm: khởi động lại máy.
+Chạy `TDE-Tools-Setup-v2026.12.22.exe`, để nguyên dấu tích **Cài tiếng Việt cho MathType**, bấm **Cài đặt**. Cài cho riêng người dùng, không cần quyền quản trị. Đóng hết Word rồi mở lại. Chưa thấy nút thì có Word chạy ngầm: khởi động lại máy.
 
 Gỡ: Settings > Apps > TDE Tools > Uninstall. File Word và bản sao lưu được giữ nguyên.
 
@@ -26,9 +26,17 @@ Ngoặc gõ trần `( )`, `[ ]`, `{ }`, nửa khoảng `[a;b)`, `(a;b]` và `|x|
 
 Bảng TeX `\begin{tabular} ... \end{tabular}` chép từ AI hay web tự thành bảng Word: căn giữa trang, kẻ đúng theo `|` và `\hline`, nhận cả ô gộp `\multicolumn`, `\multirow`. Bảng gõ thiếu `\end{tabular}`, thiếu dấu `$` hoặc lồng trong bảng khác thì giữ nguyên và được báo.
 
-## Format cả file theo form Tâm Đức
+## Format cả file theo mẫu của trung tâm
 
-Gõ câu hỏi thô vào file Word trắng, bấm **Format** ở cuối thẻ Home. Chương trình đổi công thức sang MathType rồi xếp mọi câu vào đúng form.
+Gõ câu hỏi thô vào file Word trắng, bấm **Format** ở cuối thẻ Home rồi chọn một trong ba loại. Chương trình đổi công thức sang MathType rồi xếp mọi câu theo đúng file mẫu của loại đó.
+
+| Loại | File mẫu | Nét riêng |
+|---|---|---|
+| **Soạn sách** | FORMAT-SOAN-SACH | thanh đen, `Câu 1.` gạch chân |
+| **Form Tâm Đức** | Form_Tam_Duc | khổ rộng hơn, thanh đen, `Câu 1:` gạch chân |
+| **Đề ôn** | FORMAT-DE-ON | thanh phần có hình, mỗi phần sang trang mới và đếm câu lại từ 1; đầu trang có tên đề và khung thông tin học sinh |
+
+File đã Format vẫn đổi sang loại khác được, chữ, công thức, thanh đầu trang đều được chép sang. Với **Đề ôn**, gõ dòng `ĐỀ ...` ở đầu file (ví dụ `Đề ôn cuối kì 1`) để có tên đề; không có thì thanh đầu trang ghi tạm "ĐỀ ÔN TẬP" và chương trình nhắc.
 
 Ghi thẻ ngay sau số câu:
 
@@ -36,12 +44,12 @@ Ghi thẻ ngay sau số câu:
 |---|---|
 | `Câu 1: [TN] ...` rồi `A. ... B. ... C. ... D. ...` | trắc nghiệm, bốn phương án tự chia 1, 2 hoặc 4 dòng theo độ dài |
 | `Câu 2: [DS] ...` rồi `a) ... b) ... c) ... d) ...` | đúng sai, chỉ dòng đề có nền hồng |
-| `Câu 3: [TLN] ...` | trả lời ngắn, dưới mỗi câu có sẵn ô **Trả lời** |
-| `Câu 4: [TL] ...` | tự luận, mỗi ý a) b) c) một dòng |
+| `Câu 3: [TLN] ...` | trả lời ngắn, dưới mỗi câu có sẵn ô **Trả lời**; Đề ôn chừa thêm hai dòng nháp |
+| `Câu 4: [TL] ...` | tự luận, mỗi ý a) b) c) một dòng; chưa có lời giải thì có sẵn khung dòng chấm |
 | `Chương V: Giới hạn` ở đầu file | băng tên chương |
 | `Bài 1: Luỹ thừa` ở đầu file | tên bài |
-| `Phần I. ...`, hoặc dòng chỉ có `Trắc nghiệm`, `Tự luận`... | tiêu đề phần, chữ đậm cỡ 12; số trong đó là chữ thường, không phải MathType |
-| `[P_TN] 4 điểm`, `[P_DS]`, `[P_TLN]`, `[P_TL]` trên một dòng riêng | tiêu đề phần tự viết, ví dụ **PHẦN I. Câu trắc nghiệm nhiều phương án lựa chọn (4 điểm). Thí sinh trả lời từ câu 1 đến câu 12.** |
+| `Phần I. ...`, hoặc dòng chỉ có `Trắc nghiệm`, `Tự luận`... | thanh tên phần, tên rút gọn như file mẫu, ví dụ **PHẦN II: ĐÚNG SAI (4 điểm)**; câu "Thí sinh trả lời..." xuống dòng dưới. Tên có chữ riêng, ví dụ `Câu vận dụng`, thì giữ nguyên |
+| `[P_TN] 4 điểm`, `[P_DS]`, `[P_TLN]`, `[P_TL]` trên một dòng riêng | thanh tên phần tự viết, ví dụ **PHẦN I: TRẮC NGHIỆM (4 điểm)**, dòng dưới là "Thí sinh trả lời từ câu 1 đến câu 12." |
 | `[DẠNG] Tính giới hạn`, hoặc dòng `Dạng 1: ...` | thanh đen |
 | `[LT] Điều kiện của cơ số` | khung lý thuyết |
 
@@ -50,13 +58,13 @@ Ghi thẻ ngay sau số câu:
 - Thêm hoặc bớt câu rồi bấm **Format** lại thì "từ câu ... đến câu ..." trong tiêu đề phần tự sửa theo, kể cả tiêu đề gõ tay.
 - Không ghi thẻ thì chương trình tự đoán theo tên phần và nội dung, rồi báo có bao nhiêu câu phải đoán.
 - Trang cuối có sẵn khung **Trả lời**, bảng dòng chấm, khung thông tin học sinh. Copy vào câu nào cần rồi xoá trang đó trước khi in. Riêng ô **Trả lời** được thêm sẵn dưới mỗi câu trả lời ngắn (câu đã có dòng "Trả lời" thì giữ nguyên).
-- Bảng số liệu trong câu hỏi (cả bốn loại câu, kể cả lời giải) tự rộng bằng trang: cột đầu vừa đủ chữ, canh trái, in đậm và có nền xanh nhạt, các cột sau rộng bằng nhau và canh giữa. Các dòng cao bằng nhau, vừa đủ cho dòng cao nhất; riêng dòng nhiều chữ (cao hơn 60 pt) thì để cao riêng. Bảng có hình, bảng chứa phương án A. B. C. D. và bảng nằm ngoài câu hỏi thì giữ nguyên.
+- Bảng số liệu trong câu hỏi (cả bốn loại câu, kể cả lời giải) theo file ĐỊNH DẠNG BẢNG: cột đầu canh trái, in đậm, nền hồng, các cột sau rộng bằng nhau và canh giữa; bảng có tiêu đề nằm ở dòng đầu thì dòng đó đậm, nền hồng. Riêng Đề ôn thì bảng rộng bằng trang và không tô nền, như file mẫu. Các dòng cao bằng nhau, vừa đủ cho dòng cao nhất; riêng dòng nhiều chữ (cao hơn 60 pt) thì để cao riêng. Bảng có hình, bảng chứa phương án A. B. C. D. và bảng nằm ngoài câu hỏi thì giữ nguyên.
 - Bấm **Format** lần nữa được: câu đã đúng form được để yên (kể cả màu, cách dòng bạn chỉnh tay), chỉ câu mới gõ thêm được xếp vào form. Muốn xếp lại một câu cũ thì gõ thẻ, ví dụ `[TN]`, vào đầu câu đó.
 - Phương án được tô đỏ, tô nền hoặc gạch chân (đáp án đúng) thì chữ A, B, C, D được gạch chân.
 - Câu nằm trong bảng được giữ nguyên, chưa format.
 - Font, cỡ chữ, màu cũ của file được bỏ hết để theo form. Bản cũ nằm trong `Sao lưu MathType`.
 
-Làm nhiều file: mở **TDE Tools** ở Desktop, bật công tắc **Xếp theo form Tâm Đức** rồi bấm **Sửa**.
+Làm nhiều file: mở **TDE Tools** ở Desktop, bật công tắc **Xếp theo format**, chọn loại rồi bấm **Sửa**. Đổi loại thì các file vừa xong chuyển lại thành chờ sửa.
 
 Lưu PDF: dùng Save as PDF của Word hay in bằng **Microsoft Print to PDF** đều được. File làm bằng bản cũ, hoặc có công thức vừa sửa trong MathType, thì bấm **Chuẩn Euclid 12** (hay Format) một lần trước khi Save as PDF, nếu không Word sẽ làm mất ngoặc trong PDF.
 
@@ -110,7 +118,8 @@ Tự nhận trong cùng một file: TeX (`$..$`, `$$..$$`, `\(..\)`, `\[..\]`; r
 - Công thức không đọc được sẽ giữ nguyên và được liệt kê trong ô chi tiết. Gõ thiếu dấu `$` đóng cũng được báo. Công thức làm MathType sập thì bị bỏ qua và báo tên, các công thức khác vẫn được sửa.
 - Công thức đã vẽ được nhớ ở `%LOCALAPPDATA%\MTNhanh`; xoá thư mục đó thì lần sau vẽ lại từ đầu. File `nhatky.txt` trong đó ghi giờ, tên file và lỗi, chỉ nằm trên máy bạn.
 - Không chạy song song nhiều lệnh MathType: MathType dùng chung vùng nhớ, ảnh sẽ bị lẫn. Chương trình tự xếp hàng.
-- Dòng lệnh: `--sua file.docx` sửa thẳng có sao lưu, `--sua --theo file.docx` công thức theo màu, cỡ chữ Word, `--moi file.docx` ghi ra `_MathType.docx`, `file.docx --ra ketqua.docx` ghi ra file khác.
+- Lệnh `mt-nhanh`: bộ cài đặt vào `%LOCALAPPDATA%\Programs\MT Nhanh\lenh` và thêm thư mục đó vào PATH của người dùng. Đó là bản sao của `MT-Nhanh.exe` kiểu console, nên Terminal hay AI gọi thì chờ tới lúc xong và nhận được mã thoát: 0 xong, 1 xong nhưng có chỗ cần xem, 2 không làm được. Terminal, phần mềm đang mở phải mở lại mới thấy lệnh.
+- Dòng lệnh: `--sua file.docx` sửa thẳng có sao lưu, `--sua --theo file.docx` công thức theo màu, cỡ chữ Word, `--moi file.docx` ghi ra `_MathType.docx`, `file.docx --ra ketqua.docx` ghi ra file khác (luôn có file, kể cả khi không phải sửa gì; không dùng chung với `--sua`), `--kiem file.docx` chỉ kiểm, `--sua --format sach file.docx` xếp theo format (`sach`, `tam-duc` hoặc `de-on`; không ghi loại là `sach`). Thêm `--pdf` thì xuất luôn PDF cạnh file Word, thêm `--json` thì in kết quả cho chương trình khác đọc. Ví dụ `mt-nhanh --sua de.docx --pdf --json`.
 - Mỗi lần gọi, MathType tốn thời gian gần như cố định dù công thức ngắn hay dài. Chương trình xếp 40 công thức vào một lần gọi rồi cắt ra; không khớp thì tự chia nhỏ hoặc vẽ lẻ.
 - Kiểm khi sửa mã: `cargo test --release` (không cần MathType), và `mt-nhanh --soat file.docx` so từng công thức vẽ gộp với vẽ lẻ, phải ra `khác 0`.
 - Gõ tiếng Việt thẳng trong cửa sổ MathType: `src/goviet.rs` (`--go-viet`, Word gọi qua `onLoad` của thanh nút, `MTNhanh_Nap` trong `khuon/nut.bas`). Cửa sổ MathType không nhận Unicode, nên móc phím chặn chữ Việt Unikey gửi tới rồi dán MTEF thay vào.

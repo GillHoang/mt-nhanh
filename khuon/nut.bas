@@ -23,7 +23,7 @@ Public Sub MTNhanh_Theo(control As Object)
 End Sub
 
 Public Sub MTNhanh_Form(control As Object)
-    MTNhanh_Format
+    Lam " --format " & control.Tag
 End Sub
 
 Public Sub MTNhanh_Format()

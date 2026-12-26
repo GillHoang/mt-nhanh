@@ -1,6 +1,6 @@
 //! TDE Tools: dua file Word vao, moi loai cong thuc (TeX, Equation cua Word, cong thuc cu, MathType font khac) ra MathType Euclid 12.
 #![windows_subsystem = "windows"]
-mod bang; mod bangviet; mod caidat; mod capnhat; mod cuaso; mod docx; mod dot; mod font; mod form; mod goi; mod goviet; mod nguon; mod chuky; mod ketqua; mod kieu; mod kyhieu; mod lo; mod loi; mod loinoi; mod mt; mod mtef; mod ngoac; mod nhatky; mod nut; mod taicho; mod ve; mod viet; mod xml;
+mod bang; mod bangviet; mod caidat; mod capnhat; mod cuaso; mod docx; mod dot; mod font; mod form; mod goi; mod goviet; mod nguon; mod chuky; mod ketqua; mod kieu; mod kyhieu; mod lo; mod loi; mod loinoi; mod mt; mod mtef; mod ngoac; mod nhatky; mod nut; mod taicho; mod ve; mod viet; mod word; mod xml;
 use ketqua::{noi, Can, Tin, Viec};
 use loi::{Loi, Ma};
 use std::{path::{Path, PathBuf}, time::Instant};
@@ -92,20 +92,26 @@ fn ban_cu() -> String { format!("Bản cũ vẫn còn, nằm trong thư mục \"
 fn can_xem(c: Can, tua: String, v: &[String], dau: &str, nua: Option<&str>) { noi(Tin::Can(c)); noi(Tin::Xem(tua)); for x in v.iter().take(30) { noi(Tin::Xem(format!("{dau}{x}"))) } if let Some(s) = nua.filter(|_| v.len() > 30) { noi(Tin::Dong(s.into())) } }
 fn bao_tran(v: &[(String, f64, f64)], nua: Option<&str>) { can_xem(Can::Tran, format!("Có {} công thức dài hơn dòng, bị tràn lề. Hãy tách làm hai hoặc xuống dòng:", v.len()), &v.iter().map(|(g, w, d)| format!("{}: dài {:.1} cm, dòng chỉ {:.1} cm", if g.is_empty() { "Đầu file".into() } else { format!("Gần chữ \"{g}\"") }, w / 28.3465, d / 28.3465)).collect::<Vec<_>>(), "* ", nua) }
 
-/// Format ca file theo form Tam Duc: doi cong thuc sang MathType truoc (can be rong that de xep phuong an), roi dung lai tung cau
-fn lam_form(f: &Path, ra: Option<&Path>, tai_cho: bool, ng: &Option<(String, nguon::Che)>) -> Result<bool, Loi> {
+/// Tach "--format [sach|tam-duc|de-on]" khoi cac tham so. Khong ghi loai thi la sach, nhu cac ban truoc
+fn lay_mau(a: &mut Vec<String>) -> Result<Option<form::Mau>, String> {
+    let Some(i) = a.iter().position(|x| x == "--format") else { return Ok(None) }; a.remove(i); let Some(x) = a.get(i) else { return Ok(Some(form::Mau::default())) };
+    if let Some(m) = form::Mau::doc(x) { a.remove(i); return Ok(Some(m)); } if x.starts_with("--") || x.to_lowercase().ends_with(".docx") || Path::new(x).exists() { return Ok(Some(form::Mau::default())); }
+    Err(format!("không có format {x}. Chọn một trong ba: {}", form::Mau::HET.map(|m| format!("{} ({})", m.ma(), m.ten())).join(", ")))
+}
+/// Format ca file theo mot trong ba format cua trung tam: doi cong thuc sang MathType truoc (can be rong that de xep phuong an), roi dung lai tung cau
+fn lam_form(f: &Path, ra: Option<&Path>, tai_cho: bool, mau: form::Mau, ng: &Option<(String, nguon::Che)>) -> Result<bool, Loi> {
     let t = Instant::now(); if tai_cho { taicho::doc_rieng(f)?; } let d = docx::TaiLieu::doc(f, false)?; let mut loi = d.dem.loi.clone(); let ma = std::process::id();
     let pdf = d.dem.mat_ngoac; tim_thay(d.tong() + d.dem.san + loi.len(), format!("{} cần sửa, {} đã đúng sẵn", d.tong() + pdf + loi.len(), d.dem.san - pdf));
     let nguon = if d.tong() + d.dem.bang + d.dem.so == 0 { d.goc().to_vec() } else {
         let (kho, l, _) = ve_het(f, &d, false)?; loi.extend(l); let tam = std::env::temp_dir().join(format!("mtn_form_{ma}.docx")); let _don = Don(Some(tam.clone())); d.ghi(|m| kho.lay(m), &tam)?; std::fs::read(&tam).map_err(|e| e.to_string())? };
     let (ten, ro) = ten_nguon(f, ng); let (moi, kn) = nguon::ghi(&nguon, ten.as_deref(), &che(ng))?; let nguon = moi.unwrap_or(nguon);
-    noi(Tin::Tien("Đang xếp câu theo form...".into())); let (b, bao) = form::dung(&nguon)?;
+    noi(Tin::Tien(format!("Đang xếp câu theo format {}...", mau.ten()))); let (b, bao) = form::dung(&nguon, mau)?;
     let ra = if tai_cho { f.with_file_name(format!("~mtn{ma}.tmp")) } else { ra.map_or_else(|| f.with_file_name(format!("{}_Format.docx", f.file_stem().unwrap().to_string_lossy())), |x| x.into()) }; if taicho::trung(&ra, f) { return Err("không ghi đè file gốc".into()); }
-    let _don = Don(tai_cho.then(|| ra.clone())); taicho::ghi_chac(&ra, &b).map_err(|e| format!("không ghi được {}: {e}", ra.display()))?;
+    let _don = Don(tai_cho.then(|| ra.clone())); taicho::ghi_ra(&ra, &b)?;
     let s = docx::TaiLieu::doc(&ra, false)?.dem; if tai_cho { let sl = taicho::thay(f, &ra, d.goc())?; noi(Tin::SaoLuu(sl.display().to_string())); }
     sua_xong((d.tong() + pdf + d.dem.loi.len()).saturating_sub(loi.len()), t); bao_pdf(pdf);
-    noi(Tin::Form(format!("{} câu: {} TN, {} ĐS, {} TLN, {} TL", bao.dem.iter().sum::<usize>(), bao.dem[0], bao.dem[1], bao.dem[2], bao.dem[3])));
-    noi(Tin::Dong(if tai_cho { ban_cu() } else { format!("File mới: {}", ra.display()) }));
+    noi(Tin::Form(format!("{} câu: {} TN, {} ĐS, {} TLN, {} TL", bao.dem.iter().sum::<usize>(), bao.dem[0], bao.dem[1], bao.dem[2], bao.dem[3]))); noi(Tin::Dong(format!("Format đã dùng: {}.", mau.ten())));
+    noi(if tai_cho { Tin::Dong(ban_cu()) } else { Tin::Ra(ra.display().to_string()) });
     ky_tu(s.chu); let bang = bao_bang(&d.dem);
     if ng.is_some() || kn.moi + kn.thay > 0 { bao_nguon(ten.as_deref(), &kn, f, ro, &che(ng)) }
     if bao.phan > 0 { noi(Tin::Dong(format!("Đã sửa {} tiêu đề phần cho khớp số câu thật.", bao.phan))) }
@@ -133,8 +139,8 @@ fn lam_nguon(f: &Path, ra: Option<&Path>, tai_cho: bool, ng: &Option<(String, ng
     if let Some(x) = hong { if con_sua { can_xem(Can::Nguon, format!("Có nguồn chưa ghi được: {x}"), &[], "", None); return Ok(false); } return Err(x.into()); }
     if let Some(b) = b {
         let r = if tai_cho { f.with_file_name(format!("~mtn{}.tmp", std::process::id())) } else { ra.map_or_else(|| f.with_file_name(format!("{}_Nguon.docx", f.file_stem().unwrap().to_string_lossy())), |x| x.into()) }; if taicho::trung(&r, f) { return Err("không ghi đè file gốc".into()); }
-        let _don = Don(tai_cho.then(|| r.clone())); taicho::ghi_chac(&r, &b).map_err(|e| format!("không ghi được {}: {e}", r.display()))?;
-        noi(if tai_cho { Tin::SaoLuu(taicho::thay(f, &r, &goc)?.display().to_string()) } else { Tin::Dong(format!("File mới: {}", r.display())) });
+        let _don = Don(tai_cho.then(|| r.clone())); taicho::ghi_ra(&r, &b)?;
+        noi(if tai_cho { Tin::SaoLuu(taicho::thay(f, &r, &goc)?.display().to_string()) } else { Tin::Ra(r.display().to_string()) });
     }
     bao_nguon(ten.as_deref(), &k, f, ro, &che(ng)); if tai_cho && k.moi + k.thay > 0 { noi(Tin::Dong(ban_cu())) } Ok(ro)
 }
@@ -144,7 +150,7 @@ fn ve_het(f: &Path, d: &docx::TaiLieu, theo: bool) -> Result<(mt::Kho, Vec<Strin
     let can: Vec<(String, &[u8])> = d.can_ve().into_iter().map(|m| (dot::ma(m), m)).collect(); let tam = std::env::temp_dir().join(format!("mtn_dot_{}.txt", std::process::id())); let _don = Don(Some(tam.clone())); let mut kho = None;
     let bo = dot::dieu_phoi(|| { let k = kho.insert(mt::Kho::mo()); can.iter().filter(|x| k.lay(x.1).is_none()).map(|x| x.0.clone()).collect() }, |dan| {
         std::fs::write(&tam, dan.viet()).map_err(|e| format!("không ghi được file tạm: {e}"))?;
-        let r = dot::chay_con(std::process::Command::new(std::env::current_exe().map_err(|e| e.to_string())?).arg("--dot").arg(&tam).args(theo.then_some("--theo")).arg(f))?;
+        let r = dot::chay_con(std::process::Command::new(std::env::current_exe().map_err(|e| e.to_string())?).stdout(if ketqua::la_json() { std::process::Stdio::null() } else { std::process::Stdio::inherit() }).arg("--dot").arg(&tam).args(theo.then_some("--theo")).arg(f))?;
         let k = dot::Ket::doc(&std::fs::read_to_string(&tam).map_err(|e| format!("không đọc được file tạm: {e}"))?); let thoat = matches!(r, Some(0 | 2));
         if !thoat { nhatky::ghi(&format!("MathType sập khi vẽ {} công thức, mã {:#x}", k.dang.len(), r.unwrap_or(-1))) }
         Ok((thoat, k)) })?;
@@ -162,13 +168,23 @@ fn dot_con(tam: &Path, f: &Path, theo: bool) -> i32 {
 struct Don(Option<PathBuf>);
 impl Drop for Don { fn drop(&mut self) { if let Some(p) = &self.0 { let _ = std::fs::remove_file(p); } } }
 
+/// Khong co gi phai sua ma nguoi goi da chi cho ghi: van phai co file o do
+fn chep_ra(goc: &[u8], ra: Option<&Path>) -> Result<(), Loi> { if let Some(r) = ra { taicho::ghi_ra(r, goc)?; noi(Tin::Ra(r.display().to_string())) } Ok(()) }
+/// Chi xem, khong ghi gi: con cho nao chua dung chuan MathType Euclid 12 khong
+fn lam_kiem(f: &Path) -> Result<bool, Loi> {
+    let d = docx::TaiLieu::doc(f, false)?; let q = &d.dem; let mut v: Vec<String> = [(q.tex, "công thức TeX $...$ chưa đổi"), (q.eq, "Equation của Word chưa đổi"), (q.cu, "công thức kiểu cũ chưa đổi"), (q.mt, "công thức MathType khác font Euclid"), (q.mat_ngoac, "công thức có ảnh cũ, xuất PDF sẽ mất ngoặc"), (q.bang, "bảng TeX chưa đổi")].iter().filter(|x| x.0 > 0).map(|x| format!("{} {}", x.0, x.1)).collect(); v.extend(loinoi::gom(&q.loi));
+    noi(Tin::Dong(format!("{} công thức đã đúng MathType Euclid 12.", q.san - q.mat_ngoac))); noi(Tin::Tong(d.tong() + q.san + q.loi.len())); if !v.is_empty() { can_xem(Can::CongThuc, "Chưa sạch, cần sửa:".into(), &v, "- ", None) }
+    let bang = q.bang_loi.is_empty(); if !bang { bao_bang(&docx::Dem { bang_loi: q.bang_loi.clone(), ..Default::default() }); } if !q.tran.is_empty() { bao_tran(&q.tran, None) } Ok(v.is_empty() && bang && q.tran.is_empty())
+}
+
 fn lam(f: &Path, ra: Option<&Path>, tai_cho: bool, theo: bool) -> Result<bool, Loi> {
     let t = Instant::now(); let xem = |k: &str| if std::env::var_os("MT_XEM").is_some() { noi(Tin::Dong(format!("[{k}] {:.2}s", t.elapsed().as_secs_f64()))) };
     if tai_cho { taicho::doc_rieng(f)?; }        // file con mo thi bao ngay, khoi ton cong ve
+    if let Some(r) = ra.filter(|_| !tai_cho) { if taicho::trung(r, f) { return Err("không ghi đè file gốc".into()); } taicho::thu_ra(r)?; }
     let d = docx::TaiLieu::doc(f, theo)?; let mut tran = d.dem.tran.clone(); let mut chu = d.dem.chu; xem("doc"); let can = d.can_ve(); let q = &d.dem;
     if loinoi::ky_thuat() { let kho = mt::Kho::mo(); let chua = can.iter().filter(|m| kho.lay(m).is_none()).count(); noi(Tin::Dong(format!("TeX {} | Equation Word {} | công thức cũ {} | MathType khác font {} | đã đúng Euclid 12: {}", q.tex, q.eq, q.cu, q.mt, q.san))); noi(Tin::Dong(format!("{} công thức khác nhau, {} phải vẽ mới", can.len(), chua))) }
     let mut loi = q.loi.clone(); let mut con_lech = false;
-    let pdf = q.mat_ngoac; if d.tong() + pdf + q.bang + q.so == 0 { if q.san + loi.len() == 0 { noi(Tin::KhongGi("Không có gì phải sửa: file này không có công thức nào.".into())); noi(Tin::Tong(0)) } else if loi.is_empty() { noi(Tin::KhongGi(format!("Không có gì phải sửa: cả {} công thức đã đúng {}.", q.san, if theo { "màu và cỡ chữ" } else { "sẵn" }))); noi(Tin::Tong(q.san)) } else { tim_thay(q.san + loi.len(), format!("{} đã đúng sẵn, {} chưa sửa được", q.san, loi.len())) } }
+    let pdf = q.mat_ngoac; if d.tong() + pdf + q.bang + q.so == 0 { if q.san + loi.len() == 0 { noi(Tin::KhongGi("Không có gì phải sửa: file này không có công thức nào.".into())); noi(Tin::Tong(0)) } else if loi.is_empty() { noi(Tin::KhongGi(format!("Không có gì phải sửa: cả {} công thức đã đúng {}.", q.san, if theo { "màu và cỡ chữ" } else { "sẵn" }))); noi(Tin::Tong(q.san)) } else { tim_thay(q.san + loi.len(), format!("{} đã đúng sẵn, {} chưa sửa được", q.san, loi.len())) } chep_ra(d.goc(), ra.filter(|_| !tai_cho))?; }
     else {
         tim_thay(d.tong() + q.san + loi.len(), format!("{} cần sửa, {} đã đúng sẵn", d.tong() + pdf + loi.len(), q.san - pdf));
         let (kho, l, ole_hong) = ve_het(f, &d, theo)?; loi.extend(l);
@@ -183,7 +199,7 @@ fn lam(f: &Path, ra: Option<&Path>, tai_cho: bool, theo: bool) -> Result<bool, L
         if lech > 0 { can_xem(Can::CongThuc, format!("Còn {lech} công thức chưa đổi được font."), &[], "", None) }
         if tai_cho { let sl = taicho::thay(f, &ra, d.goc())?; noi(Tin::SaoLuu(sl.display().to_string())); }
         sua_xong((s.san + pdf).saturating_sub(q.san), t); bao_pdf(pdf);
-        noi(Tin::Dong(if tai_cho { ban_cu() } else { format!("File mới: {}", ra.display()) }));
+        noi(if tai_cho { Tin::Dong(ban_cu()) } else { Tin::Ra(ra.display().to_string()) });
         con_lech = lech > 0;
     }
     ky_tu(chu); let bang = bao_bang(q);
@@ -198,13 +214,15 @@ fn main() {
     let mut a: Vec<String> = std::env::args_os().skip(1).map(|x| x.to_string_lossy().into_owned()).collect();
     if a.is_empty() && std::env::current_exe().ok().and_then(|p| p.file_name().map(|x| { let x = x.to_string_lossy().to_lowercase(); x.starts_with("tde-tools-setup") || x.starts_with("mt-nhanh-setup") })) == Some(true) { std::process::exit(caidat::cai(false, true)) }
     // khong co lenh nao: mo cua so (keo file vao bieu tuong cung vay)
-    if !a.iter().any(|x| x.starts_with("--")) { return cuaso::mo(a.into_iter().map(PathBuf::from).collect()); }
+    let lenh = caidat::la_lenh(); if a.is_empty() && lenh { return caidat::mo_cua_so(); }
+    if !lenh && !a.iter().any(|x| x.starts_with("--")) { return cuaso::mo(a.into_iter().map(PathBuf::from).collect()); }
     unsafe { use windows_sys::Win32::System::Console::*; if GetStdHandle(STD_OUTPUT_HANDLE).is_null() { AttachConsole(ATTACH_PARENT_PROCESS); } SetConsoleOutputCP(65001); }
-    if a[0] == "--word" { std::process::exit(cuaso::tu_word(a.get(1).map(PathBuf::from).unwrap_or_default(), a.iter().any(|x| x == "--theo"), a.iter().any(|x| x == "--format"), a.iter().any(|x| x == "--nguon"), a.iter().any(|x| x == "--sau"))); }
+    if a[0] == "--word" { std::process::exit(cuaso::tu_word(a.get(1).map(PathBuf::from).unwrap_or_default(), a.iter().any(|x| x == "--theo"), lay_mau(&mut a.clone()).ok().flatten(), a.iter().any(|x| x == "--nguon"), a.iter().any(|x| x == "--sau"))); }
     if a[0] == "--hoi-nguon" { std::process::exit(cuaso::hoi_nguon(Path::new(a.get(1).map_or("", |x| x)))); }
     if a[0] == "--go-viet" { std::process::exit(goviet::chay()); }
     if a[0] == "--thu-mt" { std::process::exit(!mt::May::thu() as i32); }
     if a[0] == "--ket-qua" { return cuaso::ket_qua(a.get(1).and_then(|x| x.parse().ok()).unwrap_or(0)); }
+    if a[0] == "--ban" || a[0] == "--version" { return println!("{}", caidat::BAN); }
     let im = a.iter().any(|x| x == "--im");
     if a[0] == "--tao-nut" { let Some(ra) = a.get(1) else { println!("LỖI: thiếu chỗ ghi file nút: --tao-nut nut.dotm"); std::process::exit(2) }; if let Err(e) = nut::tao(Path::new(ra), &a.get(2).map(PathBuf::from).unwrap_or(std::env::current_exe().unwrap())) { println!("LỖI: {e}"); std::process::exit(2) } return; }
     // hai lenh cua tac gia: --tao-khoa <file khoa rieng>; <bo cai>.exe --ky <file khoa rieng> (tu ky chinh no)
@@ -219,18 +237,27 @@ fn main() {
     if a[0] == "--go-cai" { std::process::exit(caidat::go(im)) }
     if a[0] == "--dot" && a.len() > 2 { std::process::exit(dot_con(Path::new(&a[1]), Path::new(a.last().unwrap()), a.iter().any(|x| x == "--theo"))) }
     if a[0] == "--soat" { if let Some(f) = a.get(1) { if let Err(e) = soat(Path::new(f)) { println!("{e}") } } return; }
-    let mut co = |k: &str| a.iter().position(|x| x == k).map(|i| a.remove(i)).is_some(); let (sua, _, theo, dung_form) = (co("--sua"), co("--moi"), co("--theo"), co("--format")); let (chi, thay) = (co("--chi-nguon"), co("--thay-nguon"));
+    let (dung_form, sai_mau) = match lay_mau(&mut a) { Ok(m) => (m, None), Err(e) => (None, Some(e)) };
+    let mut co = |k: &str| a.iter().position(|x| x == k).map(|i| a.remove(i)).is_some(); let giup = co("--giup"); let (sua, _, theo) = (co("--sua"), co("--moi"), co("--theo")); let (json, kiem, pdf) = (co("--json"), co("--kiem"), co("--pdf")); if json { ketqua::dat_json() } let (chi, thay) = (co("--chi-nguon"), co("--thay-nguon"));
     let mut kieu = if thay { nguon::Che::Het } else { nguon::Che::Moi }; if let Some(i) = a.iter().position(|x| x == "--doi-nguon") { if i + 1 < a.len() { let x = a.remove(i + 1); kieu = if x == "*" { nguon::Che::Co } else { nguon::Che::Cu(nguon::khoa(&x)) } } a.remove(i); }
     let mut ng = None; if let Some(i) = a.iter().position(|x| x == "--nguon") { if i + 1 < a.len() { ng = Some((a.remove(i + 1), kieu.clone())) } a.remove(i); }
     let mut ra = None; if let Some(i) = a.iter().position(|x| x == "--ra") { if i + 1 < a.len() { ra = Some(PathBuf::from(a.remove(i + 1))) } a.remove(i); }
-    let mut ds = vec![]; for x in &a { gom(Path::new(x), &mut ds) }
-    let mut ma = 0;
-    if ds.is_empty() { println!("TDE TOOLS\n  mt-nhanh                          mở cửa sổ\n  mt-nhanh --sua file.docx          sửa thẳng vào file, có sao lưu\n  mt-nhanh --sua --theo file.docx   công thức theo màu và cỡ chữ của Word\n  mt-nhanh --sua --format file.docx xếp cả file theo form Tâm Đức\n  mt-nhanh --sua --chi-nguon --nguon \"GK2 25-26 THPT Duy Tân\" file.docx  ghi nguồn vào đầu mỗi câu (auto: theo tên file; --thay-nguon: thay nguồn cũ; --doi-nguon \"nguồn cũ\": chỉ đổi đúng nguồn đó; tên trống: xoá)\n  mt-nhanh --moi file.docx          ghi thành file_MathType.docx\n  mt-nhanh file.docx --ra moi.docx  ghi thành file khác"); ma = 2; }
-    if ds.len() > 1 { ra = None }
-    for f in &ds {
-        if !sua { println!("{}", f.display()) }
-        match an_toan(|| if dung_form { lam_form(f, ra.as_deref(), sua, &ng) } else if chi || (ng.is_some() && !sua) { lam_nguon(f, ra.as_deref(), sua, &ng, false) } else if ng.is_some() { let a = lam_nguon(f, None, true, &ng, true)?; Ok(lam(f, None, true, theo)? && a) } else { lam(f, ra.as_deref(), sua, theo) }) { Ok(true) => {} Ok(false) => ma = ma.max(1), Err(e) => { nhatky::ghi(&format!("{}: {e}", f.file_name().unwrap_or_default().to_string_lossy())); noi(Tin::Loi(loinoi::ca_file(&e))); ma = 2 } }
+    let mut ds = vec![]; let mut sai = sai_mau.or(a.iter().find(|x| x.starts_with("--")).map(|x| format!("không có lệnh {x}. Gõ mt-nhanh --giup để xem các lệnh")));
+    for x in a.iter().filter(|x| !x.starts_with("--")) { let n = ds.len(); gom(Path::new(x), &mut ds); if ds.len() == n && sai.is_none() { sai = Some(format!("không thấy file .docx nào ở {x}")) } }
+    if ds.len() > 1 && ra.is_some() && sai.is_none() { sai = Some("--ra chỉ dùng cho một file".into()) } if sua && ra.is_some() && sai.is_none() { sai = Some("--ra ghi ra file mới, --sua sửa thẳng vào file gốc: chỉ dùng một trong hai".into()) } if json && !giup && ds.is_empty() && sai.is_none() { sai = Some("chưa ghi tên file .docx".into()) }
+    if let Some(s) = sai { if json { println!("{}", serde_json::json!({ "ban": caidat::BAN, "ma": 2, "loi": s, "file": [] })) } else { println!("LỖI: {s}") } std::process::exit(2) }
+    if ds.is_empty() { println!("TDE TOOLS\n  mt-nhanh                          mở cửa sổ\n  mt-nhanh --sua file.docx          sửa thẳng vào file, có sao lưu\n  mt-nhanh --sua --theo file.docx   công thức theo màu và cỡ chữ của Word\n  mt-nhanh --sua --format sach file.docx     xếp cả file theo format Soạn sách\n  mt-nhanh --sua --format tam-duc file.docx  theo Form Tâm Đức\n  mt-nhanh --sua --format de-on file.docx    theo format Đề ôn (đổi qua lại giữa ba loại được)\n  mt-nhanh --sua --chi-nguon --nguon \"GK2 25-26 THPT Duy Tân\" file.docx  ghi nguồn vào đầu mỗi câu (auto: theo tên file; --thay-nguon: thay nguồn cũ; --doi-nguon \"nguồn cũ\": chỉ đổi đúng nguồn đó; tên trống: xoá)\n  mt-nhanh --moi file.docx          ghi thành file_MathType.docx\n  mt-nhanh file.docx --ra moi.docx  ghi thành file khác\n  mt-nhanh --kiem file.docx         chỉ kiểm, không sửa: còn công thức nào chưa đúng chuẩn không\nThêm vào lệnh nào cũng được:\n  --pdf    xuất luôn PDF cạnh file Word (Word chạy ngầm, bản PDF cũ cùng tên vào Thùng rác)\n  --json   in kết quả thành một đối tượng JSON cho chương trình khác đọc\nMã thoát: 0 xong, 1 xong nhưng có chỗ cần xem lại, 2 không làm được. Xem số bản: mt-nhanh --ban"); std::process::exit(if giup { 0 } else { 2 }) }
+    // hong mot file thi van lam cac file con lai
+    let hong = |f: &Path, e: Loi| -> (i32, Option<Ma>) { nhatky::ghi(&format!("{}: {e}", f.file_name().unwrap_or_default().to_string_lossy())); noi(Tin::Loi(loinoi::ca_file(&e))); (2, Some(e.ma)) };
+    let mut kq: Vec<(PathBuf, ketqua::KetQua, i32, Option<Ma>)> = ds.into_iter().map(|f| {
+        if !sua && !json { println!("{}", f.display()) } let f = &f;
+        let (m, l) = match an_toan(|| if kiem { lam_kiem(f) } else if let Some(m) = dung_form { lam_form(f, ra.as_deref(), sua, m, &ng) } else if chi || (ng.is_some() && !sua) { lam_nguon(f, ra.as_deref(), sua, &ng, false) } else if ng.is_some() { let a = lam_nguon(f, None, true, &ng, true)?; Ok(lam(f, None, true, theo)? && a) } else { lam(f, ra.as_deref(), sua, theo) }) { Ok(x) => (!x as i32, None), Err(e) => hong(f, e) }; (f.clone(), ketqua::lay(), m, l) }).collect();
+    if pdf {
+        let ds: Vec<usize> = (0..kq.len()).filter(|&i| kq[i].2 < 2).collect(); let v: Vec<_> = ds.iter().map(|&i| { let f = kq[i].1.ra().map_or(kq[i].0.clone(), PathBuf::from); let p = f.with_extension("pdf"); (f, p) }).collect();
+        for ((&i, (f, p)), r) in ds.iter().zip(&v).zip(if v.is_empty() { vec![] } else { word::xuat(&v) }) { match r { Ok(n) => noi(Tin::Pdf(n, p.display().to_string())), Err(e) => (kq[i].2, kq[i].3) = hong(f, e) } kq[i].1.0.extend(ketqua::lay().0) }
     }
+    let ma = kq.iter().map(|x| x.2).max().unwrap_or(0);
+    if json { let v: Vec<_> = kq.iter().map(|(f, k, m, l)| { let mut o = k.json(&f.display().to_string(), *m); if let Some(l) = l { o["ma_loi"] = l.ten().into() } o }).collect(); println!("{}", serde_json::json!({ "ban": caidat::BAN, "ma": ma, "file": v })) }
     std::process::exit(ma);
 }
 
@@ -238,6 +265,11 @@ fn main() {
 mod thu {
     use super::*;
     use std::io::Write;
+    #[test] fn chon_format() {
+        let lam = |t: &str| { let mut a: Vec<String> = t.split(' ').map(String::from).collect(); let m = lay_mau(&mut a); (m, a.join(" ")) }; use form::Mau::*;
+        assert_eq!(lam("--sua --format de-on a.docx"), (Ok(Some(DeOn)), "--sua a.docx".into())); assert_eq!(lam("a.docx --format Tam-Duc"), (Ok(Some(TamDuc)), "a.docx".into())); assert_eq!(lam("--format a.docx"), (Ok(Some(Sach)), "a.docx".into())); assert_eq!(lam("a.docx --format"), (Ok(Some(Sach)), "a.docx".into())); assert_eq!(lam("--format --sua a.docx"), (Ok(Some(Sach)), "--sua a.docx".into()));
+        assert_eq!(lam("--sua a.docx"), (Ok(None), "--sua a.docx".into())); assert!(lam("--format sachh a.docx").0.unwrap_err().contains("tam-duc"), "gõ sai tên thì không được lẳng lặng dùng loại khác");
+    }
     #[test] fn khoa_sau_khi_sap() { static K: std::sync::Mutex<u8> = std::sync::Mutex::new(5); let _ = std::thread::spawn(|| { let _g = K.lock(); panic!("co y") }).join(); assert_eq!(*giu(&K), 5); }
     #[test] fn gom_bo_file_tu_tao() {
         let g = std::env::temp_dir().join(format!("mtn_gom_{}", std::process::id())); let _ = std::fs::remove_dir_all(&g); std::fs::create_dir_all(&g).unwrap();
@@ -246,6 +278,29 @@ mod thu {
         assert_eq!(ten(&o), ["De_Nguon.docx", "a.docx"]);          // khong co file goc "De.docx" thi day la file cua nguoi dung
         let mut o = vec![]; gom(&g.join("a_Format.docx"), &mut o); assert_eq!(ten(&o), ["a_Format.docx"]);          // chi ro mot file thi van lam
         std::fs::remove_dir_all(&g).unwrap();
+    }
+    /// File .docx nho nhat voi mot doan chu
+    fn docx_nho(ten: &str, chu: &str) -> PathBuf {
+        let g = std::env::temp_dir().join(format!("mtn_{ten}_{}", std::process::id())); let _ = std::fs::remove_dir_all(&g); std::fs::create_dir_all(&g).unwrap(); let f = g.join("Đề 1.docx"); let mut z = zip::ZipWriter::new(std::io::Cursor::new(vec![])); z.start_file("word/document.xml", zip::write::SimpleFileOptions::default()).unwrap();
+        z.write_all(format!("<w:document><w:body><w:p><w:r><w:t>{chu}</w:t></w:r></w:p></w:body></w:document>").as_bytes()).unwrap(); std::fs::write(&f, z.finish().unwrap().into_inner()).unwrap(); f
+    }
+    /// Nguoi goi da chi ro cho ghi thi luc nao cung phai co file o do, thay ca ban cu cung ten
+    #[test] fn ra_luon_co_file() {
+        let f = docx_nho("ra", "Chỉ có chữ"); let ra = f.with_file_name("moi.docx"); std::fs::write(&ra, b"ban cu").unwrap(); let goc = std::fs::read(&f).unwrap();
+        assert_eq!(lam(&f, Some(&ra), false, false), Ok(true)); assert_eq!(std::fs::read(&ra).unwrap(), goc);
+        assert!(lam(&f, Some(&f), false, false).is_err()); assert_eq!(std::fs::read(&f).unwrap(), goc);
+        assert_eq!(lam(&f, None, false, false), Ok(true)); assert!(!f.with_file_name("Đề 1_MathType.docx").exists());          // khong chi ro thi khoi tao ban thua
+        std::fs::remove_dir_all(f.parent().unwrap()).unwrap();
+    }
+    #[test] fn kiem_khong_sua_gi() {
+        for (chu, sach) in [("Chỉ có chữ", true), ("Tính $x^2$ rồi", false), (r"Tính $\khongco{x}$ rồi", false)] {
+            let f = docx_nho("kiem", chu); let b = std::fs::read(&f).unwrap(); ketqua::lay(); assert_eq!(lam_kiem(&f), Ok(sach), "{chu}");
+            assert_eq!(std::fs::read(&f).unwrap(), b); assert_eq!(std::fs::read_dir(f.parent().unwrap()).unwrap().count(), 1); std::fs::remove_dir_all(f.parent().unwrap()).unwrap();
+        }
+    }
+    #[test] fn cho_ghi_dang_mo() {
+        use std::os::windows::fs::OpenOptionsExt; let f = docx_nho("mo", "Chỉ có chữ"); let ra = f.with_file_name("moi.docx"); std::fs::write(&ra, b"cu").unwrap(); { let _h = std::fs::OpenOptions::new().read(true).share_mode(1).open(&ra).unwrap(); assert_eq!(lam(&f, Some(&ra), false, false).unwrap_err().ma, Ma::RaDangMo); }
+        assert_eq!(std::fs::read(&ra).unwrap(), b"cu"); std::fs::remove_dir_all(f.parent().unwrap()).unwrap();
     }
     #[test] fn nguon_khi_khong_co_cau() {
         let f = std::env::temp_dir().join(format!("mtn_nguon_{}.docx", std::process::id())); let mut z = zip::ZipWriter::new(std::io::Cursor::new(vec![])); z.start_file("word/document.xml", zip::write::SimpleFileOptions::default()).unwrap();

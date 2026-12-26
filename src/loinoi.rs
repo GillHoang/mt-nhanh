@@ -44,7 +44,7 @@ pub fn ca_file(e: &Loi) -> String {
         Ma::KhongPhaiDocx => "Đây không phải file .docx. File .doc cũ thì mở bằng Word, lưu lại thành .docx rồi thử lại.".into(),
         Ma::DangMo => format!("{}. Hãy đóng file rồi bấm Sửa lại.", e.chu),
         Ma::KhongThay => "Không thấy file này nữa. Có thể file đã bị xóa, đổi tên hoặc chuyển chỗ.".into(),
-        Ma::Khac => e.chu.clone(),
+        Ma::Khac | Ma::RaDangMo => e.chu.clone(),
     }
 }
 

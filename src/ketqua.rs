@@ -1,9 +1,17 @@
 //! Tien trinh lam file noi voi cua so bang tung dong co ma (TDE_MA=1). Cau chu chi de nguoi doc: sua cau chu khong lam cua so hieu sai ket qua.
-use std::sync::LazyLock;
+use std::sync::{atomic::{AtomicBool, Ordering::SeqCst}, LazyLock, Mutex};
 
 /// Cua so dat bien nay khi goi; go lenh tay thi in chu thuong. Tien trinh con cua tien trinh con cung thua huong
 pub const BIEN: &str = "TDE_MA";
 static MA: LazyLock<bool> = LazyLock::new(|| std::env::var_os(BIEN).is_some());
+/// --json: luc lam khong in gi, xong het moi in mot doi tuong
+static JSON: AtomicBool = AtomicBool::new(false);
+/// Moi dieu da noi ve file dang lam
+static NGHE: Mutex<Vec<Tin>> = Mutex::new(vec![]);
+pub fn dat_json() { JSON.store(true, SeqCst) }
+pub fn la_json() -> bool { JSON.load(SeqCst) }
+/// Lay het nhung dieu da noi tu lan lay truoc
+pub fn lay() -> KetQua { KetQua(std::mem::take(&mut crate::giu(&NGHE))) }
 const DAU: char = '\u{1}';
 
 /// Viec da lam voi nguon de
@@ -17,7 +25,8 @@ pub enum Tin { /// dang lam gi, chi hien tam
     Tien(String), /// cau ket, hien o cot trang thai
     Chinh(String), KhongGi(String), Dong(String), /// cho nguoi dung phai xem lai
     Xem(String), Loi(String), SaoLuu(String), Nguon(Viec, String), /// "4 câu: 1 TN, ..."
-    Form(String), Can(Can), /// so cong thuc trong file, so vua sua, so ky tu
+    Form(String), Can(Can), /// duong dan file Word moi; so trang va duong dan ban PDF
+    Ra(String), Pdf(usize, String), /// so cong thuc trong file, so vua sua, so ky tu
     Tong(usize), Sua(usize), KyTu(usize) }
 
 const VIEC: [(&str, Viec); 4] = [("ghi", Viec::Ghi), ("doi", Viec::Doi), ("xoa", Viec::Xoa), ("giu", Viec::Giu)];
@@ -26,7 +35,7 @@ impl Tin {
     /// Mot dong co ma
     fn viet(&self) -> String {
         let (k, s) = match self {
-            Tin::Tien(s) => ("tien", s.clone()), Tin::Chinh(s) => ("chinh", s.clone()), Tin::KhongGi(s) => ("khonggi", s.clone()), Tin::Dong(s) => ("dong", s.clone()), Tin::Xem(s) => ("xem", s.clone()), Tin::Loi(s) => ("loi", s.clone()), Tin::SaoLuu(s) => ("saoluu", s.clone()), Tin::Form(s) => ("cau", s.clone()),
+            Tin::Tien(s) => ("tien", s.clone()), Tin::Chinh(s) => ("chinh", s.clone()), Tin::KhongGi(s) => ("khonggi", s.clone()), Tin::Dong(s) => ("dong", s.clone()), Tin::Xem(s) => ("xem", s.clone()), Tin::Loi(s) => ("loi", s.clone()), Tin::SaoLuu(s) => ("saoluu", s.clone()), Tin::Form(s) => ("cau", s.clone()), Tin::Ra(s) => ("ra", s.clone()), Tin::Pdf(n, s) => ("pdf", format!("{n} {s}")),
             Tin::Nguon(v, s) => (VIEC.iter().find(|x| x.1 == *v).unwrap().0, s.clone()), Tin::Can(c) => ("can", CAN.iter().find(|x| x.1 == *c).unwrap().0.into()),
             Tin::Tong(n) => ("tong", n.to_string()), Tin::Sua(n) => ("sua", n.to_string()), Tin::KyTu(n) => ("kytu", n.to_string()) };
         format!("{DAU}{k} {}", s.replace(['\r', '\n'], " "))
@@ -35,18 +44,18 @@ impl Tin {
     pub fn doc(d: &str) -> Tin {
         let thuong = || Tin::Dong(d.trim().trim_start_matches(DAU).into()); let Some((k, s)) = d.trim_end_matches(['\r', '\n']).strip_prefix(DAU).and_then(|x| x.split_once(' ')) else { return thuong() }; let (t, so) = (s.to_string(), |f: fn(usize) -> Tin| s.parse().map_or_else(|_| thuong(), f));
         match k {
-            "tien" => Tin::Tien(t), "chinh" => Tin::Chinh(t), "khonggi" => Tin::KhongGi(t), "dong" => Tin::Dong(t), "xem" => Tin::Xem(t), "loi" => Tin::Loi(t), "saoluu" => Tin::SaoLuu(t), "cau" => Tin::Form(t),
+            "tien" => Tin::Tien(t), "chinh" => Tin::Chinh(t), "khonggi" => Tin::KhongGi(t), "dong" => Tin::Dong(t), "xem" => Tin::Xem(t), "loi" => Tin::Loi(t), "saoluu" => Tin::SaoLuu(t), "cau" => Tin::Form(t), "ra" => Tin::Ra(t), "pdf" => s.split_once(' ').and_then(|(n, p)| Some(Tin::Pdf(n.parse().ok()?, p.into()))).unwrap_or_else(thuong),
             "tong" => so(Tin::Tong), "sua" => so(Tin::Sua), "kytu" => so(Tin::KyTu), "can" => CAN.iter().find(|x| x.0 == s).map_or_else(thuong, |x| Tin::Can(x.1)), _ => VIEC.iter().find(|x| x.0 == k).map_or_else(thuong, |x| Tin::Nguon(x.1, t)) }
     }
     /// Cau cho nguoi doc; None: tin chi danh cho chuong trinh
     fn chu(&self) -> Option<String> {
-        Some(match self { Tin::Tien(s) | Tin::Chinh(s) | Tin::KhongGi(s) | Tin::Dong(s) | Tin::Xem(s) | Tin::Nguon(_, s) => s.clone(), Tin::Loi(s) => format!("LỖI: {s}"), Tin::SaoLuu(s) => format!("Sao lưu: {s}"), Tin::Form(s) => format!("Đã format {s}."), Tin::Can(_) | Tin::Tong(_) | Tin::Sua(_) | Tin::KyTu(_) => return None })
+        Some(match self { Tin::Tien(s) | Tin::Chinh(s) | Tin::KhongGi(s) | Tin::Dong(s) | Tin::Xem(s) | Tin::Nguon(_, s) => s.clone(), Tin::Loi(s) => format!("LỖI: {s}"), Tin::SaoLuu(s) => format!("Sao lưu: {s}"), Tin::Form(s) => format!("Đã format {s}."), Tin::Ra(s) => format!("File mới: {s}"), Tin::Pdf(n, s) => format!("PDF {n} trang: {s}"), Tin::Can(_) | Tin::Tong(_) | Tin::Sua(_) | Tin::KyTu(_) => return None })
     }
 }
-pub fn noi(t: Tin) { if *MA { println!("{}", t.viet()) } else if let Some(s) = t.chu() { println!("  {}{s}", if ["- ", "* ", "... "].iter().any(|k| s.starts_with(k)) { "  " } else { "" }) } }
+pub fn noi(t: Tin) { if !matches!(t, Tin::Tien(_)) { crate::giu(&NGHE).push(t.clone()) } if la_json() { return; } if *MA { println!("{}", t.viet()) } else if let Some(s) = t.chu() { println!("  {}{s}", if ["- ", "* ", "... "].iter().any(|k| s.starts_with(k)) { "  " } else { "" }) } }
 /// Phan tram dang chay: go lenh tay thi viet de len dong cu, xong goi het_tien_do
-pub fn tien_do(s: String) { if *MA { noi(Tin::Tien(s)) } else { use std::io::Write; print!("\r  {s}   "); let _ = std::io::stdout().flush(); } }
-pub fn het_tien_do() { if !*MA { println!() } }
+pub fn tien_do(s: String) { if la_json() { return; } if *MA { noi(Tin::Tien(s)) } else { use std::io::Write; print!("\r  {s}   "); let _ = std::io::stdout().flush(); } }
+pub fn het_tien_do() { if !*MA && !la_json() { println!() } }
 
 /// Moi dieu da nghe ve mot file
 #[derive(Clone, Default, Debug, PartialEq)]
@@ -61,6 +70,14 @@ impl KetQua {
     /// Da dung toi nguon trong file chua
     pub fn da_doi_nguon(&self) -> Option<Viec> { self.nguon().into_iter().map(|x| x.0).rfind(|v| *v != Viec::Giu) }
     pub fn khong_gi(&self) -> bool { self.0.iter().any(|t| matches!(t, Tin::KhongGi(_))) }
+    /// File Word vua ghi ra
+    pub fn ra(&self) -> Option<&str> { self.0.iter().rev().find_map(|t| if let Tin::Ra(s) = t { Some(s.as_str()) } else { None }) }
+    /// Cho chuong trinh khac doc (--json). ma: 0 xong, 1 xong nhung can xem, 2 hong
+    pub fn json(&self, f: &str, ma: i32) -> serde_json::Value {
+        let mut o = serde_json::json!({ "file": f, "ma": ma, "trang_thai": match ma { 0 if self.khong_gi() => "khong_gi", 0 => "xong", 1 => "can_xem", _ => "loi" }, "can": self.0.iter().filter_map(|t| if let Tin::Can(c) = t { CAN.iter().find(|x| x.1 == *c).map(|x| x.0) } else { None }).collect::<Vec<_>>(), "xem": self.xem() });
+        for t in &self.0 { match t { Tin::Ra(s) => o["ra"] = s.as_str().into(), Tin::Pdf(n, s) => { o["pdf"] = s.as_str().into(); o["so_trang"] = (*n).into() } Tin::SaoLuu(s) => o["sao_luu"] = s.as_str().into(), Tin::Loi(s) => o["loi"] = s.as_str().into(), Tin::Form(s) => o["cau"] = s.as_str().into(), Tin::Tong(n) => o["tong"] = (*n).into(), Tin::Sua(n) => o["sua"] = (*n).into(), _ => {} } }
+        o
+    }
     pub fn co_sao_luu(&self) -> bool { self.0.iter().any(|t| matches!(t, Tin::SaoLuu(_))) }
     pub fn form(&self) -> Option<&str> { self.0.iter().find_map(|t| if let Tin::Form(s) = t { Some(s.as_str()) } else { None }) }
     pub fn tong(&self) -> Option<usize> { self.0.iter().find_map(|t| if let Tin::Tong(n) = t { Some(*n) } else { None }) }
@@ -80,9 +97,15 @@ impl KetQua {
 mod thu {
     use super::*;
     #[test] fn di_ve() {
-        let s = || "Đề số 1: $x$ = 2".to_string(); let mut v = vec![Tin::Tien(s()), Tin::Chinh(s()), Tin::KhongGi(s()), Tin::Dong(s()), Tin::Xem("- a".into()), Tin::Loi(s()), Tin::SaoLuu("D:\\Đề\\a b.docx".into()), Tin::Form(s()), Tin::Tong(12), Tin::Sua(0), Tin::KyTu(1234567)]; v.extend(VIEC.map(|x| Tin::Nguon(x.1, s()))); v.extend(CAN.map(|x| Tin::Can(x.1)));
+        let s = || "Đề số 1: $x$ = 2".to_string(); let mut v = vec![Tin::Tien(s()), Tin::Chinh(s()), Tin::KhongGi(s()), Tin::Dong(s()), Tin::Xem("- a".into()), Tin::Loi(s()), Tin::SaoLuu("D:\\Đề\\a b.docx".into()), Tin::Form(s()), Tin::Ra("D:\\Đề\\a b.docx".into()), Tin::Pdf(4, "D:\\Đề\\a b.pdf".into()), Tin::Tong(12), Tin::Sua(0), Tin::KyTu(1234567)]; v.extend(VIEC.map(|x| Tin::Nguon(x.1, s()))); v.extend(CAN.map(|x| Tin::Can(x.1)));
         let k = KetQua(v); assert_eq!(KetQua::doc(&k.viet()), k); assert_eq!(k.viet().lines().count(), k.0.len()); assert_eq!(Tin::doc(&Tin::Loi("một\r\nhai".into()).viet()), Tin::Loi("một  hai".into()));
-        assert_eq!(Tin::doc("  chữ lạ\r\n"), Tin::Dong("chữ lạ".into())); for x in ["\u{1}la gi do", "\u{1}sua nhieu", "\u{1}can gi", "\u{1}"] { assert!(matches!(Tin::doc(x), Tin::Dong(_)), "{x:?}") }
+        assert_eq!(Tin::doc("  chữ lạ\r\n"), Tin::Dong("chữ lạ".into())); for x in ["\u{1}la gi do", "\u{1}sua nhieu", "\u{1}can gi", "\u{1}pdf a b", "\u{1}"] { assert!(matches!(Tin::doc(x), Tin::Dong(_)), "{x:?}") }
+    }
+    #[test] fn json_cho_may_doc() {
+        let k = |v: &[Tin], ma| KetQua(v.to_vec()).json("a.docx", ma); let s = |x: &str| x.to_string();
+        let o = k(&[Tin::Tong(5), Tin::Sua(4), Tin::Ra(s("b.docx")), Tin::Pdf(3, s("b.pdf")), Tin::Can(Can::Tran), Tin::Xem(s("* Gần chữ \"x\""))], 1);
+        assert_eq!(o, serde_json::json!({ "file": "a.docx", "ma": 1, "trang_thai": "can_xem", "can": ["tran"], "xem": ["* Gần chữ \"x\""], "tong": 5, "sua": 4, "ra": "b.docx", "pdf": "b.pdf", "so_trang": 3 }));
+        assert_eq!([k(&[], 0), k(&[Tin::KhongGi(s("x"))], 0), k(&[Tin::KhongGi(s("x"))], 2)].map(|o| o["trang_thai"].as_str().unwrap().to_string()), ["xong", "khong_gi", "loi"]); assert_eq!(k(&[Tin::Loi(s("hỏng"))], 2)["loi"], "hỏng");
     }
     #[test] fn cot_trang_thai() {
         let c = |v: &[Tin], ma: i32| KetQua(v.to_vec()).cot(Some(ma)); let (n, t) = (|v: Viec| Tin::Nguon(v, "nguồn".into()), |s: &str| s.to_string()); let (sua, khong) = (Tin::Chinh(t("sửa")), Tin::KhongGi(t("x")));

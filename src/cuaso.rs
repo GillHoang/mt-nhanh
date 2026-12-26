@@ -1,6 +1,6 @@
 //! Cua so nho: them hoac keo file vao, bam Sua. Viec sua chay o tien trinh rieng (chinh file exe nay voi --sua).
-use crate::{giu, gom, ketqua::{KetQua, Tin, Viec}, taicho::w, ve::{self, px, bo_cuc, chu, mau, BoCuc, But, Co, F, M, V}};
-use std::{collections::HashSet, io::{BufRead, BufReader}, os::windows::process::CommandExt, path::{Path, PathBuf}, process::{Child, Command, Stdio}, ptr::null, sync::{atomic::{AtomicBool, AtomicIsize, Ordering::SeqCst}, Mutex}};
+use crate::{form::Mau, giu, gom, ketqua::{KetQua, Tin, Viec}, taicho::w, ve::{self, px, bo_cuc, chu, mau, BoCuc, But, Co, F, M, V}};
+use std::{collections::HashSet, io::{BufRead, BufReader}, os::windows::process::CommandExt, path::{Path, PathBuf}, process::{Child, Command, Stdio}, ptr::null, sync::{atomic::{AtomicBool, AtomicIsize, AtomicUsize, Ordering::SeqCst}, Mutex}};
 use windows_sys::Win32::{Foundation::*, Graphics::{Dwm::{DwmSetWindowAttribute, DWMWA_CAPTION_COLOR}, Gdi::*}, System::LibraryLoader::GetModuleHandleW, UI::{Controls::{Dialogs::*, *}, Input::KeyboardAndMouse::{EnableWindow, GetFocus, IsWindowEnabled, SetFocus, VK_SPACE}, Shell::*, WindowsAndMessaging::*}};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -22,6 +22,9 @@ static CHUA_HOI: AtomicBool = AtomicBool::new(false);
 static THEO: AtomicBool = AtomicBool::new(false);
 /// Xep ca file theo form (o danh dau trong cua so chinh, nut Format trong Word)
 static FORM: AtomicBool = AtomicBool::new(false);
+/// Loai format dang chon (vi tri trong Mau::HET)
+static MAU: AtomicUsize = AtomicUsize::new(0);
+fn mau_chon() -> Mau { Mau::HET[MAU.load(SeqCst)] }
 /// Dang tu ve lai bang: bo qua tin bao doi o tich do chinh minh gay ra
 static DANG_VE: AtomicBool = AtomicBool::new(false);
 /// Nut "Đánh dấu nguồn" trong Word: (ten nguon, nguon cu can doi), chi ghi nguon
@@ -36,7 +39,8 @@ static CT_DONG: AtomicIsize = AtomicIsize::new(-1); static NONG: AtomicIsize = A
 static CHO: Mutex<Option<((i32, i32), Co, BoCuc)>> = Mutex::new(None);
 // so 1 va 2 de danh cho phim Enter, Esc (IsDialogMessageW)
 const THEM: usize = 31; const XOA: usize = 32; const SL: usize = 3; const SUA: usize = 4; const BANG: usize = 5; const CT: usize = 6; const TT: usize = 7; const CN: usize = 9; const FM: usize = 10; const NG: usize = 11; const NL: usize = 12; const MO: usize = 13; const TH: usize = 14;
-const BA: usize = 15; const NC: usize = 16; const TUA: usize = 17; const CHAN: usize = 18; const KEO: usize = 19; const MC: usize = 24; const BL: usize = 25; const XCT: usize = 26;
+const BA: usize = 15; const NC: usize = 16; const TUA: usize = 17; const CHAN: usize = 18; const KEO: usize = 19; const MC: usize = 24; const BL: usize = 25; const XCT: usize = 26; /// ba nut chon loai format: 40, 41, 42
+const M1: usize = 40; const M3: usize = 42;
 const M_VE: u32 = WM_APP + 1; const M_XONG: u32 = WM_APP + 2; const M_MOI: u32 = WM_APP + 3; const M_TAI: u32 = WM_APP + 4; const M_CAI: u32 = WM_APP + 5; const M_THEO: u32 = WM_APP + 6;
 /// Ban moi tren GitHub; ket qua tai ve
 static MOI: Mutex<Option<crate::capnhat::Moi>> = Mutex::new(None);
@@ -132,14 +136,14 @@ unsafe fn ve_dong(h: HWND, k: &NMCUSTOMDRAW) {
 unsafe fn ve_nut(h: HWND, k: &NMCUSTOMDRAW) {
     let i = k.hdr.idFrom; let o = k.hdr.hwndFrom; let mut r: RECT = std::mem::zeroed(); GetClientRect(o, &mut r); let (rong, cao) = (r.right, r.bottom); if rong <= 0 || cao <= 0 { return; } let dc = CreateCompatibleDC(k.hdc); let anh = CreateCompatibleBitmap(k.hdc, rong, cao); let cu = SelectObject(dc, anh);
     let co = |x: u32| k.uItemState & x != 0; let (tat, nong, an) = (IsWindowEnabled(o) == 0, co(CDIS_HOT), co(CDIS_SELECTED)); let khung = co(CDIS_FOCUS) && SendMessageW(o, WM_QUERYUISTATE, 0, 0) as u32 & UISF_HIDEFOCUS == 0; let trong = giu(&DS).is_empty(); let t = doc_o(h, i);
-    let the = matches!(i, CN | TH | FM | NC) || i == THEM && trong; FillRect(dc, &r, ve::choi(if the { M::The } else { M::Nen })); { let g = But::moi(dc); let dam = |c| if tat { c } else { ve::tron_mau(c, mau(M::Chu), if an { 16 } else if nong { 7 } else { 0 }) };
+    let the = matches!(i, CN | TH | FM | NC | M1..=M3) || i == THEM && trong; FillRect(dc, &r, ve::choi(if the { M::The } else { M::Nen })); { let g = But::moi(dc); let dam = |c| if tat { c } else { ve::tron_mau(c, mau(M::Chu), if an { 16 } else if nong { 7 } else { 0 }) };
     if matches!(i, FM | NC) {
         let bat = SendMessageW(o, BM_GETCHECK, 0, 0) == 1; if khung { g.vien(&r, px(14), mau(M::Chinh), px(2)) } let (sw, sh) = (px(46), px(26)); let s = RECT { left: rong - px(12) - sw, top: (cao - sh) / 2, right: rong - px(12), bottom: (cao - sh) / 2 + sh }; g.cong_tac(&s, bat, !tat);
         let hai = cao >= px(50); let q = |a: i32, b: i32| RECT { left: px(12), top: a, right: s.left - px(12), bottom: b }; chu(dc, F::Ten, &t, &if hai { q(px(8), px(30)) } else { q(0, cao) }, mau(if tat { M::Phu } else { M::Chu }), DT_LEFT);
         if hai { chu(dc, F::Nho, if i == FM { "Đọc thẻ [TN], [DS], [TLN], [TL] sau chữ \"Câu 1:\"" } else { "Ghi tên đề vào đầu mỗi câu của các file bạn tích" }, &q(px(30), px(50)), mau(M::Phu), DT_LEFT) }
         if i == FM { let q = RECT { left: px(12), top: cao - 1, right: rong - px(12), bottom: cao }; let s = CreateSolidBrush(mau(M::Ke)); FillRect(dc, &q, s); DeleteObject(s); }
     } else {
-        let chinh = i == SUA && !CHAY.load(SeqCst) || i == THEM && trong; let (nen, c) = if tat { (mau(M::Ke), mau(M::Phu)) } else if chinh { (mau(M::Chinh), mau(M::TrenChinh)) } else { (mau(if the { M::Nen } else { M::The }), mau(match i { SUA => M::Loi, CN => M::Chinh, _ => M::Chu })) };
+        let chinh = i == SUA && !CHAY.load(SeqCst) || i == THEM && trong || matches!(i, M1..=M3) && SendMessageW(o, BM_GETCHECK, 0, 0) == 1; let (nen, c) = if tat { (mau(M::Ke), mau(M::Phu)) } else if chinh { (mau(M::Chinh), mau(M::TrenChinh)) } else { (mau(if the { M::Nen } else { M::The }), mau(match i { SUA => M::Loi, CN => M::Chinh, _ => M::Chu })) };
         g.the(&r, cao / 2, dam(nen)); if khung { let l = px(3); g.vien(&if chinh { RECT { left: l, top: l, right: rong - l, bottom: cao - l } } else { r }, cao / 2, mau(if chinh { M::TrenChinh } else { M::Chinh }), px(2)) }
         if i == BA { for d in [-6, 0, 6] { let k = px(4); let (x, y) = ((rong - k) / 2, cao / 2 + px(d) - k / 2); g.the(&RECT { left: x, top: y, right: x + k, bottom: y + k }, k, c) } } else { chu(dc, if i == SUA { F::Lon } else { F::Nut }, &t, &r, c, DT_CENTER) }
     } }
@@ -206,7 +210,7 @@ fn nguon_lenh(bat: bool, nguon: &str, da: Option<&str>) -> Vec<String> {
 /// Chay mot file, doc loi in ra tung dong. Tra ve ma ket thuc
 fn chay_mot(h: isize, k: usize, f: &Path) -> Result<i32, String> {
     let (nguon, da) = { let d = giu(&DS); (crate::nguon::sach(&d[k].ng), d[k].da.clone()) };
-    let mut c = Command::new(std::env::current_exe().map_err(|e| e.to_string())?).env(crate::ketqua::BIEN, "1").arg("--sua").args(THEO.load(SeqCst).then_some("--theo")).args(FORM.load(SeqCst).then_some("--format")).args(nguon_lenh(NGUON_BAT.load(SeqCst), &nguon, da.as_deref())).arg(f).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(0x0800_0000).spawn().map_err(|e| e.to_string())?;
+    let mut c = Command::new(std::env::current_exe().map_err(|e| e.to_string())?).env(crate::ketqua::BIEN, "1").arg("--sua").args(THEO.load(SeqCst).then_some("--theo")).args(if FORM.load(SeqCst) { vec!["--format", mau_chon().ma()] } else { vec![] }).args(nguon_lenh(NGUON_BAT.load(SeqCst), &nguon, da.as_deref())).arg(f).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(0x0800_0000).spawn().map_err(|e| e.to_string())?;
     let o = c.stdout.take().unwrap(); *giu(&CON) = Some(c);
     for l in BufReader::new(o).split(b'\n') {
         let Ok(l) = l else { break }; let l = String::from_utf8_lossy(&l); if l.trim().is_empty() { continue; } let t = Tin::doc(&l);
@@ -279,11 +283,11 @@ unsafe fn xep(h: HWND, buoc: bool) {
     let mut r: RECT = std::mem::zeroed(); GetClientRect(h, &mut r); if r.right <= 0 || r.bottom <= 0 { return; }
     // o chi tiet phai dung be ngang thi moi dem dung so dong
     let mo = CT_DONG.load(SeqCst) >= 0; if mo { let o = con(h, CT); let mut q: RECT = std::mem::zeroed(); GetWindowRect(o, &mut q); let x = V { x: 20, y: 0, r: ve::dv(r.right) - 40, c: 0 }.lui(18, 0).px(); if q.right - q.left != x.right - x.left { SetWindowPos(o, std::ptr::null_mut(), 0, 0, x.right - x.left, q.bottom - q.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOREDRAW | SWP_NOACTIVATE); } }
-    let co = Co { file: giu(&DS).len(), moi: CO_MOI.load(SeqCst), nguon: NGUON_BAT.load(SeqCst), chi_tiet: if mo { (SendMessageW(con(h, CT), EM_GETLINECOUNT, 0, 0) as i32).max(1) } else { 0 }, word: TU_WORD.load(SeqCst) }; let ks = (r.right, r.bottom);
+    let co = Co { file: giu(&DS).len(), moi: CO_MOI.load(SeqCst), nguon: NGUON_BAT.load(SeqCst), form: FORM.load(SeqCst), chi_tiet: if mo { (SendMessageW(con(h, CT), EM_GETLINECOUNT, 0, 0) as i32).max(1) } else { 0 }, word: TU_WORD.load(SeqCst) }; let ks = (r.right, r.bottom);
     if !buoc && giu(&CHO).as_ref().is_some_and(|c| c.0 == ks && c.1 == co) { cot(h); return; }
     let b = bo_cuc(ve::dv(r.right), ve::dv(r.bottom), &co); *giu(&CHO) = Some((ks, co, b));
     let ds = V { r: if co.file > 0 { b.ds.r } else { 0 }, ..b.ds }; let go = if b.ng.co() { b.ng.lui(12, 9) } else { b.ng };
-    let v = [(TUA, b.tua), (TT, b.tom), (THEM, b.them), (BA, b.ba), (MC, b.moi_chu), (CN, b.cn), (BANG, if ds.co() { ds.lui(6, 6) } else { ds }), (KEO, b.keo), (CT, if b.ct.co() { b.ct.lui(18, 10) } else { b.ct }), (FM, b.fm), (NC, b.nc), (NL, b.nl), (NG, go), (TH, b.th), (CHAN, b.chan), (SUA, b.sua)];
+    let v = [(TUA, b.tua), (TT, b.tom), (THEM, b.them), (BA, b.ba), (MC, b.moi_chu), (CN, b.cn), (BANG, if ds.co() { ds.lui(6, 6) } else { ds }), (KEO, b.keo), (CT, if b.ct.co() { b.ct.lui(18, 10) } else { b.ct }), (FM, b.fm), (M1, b.mau[0]), (M1 + 1, b.mau[1]), (M3, b.mau[2]), (NC, b.nc), (NL, b.nl), (NG, go), (TH, b.th), (CHAN, b.chan), (SUA, b.sua)];
     for (i, x) in v { let o = con(h, i); if x.co() { let q = x.px(); MoveWindow(o, q.left, q.top, q.right - q.left, q.bottom - q.top, 1); } ShowWindow(o, if x.co() { SW_SHOWNA } else { SW_HIDE }); }
     cot(h); cuon_ct(h); RedrawWindow(h, null(), std::ptr::null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN);
 }
@@ -301,7 +305,7 @@ unsafe extern "system" fn xu_ly(h: HWND, m: u32, a: WPARAM, b: LPARAM) -> LRESUL
             // thu tu nay la thu tu phim Tab
             for (i, lop, t, kieu, f) in [(TUA, "STATIC", TEN, dong, F::Tua), (TT, "STATIC", "", dong, F::Thuong), (THEM, "BUTTON", "Thêm file", nut, F::Nut), (BA, "BUTTON", "Thêm lựa chọn", nut, F::Nut), (MC, "STATIC", "", dong, F::Ten), (CN, "BUTTON", "Cập nhật", nut, F::Nut),
                 (BANG, "SysListView32", "", WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOCOLUMNHEADER, F::Thuong), (KEO, "STATIC", "", dong | SS_CENTER, F::Thuong), (CT, "EDIT", "", WS_TABSTOP | WS_VSCROLL | (ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL) as u32, F::Nho),
-                (FM, "BUTTON", "Xếp theo form Tâm Đức", gat, F::Ten), (NC, "BUTTON", "Ghi nguồn đề", gat, F::Ten), (NL, "STATIC", "", dong, F::Nho), (NG, "EDIT", "", WS_TABSTOP | ES_AUTOHSCROLL as u32, F::Thuong), (TH, "BUTTON", "Chọn tất cả", nut, F::Nut),
+                (FM, "BUTTON", "Xếp theo format", gat, F::Ten), (M1, "BUTTON", Mau::HET[0].ten(), BS_AUTORADIOBUTTON as u32 | WS_TABSTOP | WS_GROUP, F::Nut), (M1 + 1, "BUTTON", Mau::HET[1].ten(), BS_AUTORADIOBUTTON as u32, F::Nut), (M3, "BUTTON", Mau::HET[2].ten(), BS_AUTORADIOBUTTON as u32, F::Nut), (NC, "BUTTON", "Ghi nguồn đề", gat | WS_GROUP, F::Ten), (NL, "STATIC", "", dong, F::Nho), (NG, "EDIT", "", WS_TABSTOP | ES_AUTOHSCROLL as u32, F::Thuong), (TH, "BUTTON", "Chọn tất cả", nut, F::Nut),
                 (CHAN, "STATIC", "Bản cũ luôn được cất lại trước khi sửa", dong, F::Nho), (SUA, "BUTTON", "Sửa", WS_TABSTOP | BS_DEFPUSHBUTTON as u32, F::Nut)] {
                 let c = CreateWindowExW(0, w(lop).as_ptr(), w(t).as_ptr(), WS_CHILD | kieu, 0, 0, 0, 0, h, i as _, GetModuleHandleW(null()), null()); SendMessageW(c, WM_SETFONT, ve::font(f) as usize, 1);
             }
@@ -310,7 +314,7 @@ unsafe extern "system" fn xu_ly(h: HWND, m: u32, a: WPARAM, b: LPARAM) -> LRESUL
             SendMessageW(l, LVM_SETIMAGELIST, LVSIL_SMALL as usize, ImageList_Create(1, px(ve::DONG) - 1, ILC_COLOR, 1, 1));
             for (i, t) in ["File", "Nguồn sẽ ghi", "Trạng thái"].iter().enumerate() { let mut t = w(t); let mut c: LVCOLUMNW = std::mem::zeroed(); c.mask = LVCF_TEXT | LVCF_WIDTH; c.pszText = t.as_mut_ptr(); SendMessageW(l, LVM_INSERTCOLUMNW, i, &c as *const _ as isize); }
             SendMessageW(con(h, NG), EM_LIMITTEXT, 200, 0); let c = mau(M::Nen); DwmSetWindowAttribute(h, DWMWA_CAPTION_COLOR as u32, &c as *const _ as _, 4);
-            SendMessageW(con(h, FM), BM_SETCHECK, FORM.load(SeqCst) as usize, 0); DragAcceptFiles(h, 1); ve(h); 0
+            SendMessageW(con(h, FM), BM_SETCHECK, FORM.load(SeqCst) as usize, 0); SendMessageW(con(h, M1 + MAU.load(SeqCst)), BM_SETCHECK, 1, 0); DragAcceptFiles(h, 1); ve(h); 0
         }
         WM_SIZE => { xep(h, false); 0 }
         WM_ERASEBKGND => 1, WM_PAINT => { ve_nen(h); 0 }
@@ -323,7 +327,8 @@ unsafe extern "system" fn xu_ly(h: HWND, m: u32, a: WPARAM, b: LPARAM) -> LRESUL
             DragFinish(d); them(h, v); 0
         }
         WM_COMMAND => { match a & 0xffff {
-            FM => FORM.store(SendMessageW(con(h, FM), BM_GETCHECK, 0, 0) == 1, SeqCst),
+            FM => { FORM.store(SendMessageW(con(h, FM), BM_GETCHECK, 0, 0) == 1, SeqCst); xep(h, false) }
+            i @ M1..=M3 if SendMessageW(con(h, i), BM_GETCHECK, 0, 0) == 1 => { if MAU.swap(i - M1, SeqCst) != i - M1 { for m in giu(&DS).iter_mut().filter(|m| matches!(m.tt, Tt::Xong | Tt::Luu)) { m.tt = Tt::Cho; m.chu = "Chờ sửa".into() } ve(h) } for i in M1..=M3 { InvalidateRect(con(h, i), null(), 0); } }
             NC => { let v = SendMessageW(con(h, NC), BM_GETCHECK, 0, 0) == 1; NGUON_BAT.store(v, SeqCst); if v { cho_ghi_nguon(&mut giu(&DS)) } DANG_VE.store(true, SeqCst); SendMessageW(con(h, BANG), LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_CHECKBOXES as usize, if v { LVS_EX_CHECKBOXES as isize } else { 0 }); DANG_VE.store(false, SeqCst); ve(h) }
             NG => match (a >> 16) as u32 { EN_CHANGE => go_nguon(h), EN_SETFOCUS | EN_KILLFOCUS => { if let Some(r) = giu(&CHO).as_ref().map(|c| c.2.ng.px()) { InvalidateRect(h, &r, 0); } } _ => {} },
             THEM => mo_file(h), MO => mo_word(h, None), TH => tich_het(h), CN => tai_moi(h), BL => mo_fb(), XCT => if let Some(i) = chon(h) { doi_chi_tiet(h, i as isize) },
@@ -490,8 +495,8 @@ pub fn hoi_nguon(f: &Path) -> i32 {
 }
 
 /// Word vua dong file va goi: hien cua so, tu sua, tu dong. 0 xong, 1 con cong thuc giu nguyen, 2 loi
-pub fn tu_word(f: PathBuf, theo: bool, form: bool, nguon: bool, sau: bool) -> i32 {
-    THEO.store(theo, SeqCst); FORM.store(form, SeqCst); if nguon { let Some(x) = doc_nguon() else { return 2 }; *giu(&NGUON_WORD) = Some(x) } SAU.store(sau, SeqCst);
+pub fn tu_word(f: PathBuf, theo: bool, form: Option<Mau>, nguon: bool, sau: bool) -> i32 {
+    THEO.store(theo, SeqCst); FORM.store(form.is_some(), SeqCst); MAU.store(form.unwrap_or_default() as usize, SeqCst); if nguon { let Some(x) = doc_nguon() else { return 2 }; *giu(&NGUON_WORD) = Some(x) } SAU.store(sau, SeqCst);
     for _ in 0..50 { match crate::taicho::doc_rieng(&f) { Err(e) if e.ma == crate::loi::Ma::DangMo => std::thread::sleep(std::time::Duration::from_millis(100)), _ => break } }     // cho Word nha file
     TU_WORD.store(true, SeqCst); mo(vec![f]); 
     giu(&DS).first().map_or(2, |m| match m.tt { Tt::Xong => 0, Tt::Luu => 1, _ => 2 })

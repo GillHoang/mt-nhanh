@@ -33,6 +33,11 @@ pub fn doc_rieng(f: &Path) -> Result<Vec<u8>, Loi> {
 
 /// Ghi file va cho Windows ghi han xuong o dia: mat dien ngay sau do van con nguyen
 pub fn ghi_chac(p: &Path, b: &[u8]) -> std::io::Result<()> { let mut f = fs::File::create(p)?; f.write_all(b)?; f.sync_all() }
+pub fn ra_mo(p: &Path) -> Loi { Loi::moi(Ma::RaDangMo, format!("{} đang mở, hãy đóng rồi chạy lại", p.display())) }
+/// Ghi file ket qua o cho nguoi goi chon. Dang co chuong trinh giu file cu thi bao dung ma
+pub fn ghi_ra(p: &Path, b: &[u8]) -> Result<(), Loi> { ghi_chac(p, b).map_err(|e| if matches!(e.raw_os_error(), Some(5 | 32 | 33)) { ra_mo(p) } else { format!("không ghi được {}: {e}", p.display()).into() }) }
+/// Cho ghi con bi giu thi bao ngay, khoi ton cong ve
+pub fn thu_ra(p: &Path) -> Result<(), Loi> { if p.exists() && fs::OpenOptions::new().write(true).open(p).is_err() { Err(ra_mo(p)) } else { Ok(()) } }
 /// Hai duong dan cung chi mot file dang co (khac hoa thuong, tuong doi hay tuyet doi deu tinh la mot)
 pub fn trung(a: &Path, b: &Path) -> bool { matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b) }
 
@@ -62,7 +67,7 @@ fn thua(goc: &str, ds: &[String], nay: i64) -> Vec<String> {
     let mut v: Vec<([i64; 7], &String)> = ds.iter().filter_map(|t| Some((luc(goc, t)?, t))).collect(); v.sort();
     let n = v.len().saturating_sub(GIU_BAN); v.into_iter().take(n).skip(1).filter(|(l, _)| nay - ngay(l[0], l[1], l[2]) > GIU_NGAY).map(|x| x.1.clone()).collect()
 }
-fn thung_rac(p: &Path) {
+pub fn thung_rac(p: &Path) {
     use windows_sys::Win32::UI::Shell::{SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FO_DELETE, SHFILEOPSTRUCTW};
     let Ok(p) = std::path::absolute(p) else { return }; let mut t = wp(&p); t.push(0);
     unsafe { let mut o: SHFILEOPSTRUCTW = std::mem::zeroed(); o.wFunc = FO_DELETE; o.pFrom = t.as_ptr(); o.fFlags = (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT) as u16; SHFileOperationW(&mut o); }

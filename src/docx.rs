@@ -270,7 +270,7 @@ impl TaiLieu {
         }
         let b = o.finish().map_err(e)?.into_inner();
         let tam = ra.with_extension("docx.tam"); crate::taicho::ghi_chac(&tam, &b).map_err(|x| format!("không ghi được {}: {x}", tam.display()))?;
-        fs::rename(&tam, ra).map_err(|_| { let _ = fs::remove_file(&tam); format!("{} đang mở, hãy đóng rồi chạy lại", ra.display()).into() })
+        fs::rename(&tam, ra).map_err(|_| { let _ = fs::remove_file(&tam); crate::taicho::ra_mo(ra) })
     }
 }
 

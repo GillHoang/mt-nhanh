@@ -7,6 +7,51 @@ pub const BAN: &str = env!("CARGO_PKG_VERSION");
 const KHOA: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\MTNhanh";
 
 fn cho() -> Result<PathBuf, String> { Ok(PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("không thấy LOCALAPPDATA")?).join(r"Programs\MT Nhanh")) }
+/// Lenh mt-nhanh go trong Terminal hay cho AI goi: ban sao cua exe, doi sang kieu console de noi goi biet cho xong va nhan ma thoat. Nam thu muc rieng vi Windows coi mt-nhanh.exe va MT-Nhanh.exe la mot
+const LENH: &str = "lenh"; const LENH_EXE: &str = "mt-nhanh.exe"; const KHOA_PATH: &str = "Environment";
+/// Tien trinh nay la lenh mt-nhanh, khong phai cua so
+pub fn la_lenh() -> bool { std::env::current_exe().is_ok_and(|p| p.parent().and_then(|g| g.file_name()).is_some_and(|t| t == LENH)) }
+fn exe_cua_so() -> Option<PathBuf> { Some(std::env::current_exe().ok()?.parent()?.parent()?.join("MT-Nhanh.exe")) }
+/// Go mt-nhanh khong kem gi: mo cua so roi tra lai dau nhac ngay
+pub fn mo_cua_so() { if let Some(p) = exe_cua_so() { unsafe { ShellExecuteW(null_mut(), w("open").as_ptr(), w(&p.to_string_lossy()).as_ptr(), null(), null(), SW_SHOWNORMAL); } } }
+/// Doi kieu chuong trinh trong dau file PE: 2 cua so, 3 console
+fn doi_kieu(b: &mut [u8], kieu: u16) -> bool {
+    let Some(p) = b.get(0x3c..0x40).map(|x| u32::from_le_bytes(x.try_into().unwrap()) as usize) else { return false }; if b.get(p..p + 4) != Some(b"PE\0\0") { return false; }
+    let Some(x) = b.get_mut(p + 92..p + 94) else { return false }; if !matches!(x, [2 | 3, 0]) { return false; } x.copy_from_slice(&kieu.to_le_bytes()); true
+}
+fn cung(a: &str, b: &str) -> bool { let s = |x: &str| x.trim().trim_matches('"').trim_end_matches('\\').to_lowercase(); s(a) == s(b) }
+/// None: khong phai doi gi. Cac muc khac giu nguyen tung chu
+fn them_path(cu: &str, g: &str) -> Option<String> { if cu.split(';').any(|x| cung(x, g)) { None } else if cu.is_empty() || cu.ends_with(';') { Some(format!("{cu}{g}")) } else { Some(format!("{cu};{g}")) } }
+fn bo_path(cu: &str, g: &str) -> Option<String> { cu.split(';').any(|x| cung(x, g)).then(|| cu.split(';').filter(|x| !cung(x, g)).collect::<Vec<_>>().join(";")) }
+/// Sua PATH cua rieng nguoi dung. Doc khong duoc hay kieu la thi khong dung vao
+fn doi_path(khoa: &str, f: impl Fn(&str) -> Option<String>) -> Result<bool, String> {
+    let (ten, mut k): (_, HKEY) = (w("Path"), null_mut());
+    unsafe {
+        if RegOpenKeyExW(HKEY_CURRENT_USER, w(khoa).as_ptr(), 0, KEY_READ | KEY_WRITE, &mut k) != 0 { return Err("không mở được PATH".into()); }
+        let r = (|| {
+            let (mut kieu, mut n) = (REG_EXPAND_SZ, 0u32); let cu = match RegQueryValueExW(k, ten.as_ptr(), null(), &mut kieu, null_mut(), &mut n) {
+                2 => { kieu = REG_EXPAND_SZ; String::new() }
+                0 if matches!(kieu, REG_SZ | REG_EXPAND_SZ) => { let mut b = vec![0u16; n as usize / 2 + 1]; if RegQueryValueExW(k, ten.as_ptr(), null(), null_mut(), b.as_mut_ptr() as _, &mut n) != 0 { return Err("không đọc được PATH".into()); } b.truncate(n as usize / 2); while b.last() == Some(&0) { b.pop(); } String::from_utf16(&b).map_err(|_| "PATH có chữ lạ")? }
+                _ => return Err("không đọc được PATH".to_string()) };
+            let Some(moi) = f(&cu) else { return Ok(false) }; let v = w(&moi); let r = if moi.is_empty() { RegDeleteValueW(k, ten.as_ptr()) } else { RegSetValueExW(k, ten.as_ptr(), 0, kieu, v.as_ptr() as _, v.len() as u32 * 2) }; if r == 0 { Ok(true) } else { Err("không ghi được PATH".into()) }
+        })(); RegCloseKey(k); r
+    }
+}
+/// Bao cho Explorer doc lai PATH, Terminal mo sau do thay ngay lenh moi
+fn bao_path() { unsafe { SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, w("Environment").as_ptr() as isize, SMTO_ABORTIFHUNG, 300, null_mut()); } }
+fn dat_lenh(g: &Path, exe: &Path) -> Result<PathBuf, String> {
+    let d = g.join(LENH); let l = d.join(LENH_EXE); fs::create_dir_all(&d).map_err(|e| e.to_string())?; let mut b = fs::read(exe).map_err(|e| e.to_string())?; if !doi_kieu(&mut b, 3) { return Err("file chương trình lạ".into()); }
+    for x in fs::read_dir(&d).into_iter().flatten().flatten() { if x.file_name().to_string_lossy().starts_with("cu-") { let _ = fs::remove_file(x.path()); } }
+    if fs::read(&l).ok().as_ref() == Some(&b) { return Ok(d); }
+    // lenh dang chay thi khong ghi de duoc nhung doi ten duoc
+    if l.exists() && fs::remove_file(&l).is_err() { fs::rename(&l, d.join(format!("cu-{}.tmp", std::process::id()))).map_err(|e| e.to_string())? } fs::write(&l, &b).map_err(|e| e.to_string())?; Ok(d)
+}
+/// Lenh chi la phan them: hong thi ghi nhat ky, chuong trinh van cai xong
+fn cai_lenh(g: &Path, exe: &Path) { match dat_lenh(g, exe).and_then(|d| doi_path(KHOA_PATH, |p| them_path(p, &d.to_string_lossy()))) { Ok(doi) => if doi { bao_path() }, Err(e) => crate::nhatky::ghi(&format!("lệnh mt-nhanh: {e}")) } }
+fn go_lenh(g: &Path) {
+    let d = g.join(LENH); match doi_path(KHOA_PATH, |p| bo_path(p, &d.to_string_lossy())) { Ok(true) => bao_path(), Ok(false) => {} Err(e) => crate::nhatky::ghi(&format!("lệnh mt-nhanh: {e}")) }
+    for x in fs::read_dir(&d).into_iter().flatten().flatten() { if fs::remove_file(x.path()).is_err() { let _ = fs::rename(x.path(), g.join(format!("go-lenh-{}.tmp", std::process::id()))); } } let _ = fs::remove_dir(&d);
+}
 const LOI_TAT: &str = "TDE Tools.lnk"; const LOI_TAT_CU: &str = "MT Nhanh.lnk";
 /// Desktop va Start
 fn cho_loi_tat() -> Vec<PathBuf> {
@@ -35,7 +80,7 @@ fn ghi_so(exe: &Path) -> Result<(), String> {
     unsafe {
         if RegCreateKeyExW(HKEY_CURRENT_USER, w(KHOA).as_ptr(), 0, null(), 0, KEY_WRITE, null(), &mut k, null_mut()) != 0 { return Err("không ghi được mục gỡ cài đặt".into()); }
         for (t, v) in [("DisplayName", "TDE Tools (MathType Euclid 12)".to_string()), ("DisplayVersion", BAN.into()), ("Publisher", "Tâm Đức".into()), ("Contact", cuaso::TAC_GIA.into()), ("HelpLink", cuaso::BAO_LOI.into()), ("InstallLocation", exe.parent().unwrap().to_string_lossy().into()), ("DisplayIcon", e.to_string()), ("UninstallString", format!("\"{e}\" --go-cai")), ("QuietUninstallString", format!("\"{e}\" --go-cai --im"))] { let v = w(&v); RegSetValueExW(k, w(t).as_ptr(), 0, REG_SZ, v.as_ptr() as _, v.len() as u32 * 2); }
-        for (t, v) in [("NoModify", 1u32), ("NoRepair", 1), ("EstimatedSize", fs::metadata(exe).map_or(3000, |m| m.len() as u32 / 1024))] { RegSetValueExW(k, w(t).as_ptr(), 0, REG_DWORD, &v as *const _ as _, 4); }
+        for (t, v) in [("NoModify", 1u32), ("NoRepair", 1), ("EstimatedSize", fs::metadata(exe).map_or(6000, |m| m.len() as u32 / 512))] { RegSetValueExW(k, w(t).as_ptr(), 0, REG_DWORD, &v as *const _ as _, 4); }
         RegCloseKey(k);
     }
     Ok(())
@@ -49,12 +94,12 @@ fn kien_nhan(im: bool, f: impl Fn() -> Result<(), Loi>) -> Result<(), Loi> {
 }
 /// true: vua doi tu ten MT Nhanh sang TDE Tools
 fn cai_that(im: bool, tv: bool) -> Result<bool, Loi> {
-    let g = cho()?; let exe = g.join("MT-Nhanh.exe"); let minh = std::env::current_exe().map_err(|e| e.to_string())?; let nut_f = nut::cho_cai()?.join(nut::TEN);
+    let g = cho()?; let exe = g.join("MT-Nhanh.exe"); let minh = if la_lenh() { exe.clone() } else { std::env::current_exe().map_err(|e| e.to_string())? }; let nut_f = nut::cho_cai()?.join(nut::TEN);
     fs::create_dir_all(&g).map_err(|e| format!("không tạo được thư mục cài: {e}"))?; fs::create_dir_all(nut_f.parent().unwrap()).map_err(|e| e.to_string())?;
     goviet::tat();
     if minh != exe { kien_nhan(im, || fs::copy(&minh, &exe).map(|_| ()).map_err(|e| if ban(&e) { Loi::moi(Ma::DangMo, "TDE Tools đang mở. Hãy đóng nó rồi bấm Retry.") } else { format!("không chép được chương trình: {e}").into() }))?; }
     let doi = doi_loi_tat(&cho_loi_tat(), &exe)?;
-    ghi_so(&exe)?;
+    ghi_so(&exe)?; cai_lenh(&g, &exe);
     if tv { viet::cai()? } else { viet::go() }
     if nut::giong(&nut_f, &exe) { return Ok(doi); }       // nut y het dang nam san: khoi bat dong Word
     kien_nhan(im, || nut::tao(&nut_f, &exe)).map(|_| doi)
@@ -72,7 +117,7 @@ pub fn cap_nhat() -> i32 {
 pub fn cai(im: bool, mut tv: bool) -> i32 {
     if !im {
         let thieu = if sap() { "" } else { "\n\nCHÚ Ý: máy này chưa thấy MathType 7. Vẫn cài được, nhưng phải có MathType 7 thì chương trình mới chạy." };
-        match cuaso::hoi_cai(&format!("Cài TDE Tools v{BAN}?"), &format!("• Chương trình TDE Tools, có lối tắt ở Desktop và Start\n• Nút Chuẩn Euclid 12 cuối thẻ Home của Word\n\nCài riêng cho người dùng này, không cần quyền quản trị.{thieu}"), "Cài tiếng Việt cho MathType: gõ $x=1 hoặc x=2$ trong Word rồi bấm nút là được", tv) { Some(x) => tv = x, None => return 1 }
+        match cuaso::hoi_cai(&format!("Cài TDE Tools v{BAN}?"), &format!("• Chương trình TDE Tools, có lối tắt ở Desktop và Start\n• Nút Chuẩn Euclid 12 cuối thẻ Home của Word\n• Lệnh mt-nhanh để gõ trong Terminal hoặc cho AI gọi\n\nCài riêng cho người dùng này, không cần quyền quản trị.{thieu}"), "Cài tiếng Việt cho MathType: gõ $x=1 hoặc x=2$ trong Word rồi bấm nút là được", tv) { Some(x) => tv = x, None => return 1 }
     }
     match cai_that(im, tv) {
         Ok(_) => { println!("Đã cài v{BAN}"); if !im { cuaso::bao(&format!("Đã cài TDE Tools v{BAN}.\n\nĐóng hết Word rồi mở lại: nút Chuẩn Euclid 12 nằm cuối thẻ Home.\n\nVẫn chưa thấy nút? Có Word đang chạy ngầm: hãy khởi động lại máy.\n\nTác giả: {}\nBáo lỗi: {}", cuaso::TAC_GIA, cuaso::BAO_LOI), false) } 0 }
@@ -94,8 +139,8 @@ pub fn go(im: bool) -> i32 {
         let g = cho()?; let exe = g.join("MT-Nhanh.exe");
         // doi ten truoc: cai lai ngay thi lenh don cham khong dung vao ban moi
         let cu = g.join(format!("go-{}.tmp", std::process::id())); let exe = if fs::remove_file(&exe).is_err() && fs::rename(&exe, &cu).is_ok() { cu } else { exe };
-        let _ = fs::remove_dir(&g);
-        if exe.exists() { std::process::Command::new("cmd").raw_arg(format!("/d /c ping -n 3 127.0.0.1 >nul & del \"{}\" & rmdir \"{}\"", exe.display(), g.display())).current_dir(std::env::temp_dir()).creation_flags(0x0800_0000).spawn().map_err(|e| e.to_string())?; }
+        go_lenh(&g); let _ = fs::remove_dir(&g);
+        let lenh = g.join(format!("go-lenh-{}.tmp", std::process::id())); if exe.exists() || lenh.exists() { std::process::Command::new("cmd").raw_arg(format!("/d /c ping -n 3 127.0.0.1 >nul & del \"{}\" \"{}\" & rmdir \"{}\"", exe.display(), lenh.display(), g.display())).current_dir(std::env::temp_dir()).creation_flags(0x0800_0000).spawn().map_err(|e| e.to_string())?; }
         Ok(())
     })();
     match r { Ok(()) => { println!("Đã gỡ"); if !im { cuaso::bao("Đã gỡ TDE Tools.", false) } 0 } Err(e) => { println!("LỖI: {e}"); if !im { cuaso::bao(&format!("Chưa gỡ xong: {e}"), true) } 2 } }
@@ -107,6 +152,25 @@ mod thu {
     #[test] fn go_het_file_cua_minh() {
         for t in ["congthuc-5.kho", "MT-Nhanh-Setup-v2026.1.1.exe", crate::capnhat::SO, "nhatky.txt", "nhatky-cu.txt", cuaso::KET_QUA, "nguon.txt"] { assert!(cua_minh(t), "{t}") }
         for t in ["cua toi.docx", "ghi chu.txt"] { assert!(!cua_minh(t), "{t}") }
+    }
+    #[test] fn path_giu_nguyen_muc_khac() {
+        let g = r"C:\Users\Hải Anh\AppData\Local\Programs\MT Nhanh\lenh"; let cu = r"%USERPROFILE%\bin;;C:\a b\;C:\x";
+        let m = them_path(cu, g).unwrap(); assert_eq!(m, format!("{cu};{g}")); assert_eq!(them_path(&m, g), None); assert_eq!(them_path(&m.replace("lenh", "LENH\\"), g), None); assert_eq!(bo_path(&m, g).unwrap(), cu); assert_eq!(bo_path(cu, g), None); assert_eq!((them_path("", g).unwrap(), bo_path(g, g).unwrap()), (g.to_string(), String::new())); assert_eq!(them_path("a;", g).unwrap(), format!("a;{g}"));
+    }
+    #[test] fn path_trong_registry() {
+        let khoa = format!(r"Software\TDE-Tools-Thu-{}", std::process::id()); assert!(doi_path(&khoa, |_| Some("x".into())).is_err()); let mut k: HKEY = null_mut(); unsafe { assert_eq!(RegCreateKeyExW(HKEY_CURRENT_USER, w(&khoa).as_ptr(), 0, null(), 0, KEY_ALL_ACCESS, null(), &mut k, null_mut()), 0) }
+        let doc = || { let mut s = String::new(); doi_path(&khoa, |p| { s_dat(p); None }).unwrap(); s += &S.lock().unwrap(); s }; static S: std::sync::Mutex<String> = std::sync::Mutex::new(String::new()); fn s_dat(p: &str) { *S.lock().unwrap() = p.into() }
+        assert_eq!(doi_path(&khoa, |p| them_path(p, "C:\\Đề")), Ok(true)); assert_eq!(doc(), "C:\\Đề"); assert_eq!(doi_path(&khoa, |p| them_path(p, "C:\\Đề")), Ok(false));
+        // kieu cu cua gia tri duoc giu
+        let v = w("%A%;b"); unsafe { RegSetValueExW(k, w("Path").as_ptr(), 0, REG_SZ, v.as_ptr() as _, v.len() as u32 * 2) }; doi_path(&khoa, |p| them_path(p, "c")).unwrap(); assert_eq!(doc(), "%A%;b;c"); let mut kieu = 0; unsafe { RegQueryValueExW(k, w("Path").as_ptr(), null(), &mut kieu, null_mut(), null_mut()) }; assert_eq!(kieu, REG_SZ);
+        // kieu la: khong dung vao
+        unsafe { RegSetValueExW(k, w("Path").as_ptr(), 0, REG_DWORD, &7u32 as *const _ as _, 4) }; assert!(doi_path(&khoa, |_| Some("x".into())).is_err()); unsafe { RegCloseKey(k); RegDeleteTreeW(HKEY_CURRENT_USER, w(&khoa).as_ptr()); }
+    }
+    #[test] fn lenh_la_ban_console() {
+        let g = std::env::temp_dir().join(format!("mtn_lenh_{}", std::process::id())); let _ = fs::remove_dir_all(&g); let exe = std::env::current_exe().unwrap(); let d = dat_lenh(&g, &exe).unwrap(); let l = d.join(LENH_EXE); let (a, b) = (fs::read(&exe).unwrap(), fs::read(&l).unwrap()); let khac: Vec<usize> = (0..a.len()).filter(|&i| a[i] != b[i]).collect(); assert!(a.len() == b.len() && khac.len() <= 1);
+        let p = u32::from_le_bytes(b[0x3c..0x40].try_into().unwrap()) as usize; assert_eq!(b[p + 92], 3); let mut c = b.clone(); assert!(doi_kieu(&mut c, 2) && c[p + 92] == 2); assert!(!doi_kieu(&mut b"MZ".to_vec(), 3) && !doi_kieu(&mut vec![0; 200], 3));
+        // cap nhat luc lenh dang chay: van thay duoc
+        fs::write(&l, b"ban cu").unwrap(); { use std::os::windows::fs::OpenOptionsExt; let _h = fs::OpenOptions::new().read(true).share_mode(5).open(&l).unwrap(); dat_lenh(&g, &exe).unwrap(); } assert_eq!(fs::read(&l).unwrap(), b); dat_lenh(&g, &exe).unwrap(); assert_eq!(fs::read_dir(&d).unwrap().count(), 1); fs::remove_dir_all(&g).unwrap();
     }
     #[test] fn doi_ten() {
         let g = std::env::temp_dir().join(format!("mtn_ten_{}", std::process::id())); let _ = fs::remove_dir_all(&g); let ds = [g.join("a"), g.join("b")]; for x in &ds { fs::create_dir_all(x).unwrap() }

@@ -21,7 +21,7 @@ Tải `TDE-Tools-Setup-v….exe` ở mục **Releases**, đóng hết Word rồi
 
 Ngoài ra:
 
-- Nút **Format**: từ file chỉ có câu hỏi (`Câu 1: [TN] ...`, `[DS]`, `[TLN]`, `[TL]`) xếp thành file đúng form Tâm Đức, công thức MathType luôn.
+- Nút **Format**: từ file chỉ có câu hỏi (`Câu 1: [TN] ...`, `[DS]`, `[TLN]`, `[TL]`) xếp thành file theo một trong ba mẫu của Tâm Đức (Soạn sách, Form Tâm Đức, Đề ôn), công thức MathType luôn.
 - Nút **Đánh dấu nguồn**: ghi nguồn đề, ví dụ **(GK2 25-26 THPT Duy Tân)**, vào đầu mỗi câu, tên lấy theo tên file; chọn một nguồn trong danh sách để đổi hoặc xoá hàng loạt.
 - Ngoặc gõ trần `( )`, `[ ]`, `|x|` tự thành khuôn ngoặc MathType, cao theo nội dung.
 - Nút **Theo màu, cỡ chữ**: công thức lấy màu và cỡ chữ đang đặt trong Word.
@@ -67,6 +67,6 @@ Font `khuon/viet0.ttf`, `khuon/viet1.ttf` dựng từ STIX Fonts, theo SIL Open 
 
 Font giao diện `khuon/ui.ttf`, `khuon/ui-dam.ttf` rút gọn từ Montserrat, theo SIL Open Font License 1.1: [khuon/ui-OFL.txt](khuon/ui-OFL.txt).
 
-File mẫu `khuon/form.docx` (logo, băng tên, khung) là của Hệ Thống Giáo Dục Tâm Đức, không thuộc GPL-3.0. Muốn dùng form riêng thì thay file này rồi biên dịch lại.
+Các file mẫu `khuon/form*.docx` (logo, băng tên, khung) là của Hệ Thống Giáo Dục Tâm Đức, không thuộc GPL-3.0. Muốn dùng form riêng thì thay các file này (tách từ file Word mẫu bằng `khuon/tao-form.py`) rồi biên dịch lại.
 
 MathType là nhãn hiệu của Wiris / Design Science; Word là nhãn hiệu của Microsoft. Dự án này không liên kết với các hãng trên.
