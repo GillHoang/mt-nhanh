@@ -54,7 +54,7 @@ fn lenh(b: &[u8]) -> Option<Vec<(u16, &[u8])>> {
 pub fn con_font(b: &[u8]) -> bool { lenh(b).is_some_and(|v| v.iter().any(|(f, d)| *f == 0x2fb && la_font(d).is_some())) }
 
 /// Font ky hieu cua bo Euclid: ngoac, can, dau tru...
-const KY_HIEU: [&[u8]; 4] = [b"Euclid Symbol\0", b"Euclid Extra\0", b"Euclid Math One\0", b"Euclid Math Two\0"];
+const KY_HIEU: [&[u8]; 5] = [b"Wingdings\0", b"Euclid Symbol\0", b"Euclid Extra\0", b"Euclid Math One\0", b"Euclid Math Two\0"];
 /// Cho ghi bang ma (lfCharSet) cua cac font ky hieu MathType de la 1. Tren man hinh va khi in thi khong sao, nhung luc Word xuat PDF no tim font theo so nay: phai la 2 (SYMBOL_CHARSET), khong thi no lay Calibri va mat ngoac
 fn cho_bang_ma(b: &[u8]) -> Vec<usize> {
     let (mut p, mut o) = (40, vec![]); if !b.starts_with(&[0xd7, 0xcd, 0xc6, 0x9a]) { return o; }

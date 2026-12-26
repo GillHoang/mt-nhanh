@@ -4,7 +4,7 @@ Tác giả: **GillHoang (Hoàng Hải Anh)**. Báo lỗi: [Facebook](https://www
 
 ## Cài
 
-Chạy `TDE-Tools-Setup-v2026.12.19.exe`, để nguyên dấu tích **Cài tiếng Việt cho MathType**, bấm **Cài đặt**. Cài cho riêng người dùng, không cần quyền quản trị. Đóng hết Word rồi mở lại. Chưa thấy nút thì có Word chạy ngầm: khởi động lại máy.
+Chạy `TDE-Tools-Setup-v2026.12.20.exe`, để nguyên dấu tích **Cài tiếng Việt cho MathType**, bấm **Cài đặt**. Cài cho riêng người dùng, không cần quyền quản trị. Đóng hết Word rồi mở lại. Chưa thấy nút thì có Word chạy ngầm: khởi động lại máy.
 
 Gỡ: Settings > Apps > TDE Tools > Uninstall. File Word và bản sao lưu được giữ nguyên.
 
@@ -106,6 +106,7 @@ Gõ Unikey Unicode bình thường ngay trong `$...$`, rồi bấm **Chuẩn Euc
 Tự nhận trong cùng một file: TeX (`$..$`, `$$..$$`, `\(..\)`, `\[..\]`; riêng `$$` và `\[` được nằm trên nhiều đoạn liền nhau như khi chép từ web), Equation của Word (Mathpix, web), Equation Editor 3.0, MathType khác font.
 
 - Cần MathType 7 cài trên máy. Cài chỗ khác thì đặt biến `MATHTYPE_DIR`.
+- Ký hiệu TeX nhận được: hàm `\tg`, `\cotg`, `\sup`, `\gcd`, `\pmod`...; phủ định `\nmid`, `\nparallel`, `\not\vdots`, `\not` trước hầu hết ký hiệu; ngoặc `\lfloor`, `\lceil`, `\langle`, `\|a\|`; mũi tên có chữ `\xrightarrow`, `\xleftarrow`, `\xrightleftharpoons`; `\mathbb`, `\mathfrak`, `\begin{split}`, `\begin{equation}` nằm trong `$..$`. `\|` đứng giữa hai tên đường thẳng (`AB \| CD`) là dấu song song, bao quanh một biểu thức là độ dài. Chưa nhận: `\iint`, `\oint` (làm MathType sập), `\hookrightarrow`, `\ce{..}`.
 - Công thức không đọc được sẽ giữ nguyên và được liệt kê trong ô chi tiết. Gõ thiếu dấu `$` đóng cũng được báo. Công thức làm MathType sập thì bị bỏ qua và báo tên, các công thức khác vẫn được sửa.
 - Công thức đã vẽ được nhớ ở `%LOCALAPPDATA%\MTNhanh`; xoá thư mục đó thì lần sau vẽ lại từ đầu. File `nhatky.txt` trong đó ghi giờ, tên file và lỗi, chỉ nằm trên máy bạn.
 - Không chạy song song nhiều lệnh MathType: MathType dùng chung vùng nhớ, ảnh sẽ bị lẫn. Chương trình tự xếp hàng.
@@ -116,7 +117,8 @@ Tự nhận trong cùng một file: TeX (`$..$`, `$$..$$`, `\(..\)`, `\[..\]`; r
 - Tiếng Việt: `src/viet.rs`. MathType chỉ vẽ được bảng mã Tây Âu, nên mỗi chữ Việt nằm ở một ô của font riêng MTNhanhViet / MTNhanhHoa (dựng từ STIX, giấy phép SIL OFL, độ rộng theo Palatino); ảnh trong Word được đổi sang Palatino Linotype. `khuon/tao-font-viet.py` sinh font và `src/bangviet.rs`. Sửa độ rộng thì phải đổi tên font, vì MathType đang mở còn nhớ độ rộng cũ. Cài im lặng không kèm tiếng Việt: `--cai --im --khong-viet`.
 - Chữ gõ thẳng trong MathType: font MTNhanhMong / MTNhanhMongHoa (đứng và nghiêng), dựng bằng `khuon/tao-font-mong.py` từ cmr10, cmti10 (giấy phép BaKoMa). Xem ảnh thử: `cargo test anh_mong -- --ignored`.
 - Cập nhật: `src/capnhat.rs` hỏi các bản phát hành trên GitHub (tag `v<bản>`, đính kèm đúng một file `.exe`; bản nháp, bản thử không tính), không gửi thông tin nào của người dùng, và chỉ chạy file khi mã SHA-256 khớp với mã GitHub công bố. Khi `khuon/khoa-cong.txt` có khoá thì bản mới còn phải có chữ ký (`src/chuky.rs`), cách ký ở README.
-- Ngoặc và màu sửa ngay trên mã MTEF: `src/ngoac.rs`. Màu, cỡ chữ, độ rộng dòng của Word: `src/kieu.rs`. Khuôn `\iint`, `\oint` và `\bigcup` không cận làm MT6.dll sập, đừng thêm.
+- Ngoặc và màu sửa ngay trên mã MTEF: `src/ngoac.rs`. Màu, cỡ chữ, độ rộng dòng của Word: `src/kieu.rs`. Khuôn `\iint`, `\oint`, `\bigcup` và `\coprod` không cận, khuôn một bên của ⌊ ⌈ làm MT6.dll sập, đừng thêm.
+- Ký hiệu ít gặp: bảng trong `src/kyhieu.rs` (lệnh, Unicode, font, ô). Ô và mã lấy từ bảng mã trong MathType.exe, khớp với file `.afm` của bộ Euclid. Ngoặc co giãn dùng mã riêng của MathType, không phải Unicode; sai mã thì nó vẽ `(` mà không báo, nên thêm ngoặc hay khuôn mới phải vẽ thử rồi xem hình.
 - MathType được gọi trong tiến trình con (`--dot`, `src/dot.rs`). Tiến trình con ghi vào file tạm đang vẽ công thức nào, nên khi nó sập thì tiến trình mẹ biết công thức nào gây ra, bỏ riêng công thức đó rồi vẽ tiếp.
 - Ghi chú phát hành: viết `ghi-chu/v<bản>.md`, mở đầu bằng `### Tóm tắt` và 1 đến 3 gạch đầu dòng ngắn (dưới 160 chữ), rồi dùng nguyên file làm nội dung trên Releases: `gh release create v<bản> TDE-Tools-Setup-v<bản>.exe --title "TDE Tools v<bản>" --notes-file ghi-chu/v<bản>.md` (đã bật chữ ký thì đính kèm thêm file `.exe.ky`). Cửa sổ cập nhật lấy đúng phần Tóm tắt này; thiếu file thì `cargo test` báo hỏng. Số bản cách để bắt cập nhật: `BAT_BUOC` trong `src/capnhat.rs`, có tác dụng với máy đang dùng từ 2026.12.15.
 - Cửa sổ chính: `src/cuaso.rs` lo trạng thái và việc bấm, `src/ve.rs` lo màu, font, thẻ bo tròn và phép xếp chỗ. Font và logo dựng bằng `khuon/tao-giao-dien.py`. Bản debug: đặt `TDE_DPI=144` để xem cửa sổ ở 150%.

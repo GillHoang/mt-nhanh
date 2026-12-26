@@ -1,7 +1,7 @@
 //! Go font va co chu bi ep rieng cho tung ky tu: nut Format cua MathType bo qua nhung cho nay.
 use crate::{lo::{ban_ghi, day, so, u16_}, mt::{chuan, PHAN_DAU}};
 
-fn hop(t: &str) -> bool { t.starts_with("Euclid") || t == "Cambria" || crate::viet::FONT.contains(&t) }     // Cambria: hai gach cua dau song song
+fn hop(t: &str) -> bool { t.starts_with("Euclid") || t == "Cambria" || t == "Wingdings" || crate::viet::FONT.contains(&t) }     // Cambria: hai gach cua dau song song; Wingdings: ✓ ★
 
 /// Tra ve (ma da sua hoac None neu khong phai sua, cac ky tu van con font la)
 pub fn sua(m: &[u8]) -> (Option<Vec<u8>>, Vec<char>) { duyet(m).unwrap_or((None, vec![])) }
@@ -57,7 +57,7 @@ mod thu {
         for (k, c, tf) in [(0, 'x', 0x81), (1, 'x', 0x81), (2, 'x', 0x83), (3, 'Q', 0x83), (0, '7', 0x88), (0, ' ', 0x81), (0, '(', 0x82), (0, '\'', 0x82)] {
             assert_eq!(sua(&goi("Arial", k, &[&chu(0x7f, c)])), (Some(goi("Arial", k, &[&chu(tf, c)])), vec![]), "{c} {k}") }
         assert_eq!(sua(&goi("Arial", 0, &[&chu(0x7f, 'x'), &chu(0x7f, 'Ω')])), (None, vec!['Ω']));
-        for ten in ["Euclid Math One", "Cambria", crate::viet::FONT[0]] { assert_eq!(sua(&goi(ten, 0, &[&chu(0x7f, 'x')])), (None, vec![]), "{ten}") }
+        for ten in ["Euclid Math One", "Cambria", "Wingdings", crate::viet::FONT[0]] { assert_eq!(sua(&goi(ten, 0, &[&chu(0x7f, 'x')])), (None, vec![]), "{ten}") }
         assert_eq!(sua(&goi("Arial", 0, &[&chu(0x83, 'x')])), (None, vec![]));
     }
     /// Dau song song: hai gach dung, font la doi ten thanh Cambria va bo dam nghieng
