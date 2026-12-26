@@ -4,14 +4,15 @@ use std::fmt;
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Ma { /// khong can xu ly rieng, cau chu da de hieu
     Khac, DangMo, /// cho ghi file moi dang bi chuong trinh khac giu
-    RaDangMo, ChiDoc, KhongThay, KhongMo, KhongPhaiDocx, FileHong, KhongSaoLuu, SaoLuuLech, ChuaCaiMt, MtBan, /// MathType het phien: moi cong thuc sau cung hong nen dung luon
+    RaDangMo, ChiDoc, KhongThay, KhongMo, KhongPhaiDocx, FileHong, KhongSaoLuu, SaoLuuLech, ChuaCaiMt, MtBan, /// MathType khong khoi dong duoc
+    MtKhongLen, /// MathType het phien: moi cong thuc sau cung hong nen dung luon
     QuaPhien, /// panic trong chuong trinh
     Sap }
 #[derive(Clone, PartialEq, Debug)]
 pub struct Loi { pub ma: Ma, pub chu: String }
 impl Ma {
     /// Ten co dinh cho chuong trinh khac doc (--json)
-    pub fn ten(self) -> &'static str { match self { Ma::DangMo => "dang_mo", Ma::RaDangMo => "ra_dang_mo", Ma::ChuaCaiMt => "chua_cai_mathtype", Ma::MtBan | Ma::QuaPhien => "mathtype_ban", Ma::KhongThay | Ma::KhongMo => "khong_mo_duoc", Ma::KhongPhaiDocx | Ma::FileHong => "file_hong", _ => "khac" } }
+    pub fn ten(self) -> &'static str { match self { Ma::DangMo => "dang_mo", Ma::RaDangMo => "ra_dang_mo", Ma::ChuaCaiMt => "chua_cai_mathtype", Ma::MtKhongLen => "mathtype_khong_len", Ma::MtBan | Ma::QuaPhien => "mathtype_ban", Ma::KhongThay | Ma::KhongMo => "khong_mo_duoc", Ma::KhongPhaiDocx | Ma::FileHong => "file_hong", _ => "khac" } }
 }
 impl Loi { pub fn moi(ma: Ma, chu: impl Into<String>) -> Self { Loi { ma, chu: chu.into() } } }
 impl fmt::Display for Loi { fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result { f.write_str(&self.chu) } }
@@ -33,7 +34,7 @@ mod thu {
         let mut p = fs::metadata(&f).unwrap().permissions(); p.set_readonly(true); fs::set_permissions(&f, p.clone()).unwrap(); la(taicho::doc_rieng(&f).unwrap_err(), Ma::ChiDoc, "File đang bị khóa"); #[allow(clippy::permissions_set_readonly_false)] p.set_readonly(false); fs::set_permissions(&f, p).unwrap();
         la(goi::mo(b"x").err().unwrap(), Ma::KhongPhaiDocx, "Đây không phải file .docx"); la(xml::Cay::doc("<a><b></a>").err().unwrap(), Ma::FileHong, "File Word này bị lỗi"); la(xml::ap_dung("abc", vec![(0, 2, String::new()), (1, 3, String::new())]).unwrap_err(), Ma::FileHong, "File Word này bị lỗi");
         la(crate::an_toan::<(), Loi>(|| panic!("co y")).unwrap_err(), Ma::Sap, "Tâm Đức Education gặp trục trặc"); la("câu dễ hiểu".into(), Ma::Khac, "câu dễ hiểu");
-        for (ma, dau) in [(Ma::ChuaCaiMt, "Máy chưa cài MathType 7"), (Ma::RaDangMo, "x"), (Ma::MtBan, "MathType đang bận"), (Ma::QuaPhien, "MathType đang bận"), (Ma::KhongMo, "Không mở được file"), (Ma::KhongSaoLuu, "Chưa cất được bản cũ"), (Ma::SaoLuuLech, "Bản cũ cất chưa đúng")] { la(Loi::moi(ma, "x"), ma, dau) }
+        for (ma, dau) in [(Ma::ChuaCaiMt, "Máy chưa cài MathType 7"), (Ma::RaDangMo, "x"), (Ma::MtBan, "MathType đang bận"), (Ma::QuaPhien, "MathType đang bận"), (Ma::MtKhongLen, "MathType không khởi động được"), (Ma::KhongMo, "Không mở được file"), (Ma::KhongSaoLuu, "Chưa cất được bản cũ"), (Ma::SaoLuuLech, "Bản cũ cất chưa đúng")] { la(Loi::moi(ma, "x"), ma, dau) }
         fs::remove_dir_all(&g).unwrap();
     }
 }

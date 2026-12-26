@@ -1,5 +1,5 @@
 //! Goi MT6.dll cua MathType de ap font Euclid 12 va ve anh. MathType giu kich thuoc trong vung nho chung ca may nen phai ve tuan tu.
-use std::{cell::OnceCell, collections::HashMap, ffi::{c_char, c_void, CString}, fs, io::{Read, Write}, path::{Path, PathBuf}};
+use std::{cell::OnceCell, collections::HashMap, ffi::{c_char, c_void, CString}, fs, io::{Read, Write}, path::{Path, PathBuf}, time::{Duration, Instant}};
 
 #[repr(C)] #[derive(Default)]
 struct Dims([i32; 5]);
@@ -74,13 +74,57 @@ fn bo_roi() -> Vec<u32> {
         ds.into_iter().filter(|&(p, me)| !thay.contains(&p) && sinh(p).is_some_and(|t| !song.contains(&me) || sinh(me).is_some_and(|m| m > t))).map(|x| x.0).collect()
     }
 }
+fn tat(v: impl IntoIterator<Item = u32>) {
+    use windows_sys::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE};
+    for p in v { unsafe { let h = OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, 0, p) as *mut c_void; if !h.is_null() { TerminateProcess(h as _, 1); WaitForSingleObject(h, 3000); CloseHandle(h); } } }
+}
+/// Cua so an MathType dung de nhan lenh. MT6.dll tim dung cua so nay, khong thay thi tu mo MathType
+const CUA_SO: &str = "DSI_RPC_Server";
+fn co_cua_so(ten: &str) -> bool { use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowExW, HWND_MESSAGE}; unsafe { !FindWindowExW(HWND_MESSAGE, std::ptr::null_mut(), std::ptr::null(), w(ten).as_ptr()).is_null() } }
+/// MathType duoc khoi dong lau toi chung nay
+const LEN_LAU: Duration = Duration::from_secs(60);
+/// MathType treo thi MT6.dll cho 10 giay roi sap, nen qua chung nay la chac chan ket
+const THU_LAU: u64 = 15;
+#[derive(Debug, PartialEq)]
+enum Len { Duoc, Tat(u32), Lau }
+/// Cho toi khi xong() dung. p (0: khong co) da thoat thi cho them mot chut: no co the vua giao viec cho MathType khac
+fn cho_len(p: *mut c_void, lau: Duration, xong: impl Fn() -> bool) -> Len {
+    use windows_sys::Win32::System::Threading::GetExitCodeProcess; let t = Instant::now(); let mut thoat: Option<Instant> = None;
+    loop {
+        if xong() { return Len::Duoc; }
+        if !p.is_null() && thoat.is_none() && unsafe { WaitForSingleObject(p, 0) } == 0 { thoat = Some(Instant::now()) }
+        if thoat.is_some_and(|x| x.elapsed() >= Duration::from_secs(2).min(lau)) { let mut m = 0; unsafe { GetExitCodeProcess(p as _, &mut m); } return Len::Tat(m); }
+        if t.elapsed() >= lau { return Len::Lau; } std::thread::sleep(Duration::from_millis(50));
+    }
+}
+/// Mo chuong trinh, khong cho no giu ong noi cua minh (giu thi cua so chinh cho mai khong thay het chu). Tra ve (tien trinh, so) hoac ma loi Windows
+fn mo_rieng(lenh: &str) -> Result<(*mut c_void, u32), u32> {
+    use windows_sys::Win32::{Foundation::GetLastError, System::Threading::{CreateProcessW, PROCESS_INFORMATION, STARTUPINFOW}};
+    unsafe {
+        let mut s: STARTUPINFOW = std::mem::zeroed(); s.cb = std::mem::size_of::<STARTUPINFOW>() as u32; let mut p: PROCESS_INFORMATION = std::mem::zeroed(); let mut l = w(lenh);
+        if CreateProcessW(std::ptr::null(), l.as_mut_ptr(), std::ptr::null(), std::ptr::null(), 0, 0, std::ptr::null(), std::ptr::null(), &s, &mut p) == 0 { return Err(GetLastError()); }
+        CloseHandle(p.hThread as _); Ok((p.hProcess as _, p.dwProcessId))
+    }
+}
+/// Mo MathType san truoc khi goi MT6.dll. De MT6.dll tu mo thi no chi cho 10 giay, may cham la bao ma -2, va lan chay sau lai tat ngang MathType dang mo do
+fn mo_san() -> Result<(), Loi> {
+    let exe = thu_muc().join("MathType.exe"); if co_cua_so(CUA_SO) || !exe.exists() { return Ok(()); }
+    let hong = |s: String| Err(Loi::moi(Ma::MtKhongLen, s)); noi(Tin::Tien("Đang chờ MathType khởi động...".into()));
+    for lan in 0.. {
+        let (h, so) = match mo_rieng(&format!("\"{}\" -mtrpc", exe.display())) { Ok(x) => x, Err(m) => return hong(format!("Windows không mở được MathType (mã {m})")) };
+        let k = cho_len(h, LEN_LAU, || co_cua_so(CUA_SO)); if k == Len::Lau { tat([so]) } unsafe { CloseHandle(h); }
+        // MathType bo roi tu lan truoc co the dang chan cai moi: don roi thu lai mot lan
+        let cu = if k == Len::Duoc { return Ok(()) } else { bo_roi() }; if lan > 0 || cu.is_empty() { return hong(match k { Len::Tat(m) => format!("MathType mở lên rồi tự tắt (mã {m:#x})"), _ => format!("MathType khởi động quá {} giây chưa xong", LEN_LAU.as_secs()) }); }
+        tat(cu);
+    }
+    unreachable!()
+}
 /// MathType bo roi ma ket thi moi lan ve deu treo 10 giay roi sap trong MT6.dll: cho tien trinh con noi thu, hong moi tat no
 fn go_ket() {
     let v = bo_roi(); if v.is_empty() { return; } let Ok(exe) = std::env::current_exe() else { return };
     use std::os::windows::process::CommandExt; let Ok(mut c) = std::process::Command::new(exe).arg("--thu-mt").creation_flags(0x0800_0000).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn() else { return };
-    let t = std::time::Instant::now(); while t.elapsed().as_secs() < 4 { match c.try_wait() { Ok(Some(m)) if m.success() => return, Ok(None) => std::thread::sleep(std::time::Duration::from_millis(30)), _ => break } } let _ = c.kill(); let _ = c.wait();
-    use windows_sys::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE};
-    for p in bo_roi().into_iter().filter(|p| v.contains(p)) { unsafe { let h = OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, 0, p) as *mut c_void; if !h.is_null() { TerminateProcess(h as _, 1); WaitForSingleObject(h, 3000); CloseHandle(h); } } }
+    let t = std::time::Instant::now(); while t.elapsed().as_secs() < THU_LAU { match c.try_wait() { Ok(Some(m)) if m.success() => return, Ok(None) => std::thread::sleep(std::time::Duration::from_millis(30)), _ => break } } let _ = c.kill(); let _ = c.wait();
+    tat(bo_roi().into_iter().filter(|p| v.contains(p)));
 }
 
 impl May {
@@ -100,7 +144,7 @@ impl May {
             m.eqn = std::mem::transmute::<*mut c_void, FEqn>(m.ham("MTXFormEqn")?);
             m.dim = std::mem::transmute::<*mut c_void, _>(m.ham("MTGetLastDimension")?);
             let noi: unsafe extern "system" fn(i16, i16) -> i32 = std::mem::transmute(m.ham("MTAPIConnect")?);
-            if !thu { go_ket() }
+            if !thu { mo_san()?; go_ket(); mo_san()? }
             let r = noi(0, 30);
             if r != 0 { return Err(ban(format!("Không kết nối được MathType (mã {r})"))); }
             m.noi = true;
@@ -108,6 +152,7 @@ impl May {
             let f = file_font(); let f = if f.to_string_lossy().is_ascii() { f } else { ten_ngan(&f).unwrap_or(f) }; let f = CString::new(f.to_string_lossy().as_bytes()).map_err(|e| e.to_string())?;
             let n = doc(f.as_ptr(), std::ptr::null_mut(), 0);
             if n == -12 { return Err(Loi::moi(Ma::QuaPhien, QUA_PHIEN)); }
+            if matches!(n, -2 | -6) { return Err(Loi::moi(Ma::MtKhongLen, format!("MathType không khởi động được (mã {n})"))); }
             if n < 0 { return Err(ban(format!("MathType không đọc được bộ font Euclid 12 (mã {n})"))); }
             let dai = i16::try_from(n + 10).map_err(|_| ban(format!("bộ font Euclid 12 dài lạ ({n})")))?; let mut b = vec![0u8; dai as usize];
             doc(f.as_ptr(), b.as_mut_ptr(), dai);
@@ -249,6 +294,18 @@ mod thu {
         let n = std::thread::spawn(move || { let _k = cho_khoa(&t, 0).unwrap(); a.0.send(()).unwrap(); let _ = b.1.recv(); }); a.1.recv().unwrap();
         let (x, y) = std::sync::mpsc::channel(); let t = ten.clone(); std::thread::spawn(move || x.send(cho_khoa(&t, 50).err()).unwrap()); let e = y.recv_timeout(std::time::Duration::from_secs(5)); b.0.send(()).unwrap(); n.join().unwrap();
         assert!(crate::loinoi::ca_file(&e.expect("cho mai khong ve").expect("khong bao loi")).starts_with("MathType đang bận")); assert!(cho_khoa(&ten, 50).is_ok());
+    }
+    /// MathType khoi dong cham van duoc cho; tu tat hoac cho mai khong len thi noi dung la vi sao
+    #[test] fn cho_mathtype_len() {
+        let giay = |x: f32| Duration::from_secs_f32(x); let (cham, _) = mo_rieng("ping -n 30 127.0.0.1").unwrap(); let t = Instant::now(); let sau = |x: f32| move || t.elapsed() >= giay(x);
+        assert_eq!(cho_len(cham, giay(20.0), sau(1.0)), Len::Duoc); assert_eq!(cho_len(cham, giay(0.3), || false), Len::Lau); unsafe { windows_sys::Win32::System::Threading::TerminateProcess(cham as _, 9); CloseHandle(cham); }
+        let (tat, _) = mo_rieng("cmd /c exit 7").unwrap(); assert_eq!(cho_len(tat, giay(20.0), || false), Len::Tat(7)); let t = Instant::now(); assert_eq!(cho_len(tat, giay(20.0), move || t.elapsed() >= giay(0.5)), Len::Duoc); unsafe { CloseHandle(tat); }
+        assert!(matches!(mo_rieng("\"C:\\khong\\co.exe\" -mtrpc"), Err(2 | 3)));
+    }
+    /// Tim duoc cua so nhan lenh theo ten, ke ca khi no la cua so an
+    #[test] fn tim_cua_so() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, HWND_MESSAGE}; let ten = format!("TamDucCuaSo{}", std::process::id()); assert!(!co_cua_so(&ten)); let n = std::ptr::null_mut();
+        unsafe { let h = CreateWindowExW(0, w("STATIC").as_ptr(), w(&ten).as_ptr(), 0, 0, 0, 0, 0, HWND_MESSAGE, n, n, std::ptr::null()); assert!(!h.is_null() && co_cua_so(&ten)); DestroyWindow(h); } assert!(!co_cua_so(&ten));
     }
     fn anh(k: u8) -> Anh { Anh { mtef: vec![k; 30], wmf: vec![k; 90], dims: [k as i32, 2, 3] } }
     fn co(k: &Kho, e: u8) -> bool { k.lay(&[e]).is_some_and(|a| a.mtef == vec![e; 30] && a.wmf == vec![e; 90] && a.dims[0] == e as i32) }

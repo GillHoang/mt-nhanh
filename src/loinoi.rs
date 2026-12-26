@@ -36,6 +36,8 @@ pub fn ca_file(e: &Loi) -> String {
         Ma::ChuaCaiMt => "Máy chưa cài MathType 7. Hãy cài MathType 7 rồi thử lại.".into(),
         Ma::Sap => { let ma = e.chu.split_once('(').and_then(|x| x.1.split_once(')')).map_or("", |x| x.0); format!("Tâm Đức Education gặp trục trặc với file này. Hãy bấm \"Báo lỗi qua Facebook\" và gửi kèm file. Mã lỗi: {ma}") }
         Ma::MtBan | Ma::QuaPhien => "MathType đang bận hoặc bị treo. Hãy lưu bài, đóng hết Word và MathType rồi thử lại. Vẫn bị thì khởi động lại máy.".into(),
+        Ma::MtKhongLen if e.chu.contains("(mã 740)") => "MathType không khởi động được vì đang đặt chạy quyền quản trị. Hãy bấm chuột phải vào MathType.exe, chọn Properties, Compatibility, bỏ dấu \"Run this program as an administrator\" rồi thử lại.".into(),
+        Ma::MtKhongLen => "MathType không khởi động được. Hãy mở thử MathType từ menu Start: hiện hộp thoại thì làm theo, không mở được thì khởi động lại máy hoặc cài lại MathType rồi thử lại.".into(),
         Ma::FileHong => "File Word này bị lỗi. Hãy mở bằng Word, lưu thành file mới (Save As) rồi thử lại.".into(),
         Ma::KhongMo => "Không mở được file này. Hãy xem file còn ở chỗ cũ không rồi thử lại.".into(),
         Ma::KhongSaoLuu => "Chưa cất được bản cũ nên không sửa file. Hãy xem ổ đĩa còn chỗ trống không rồi thử lại.".into(),

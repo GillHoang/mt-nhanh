@@ -46,7 +46,7 @@ impl Ket {
         for l in s.lines() { let (a, b) = l.split_once(' ').unwrap_or((l, "")); match a {
             "V" => k.dang = b.split(' ').map(|x| x.to_string()).collect(), "X" => k.dang.clear(), "T" => k.da_thu = true,
             "L" => if let Some((m, c)) = b.split_once(' ') { k.loi.push((m.into(), c.into())) },
-            "H" => if let Some((m, c)) = b.split_once(' ') { let ma = [Ma::ChuaCaiMt, Ma::MtBan, Ma::QuaPhien, Ma::Sap, Ma::KhongMo, Ma::FileHong].into_iter().find(|x| format!("{x:?}") == m).unwrap_or(Ma::Khac); k.hong = Some(Loi::moi(ma, c)) },
+            "H" => if let Some((m, c)) = b.split_once(' ') { let ma = [Ma::ChuaCaiMt, Ma::MtBan, Ma::MtKhongLen, Ma::QuaPhien, Ma::Sap, Ma::KhongMo, Ma::FileHong].into_iter().find(|x| format!("{x:?}") == m).unwrap_or(Ma::Khac); k.hong = Some(Loi::moi(ma, c)) },
             _ => {} } }
         k
     }
@@ -111,6 +111,6 @@ mod thu {
     /// MathType hong han thi bao, khong do loi cho tung cong thuc
     #[test] fn mathtype_hong_han() { let (r, _, s) = chay(200, &[], &[], true); assert!(r.unwrap_err().chu.contains("MathType dừng giữa chừng")); assert!(s < 5, "{s}"); }
     #[test] fn loi_ca_dot_giu_dung_ma() {
-        for ma in [Ma::ChuaCaiMt, Ma::MtBan, Ma::QuaPhien] { let mut lan = 0; let e = dieu_phoi(|| vec!["a".into()], |_| { lan += 1; Ok((false, Ket::doc(&format!("V a\nX\nH {ma:?} câu báo\n")))) }).unwrap_err(); assert_eq!((e, lan), (Loi::moi(ma, "câu báo"), 1)); }
+        for ma in [Ma::ChuaCaiMt, Ma::MtBan, Ma::MtKhongLen, Ma::QuaPhien] { let mut lan = 0; let e = dieu_phoi(|| vec!["a".into()], |_| { lan += 1; Ok((false, Ket::doc(&format!("V a\nX\nH {ma:?} câu báo\n")))) }).unwrap_err(); assert_eq!((e, lan), (Loi::moi(ma, "câu báo"), 1)); }
     }
 }
