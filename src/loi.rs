@@ -27,7 +27,7 @@ mod thu {
         { let _h = fs::OpenOptions::new().read(true).share_mode(1).open(&f).unwrap(); let e = taicho::doc_rieng(&f).unwrap_err(); assert!(ca_file(&e).ends_with(". Hãy đóng file rồi bấm Sửa lại.") && !ca_file(&e).contains(',')); la(e, Ma::DangMo, "File đang mở"); }
         let mut p = fs::metadata(&f).unwrap().permissions(); p.set_readonly(true); fs::set_permissions(&f, p.clone()).unwrap(); la(taicho::doc_rieng(&f).unwrap_err(), Ma::ChiDoc, "File đang bị khóa"); #[allow(clippy::permissions_set_readonly_false)] p.set_readonly(false); fs::set_permissions(&f, p).unwrap();
         la(goi::mo(b"x").err().unwrap(), Ma::KhongPhaiDocx, "Đây không phải file .docx"); la(xml::Cay::doc("<a><b></a>").err().unwrap(), Ma::FileHong, "File Word này bị lỗi"); la(xml::ap_dung("abc", vec![(0, 2, String::new()), (1, 3, String::new())]).unwrap_err(), Ma::FileHong, "File Word này bị lỗi");
-        la(crate::an_toan::<(), Loi>(|| panic!("co y")).unwrap_err(), Ma::Sap, "TDE Tools gặp trục trặc"); la("câu dễ hiểu".into(), Ma::Khac, "câu dễ hiểu");
+        la(crate::an_toan::<(), Loi>(|| panic!("co y")).unwrap_err(), Ma::Sap, "Tâm Đức Education gặp trục trặc"); la("câu dễ hiểu".into(), Ma::Khac, "câu dễ hiểu");
         for (ma, dau) in [(Ma::ChuaCaiMt, "Máy chưa cài MathType 7"), (Ma::MtBan, "MathType đang bận"), (Ma::QuaPhien, "MathType đang bận"), (Ma::KhongMo, "Không mở được file"), (Ma::KhongSaoLuu, "Chưa cất được bản cũ"), (Ma::SaoLuuLech, "Bản cũ cất chưa đúng")] { la(Loi::moi(ma, "x"), ma, dau) }
         fs::remove_dir_all(&g).unwrap();
     }

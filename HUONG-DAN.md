@@ -90,7 +90,7 @@ Gõ Unikey Unicode bình thường ngay trong `$...$`, rồi bấm **Chuẩn Euc
 
 ## Sửa nhiều file một lúc
 
-1. Mở **TDE Tools** ở Desktop, kéo file `.docx` hoặc cả thư mục vào (hoặc bấm **Thêm file...**).
+1. Mở **TDE Tools** ở Desktop (cửa sổ mang tên **Tâm Đức Education**), kéo file `.docx` hoặc cả thư mục vào (hoặc bấm **Thêm file...**).
 2. Bấm **Sửa**. Mọi công thức ra MathType, font Euclid 12, sửa thẳng vào file đó.
 
 - Bản gốc được chép vào thư mục `Sao lưu MathType` nằm cạnh file, tên kèm ngày giờ, trước khi sửa. Không sao lưu được thì không sửa.

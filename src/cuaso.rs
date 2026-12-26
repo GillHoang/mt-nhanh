@@ -45,6 +45,8 @@ static DANG_TAI: AtomicBool = AtomicBool::new(false);
 /// Ban dang dung qua cu nhung cap nhat khong duoc: cho dung tam trong lan mo nay
 static TAM: AtomicBool = AtomicBool::new(false);
 
+/// Ten hien trong cua so va hop thong bao. Loi tat o Desktop, muc go cai dat va bo cai van ten TDE Tools
+pub const TEN: &str = "Tâm Đức Education";
 /// Tac gia va cho bao loi, hien o cua so chinh, bo cai, muc go cai dat
 pub const TAC_GIA: &str = "GillHoang (Hoàng Hải Anh)";
 pub const BAO_LOI: &str = "https://www.facebook.com/gdtamduc.gillhoang";
@@ -54,7 +56,7 @@ unsafe fn con(h: HWND, i: usize) -> HWND { GetDlgItem(h, i as i32) }
 unsafe fn dat(h: HWND, i: usize, s: &str) { SetWindowTextW(con(h, i), w(s).as_ptr()); }
 /// Nhu dat, chu khong doi thi thoi de khoi nhay
 unsafe fn dat_moi(h: HWND, i: usize, s: &str) { if doc_o(h, i) != s { dat(h, i, s) } }
-unsafe fn hoi(h: HWND, s: &str, k: u32) -> i32 { MessageBoxW(h, w(s).as_ptr(), w("TDE Tools").as_ptr(), k) }
+unsafe fn hoi(h: HWND, s: &str, k: u32) -> i32 { MessageBoxW(h, w(s).as_ptr(), w(TEN).as_ptr(), k) }
 
 unsafe fn o_chu(b: HWND, dong: usize, cot: i32, s: &str, them: bool) {
     let mut t = w(s); let mut i: LVITEMW = std::mem::zeroed(); i.mask = LVIF_TEXT; i.iItem = dong as i32; i.iSubItem = cot; i.pszText = t.as_mut_ptr();
@@ -154,7 +156,7 @@ unsafe fn menu(h: HWND, dong: Option<usize>, x: i32, y: i32, k: u32) {
     let m = CreatePopupMenu(); let them = |i: usize, s: &str, duoc: bool| { AppendMenuW(m, MF_STRING | if duoc { 0 } else { MF_GRAYED }, i, w(s).as_ptr()); }; let ke = || { AppendMenuW(m, MF_SEPARATOR, 0, null()); };
     let (sl, co) = { let d = giu(&DS); (d.iter().any(|m| m.sl.is_some()), !d.is_empty()) }; them(MO, "Mở trong Word", file_mo(h, None).is_some());
     if dong.is_some() { them(XCT, if CT_DONG.load(SeqCst) == dong.map_or(-1, |i| i as isize) { "Ẩn chi tiết" } else { "Xem chi tiết" }, true) } them(SL, "Mở bản sao lưu", sl);
-    if dong.is_none() { them(XOA, "Xoá danh sách", co && !CHAY.load(SeqCst)); ke(); them(BL, "Báo lỗi qua Facebook", true); ke(); them(0, &format!("TDE Tools v{}", crate::caidat::BAN), false); them(0, &format!("Tác giả: {TAC_GIA}"), false) }
+    if dong.is_none() { them(XOA, "Xoá danh sách", co && !CHAY.load(SeqCst)); ke(); them(BL, "Báo lỗi qua Facebook", true); ke(); them(0, &format!("{TEN} v{}", crate::caidat::BAN), false); them(0, &format!("Tác giả: {TAC_GIA}"), false) }
     TrackPopupMenu(m, k | TPM_RIGHTBUTTON, x, y, 0, h, null()); DestroyMenu(m);
 }
 
@@ -244,14 +246,14 @@ fn tai_moi(h: HWND) {
     unsafe { EnableWindow(con(h, CN), 0); dat(h, CN, "Đang tải...") } let h = h as isize;
     std::thread::spawn(move || { let r = crate::capnhat::lay(&m, |a, b| if b > 0 { unsafe { PostMessageW(h as HWND, M_TAI, a * 100 / b, 0); } }); *giu(&TAI) = Some(r); unsafe { PostMessageW(h as HWND, M_CAI, 0, 0); } });
 }
-unsafe fn ten_nut_moi(h: HWND) { if let Some(m) = &*giu(&MOI) { dat(h, MC, &format!("Đã có TDE Tools bản {}", m.ban)); dat(h, CN, "Cập nhật") } EnableWindow(con(h, CN), 1); CO_MOI.store(true, SeqCst); xep(h, false) }
+unsafe fn ten_nut_moi(h: HWND) { if let Some(m) = &*giu(&MOI) { dat(h, MC, &format!("Đã có bản mới: {}", m.ban)); dat(h, CN, "Cập nhật") } EnableWindow(con(h, CN), 1); CO_MOI.store(true, SeqCst); xep(h, false) }
 
 fn co_gi(m: &crate::capnhat::Moi) -> String { if m.tt.is_empty() { String::new() } else { format!("Có gì mới:\n{}\n\n", m.tt.iter().map(|x| format!("•  {x}")).collect::<Vec<_>>().join("\n")) } }
 /// (tieu de, noi dung, nut thu hai). tam: da thu cap nhat ma khong duoc, cho dung tam
 fn loi_moi(m: &crate::capnhat::Moi, tam: bool) -> (String, String, &'static str) {
     let duoi = format!("{}Chương trình sẽ tự tải và tự cài. Hãy lưu và đóng hết Word trước khi cập nhật.", co_gi(m)); let ban = crate::caidat::BAN;
     if m.ep() { (format!("Cần cập nhật lên bản {} để dùng tiếp", m.ban), format!("Bạn đang dùng bản {ban}, đã cũ {} bản.\n\n{duoi}", m.cach), if tam { "Dùng tạm bản cũ" } else { "Thoát" }) }
-    else { (format!("Đã có TDE Tools bản mới: {}", m.ban), format!("Bạn đang dùng bản {ban}.\n\n{duoi}"), "Để sau") }
+    else { (format!("Đã có {TEN} bản mới: {}", m.ban), format!("Bạn đang dùng bản {ban}.\n\n{duoi}"), "Để sau") }
 }
 /// Dang phai cap nhat moi cho dung tiep
 fn phai_moi() -> bool { !TAM.load(SeqCst) && giu(&MOI).as_ref().is_some_and(|m| m.ep()) }
@@ -297,7 +299,7 @@ unsafe extern "system" fn xu_ly(h: HWND, m: u32, a: WPARAM, b: LPARAM) -> LRESUL
         WM_CREATE => {
             let nut = WS_TABSTOP | BS_PUSHBUTTON as u32; let gat = WS_TABSTOP | BS_AUTOCHECKBOX as u32; const SS_CENTER: u32 = 1; const SS_NOPREFIX: u32 = 0x80; const SS_ENDELLIPSIS: u32 = 0x4000; let dong = SS_NOPREFIX | SS_ENDELLIPSIS;
             // thu tu nay la thu tu phim Tab
-            for (i, lop, t, kieu, f) in [(TUA, "STATIC", "TDE Tools", dong, F::Tua), (TT, "STATIC", "", dong, F::Thuong), (THEM, "BUTTON", "Thêm file", nut, F::Nut), (BA, "BUTTON", "Thêm lựa chọn", nut, F::Nut), (MC, "STATIC", "", dong, F::Ten), (CN, "BUTTON", "Cập nhật", nut, F::Nut),
+            for (i, lop, t, kieu, f) in [(TUA, "STATIC", TEN, dong, F::Tua), (TT, "STATIC", "", dong, F::Thuong), (THEM, "BUTTON", "Thêm file", nut, F::Nut), (BA, "BUTTON", "Thêm lựa chọn", nut, F::Nut), (MC, "STATIC", "", dong, F::Ten), (CN, "BUTTON", "Cập nhật", nut, F::Nut),
                 (BANG, "SysListView32", "", WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOCOLUMNHEADER, F::Thuong), (KEO, "STATIC", "", dong | SS_CENTER, F::Thuong), (CT, "EDIT", "", WS_TABSTOP | WS_VSCROLL | (ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL) as u32, F::Nho),
                 (FM, "BUTTON", "Xếp theo form Tâm Đức", gat, F::Ten), (NC, "BUTTON", "Ghi nguồn đề", gat, F::Ten), (NL, "STATIC", "", dong, F::Nho), (NG, "EDIT", "", WS_TABSTOP | ES_AUTOHSCROLL as u32, F::Thuong), (TH, "BUTTON", "Chọn tất cả", nut, F::Nut),
                 (CHAN, "STATIC", "Bản cũ luôn được cất lại trước khi sửa", dong, F::Nho), (SUA, "BUTTON", "Sửa", WS_TABSTOP | BS_DEFPUSHBUTTON as u32, F::Nut)] {
@@ -390,7 +392,7 @@ unsafe extern "system" fn bam_link(_: HWND, m: u32, _: WPARAM, _: LPARAM, _: isi
 /// Hop thoai cai dat co o danh dau. None: khong cai
 pub fn hoi_cai(tua: &str, s: &str, o: &str, tich: bool) -> Option<bool> {
     use windows_sys::Win32::UI::Controls::*;
-    let (t, a, b, c) = (w("TDE Tools"), w(tua), w(s), w(o)); let cai = w("Cài đặt"); let chan = w(&format!("Tác giả: {TAC_GIA}. <a href=\"fb\">Báo lỗi qua Facebook</a>")); let nut = [TASKDIALOG_BUTTON { nButtonID: 100, pszButtonText: cai.as_ptr() }]; let (mut n, mut v) = (0, 0);
+    let (t, a, b, c) = (w(TEN), w(tua), w(s), w(o)); let cai = w("Cài đặt"); let chan = w(&format!("Tác giả: {TAC_GIA}. <a href=\"fb\">Báo lỗi qua Facebook</a>")); let nut = [TASKDIALOG_BUTTON { nButtonID: 100, pszButtonText: cai.as_ptr() }]; let (mut n, mut v) = (0, 0);
     let mut d: TASKDIALOGCONFIG = unsafe { std::mem::zeroed() };
     d.cbSize = std::mem::size_of::<TASKDIALOGCONFIG>() as u32; d.pszFooter = chan.as_ptr(); d.pfCallback = Some(bam_link); d.dwFlags = TDF_ENABLE_HYPERLINKS | TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT | if tich { TDF_VERIFICATION_FLAG_CHECKED } else { 0 }; d.dwCommonButtons = TDCBF_CANCEL_BUTTON;
     d.pszWindowTitle = t.as_ptr(); d.pszMainInstruction = a.as_ptr(); d.pszContent = b.as_ptr(); d.pszVerificationText = c.as_ptr(); d.cButtons = 1; d.pButtons = nut.as_ptr(); d.nDefaultButton = 100;
@@ -401,7 +403,7 @@ pub fn hoi_cai(tua: &str, s: &str, o: &str, tich: bool) -> Option<bool> {
 fn hop(h: HWND, tua: &str, than: &str, nut: &[&str], hinh: windows_sys::core::PCWSTR, chan: &str) -> usize {
     unsafe extern "system" fn len_truoc(h: HWND, m: u32, _: WPARAM, _: LPARAM, _: isize) -> i32 { if m == TDN_CREATED as u32 { SetForegroundWindow(h); } 0 }
     let chu: Vec<_> = nut.iter().map(|x| w(x)).collect(); let ds: Vec<_> = chu.iter().enumerate().map(|(i, x)| TASKDIALOG_BUTTON { nButtonID: 100 + i as i32, pszButtonText: x.as_ptr() }).collect();
-    let (t, a, b, c) = (w("TDE Tools"), w(tua), w(than), w(chan)); let mut n = 0; let mut d: TASKDIALOGCONFIG = unsafe { std::mem::zeroed() };
+    let (t, a, b, c) = (w(TEN), w(tua), w(than), w(chan)); let mut n = 0; let mut d: TASKDIALOGCONFIG = unsafe { std::mem::zeroed() };
     d.cbSize = std::mem::size_of::<TASKDIALOGCONFIG>() as u32; d.hwndParent = h; d.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT | TDF_POSITION_RELATIVE_TO_WINDOW; d.pfCallback = Some(len_truoc);
     d.pszWindowTitle = t.as_ptr(); d.pszMainInstruction = a.as_ptr(); d.pszContent = b.as_ptr(); if !chan.is_empty() { d.pszFooter = c.as_ptr() } d.Anonymous1.pszMainIcon = hinh; d.cButtons = ds.len() as u32; d.pButtons = ds.as_ptr(); d.nDefaultButton = 100;
     if unsafe { TaskDialogIndirect(&d, &mut n, std::ptr::null_mut(), std::ptr::null_mut()) } < 0 { let k = if nut.len() > 1 { MB_OKCANCEL } else { MB_OK }; return if hoi_chung(&format!("{tua}\n\n{than}"), k) == IDOK { 0 } else { nut.len() - 1 }; }
@@ -409,8 +411,8 @@ fn hop(h: HWND, tua: &str, than: &str, nut: &[&str], hinh: windows_sys::core::PC
 }
 /// Dang o trong Word thi khong chan viec dang lam, chi nhac va mo giup cua so chinh
 fn nhac_word(h: HWND) {
-    let Some(m) = crate::capnhat::nhac() else { return }; let (a, b) = if m.ep() { (format!("TDE Tools đã cũ {} bản, cần cập nhật", m.cach), "Hãy cập nhật sớm: lần tới mở TDE Tools ở Desktop sẽ phải cập nhật mới dùng tiếp được.") } else { (format!("Đã có TDE Tools bản mới: {}", m.ban), "Khi nào rảnh hãy cập nhật.") };
-    if hop(h, &a, &format!("{}{b} Nhớ lưu và đóng hết Word trước khi cập nhật.", co_gi(&m)), &["Mở TDE Tools", "Để sau"], if m.ep() { TD_WARNING_ICON } else { TD_INFORMATION_ICON }, "") == 0 { if let Ok(x) = std::env::current_exe() { let _ = Command::new(x).spawn(); } }
+    let Some(m) = crate::capnhat::nhac() else { return }; let (a, b) = if m.ep() { (format!("{TEN} đã cũ {} bản, cần cập nhật", m.cach), "Hãy cập nhật sớm: lần tới mở TDE Tools ở Desktop sẽ phải cập nhật mới dùng tiếp được.") } else { (format!("Đã có {TEN} bản mới: {}", m.ban), "Khi nào rảnh hãy cập nhật.") };
+    if hop(h, &a, &format!("{}{b} Nhớ lưu và đóng hết Word trước khi cập nhật.", co_gi(&m)), &[&format!("Mở {TEN}"), "Để sau"], if m.ep() { TD_WARNING_ICON } else { TD_INFORMATION_ICON }, "") == 0 { if let Ok(x) = std::env::current_exe() { let _ = Command::new(x).spawn(); } }
 }
 
 /// Ghi ket qua cho lan goi --ket-qua. false: file bi loi hoac khong ghi duoc, phai bao ngay
@@ -474,7 +476,7 @@ pub fn hoi_nguon(f: &Path) -> i32 {
     unsafe {
         let ten = w("TDENguon"); let hi = GetModuleHandleW(null()); let mut c: WNDCLASSW = std::mem::zeroed(); c.lpfnWndProc = Some(xu_nguon); c.hInstance = hi; c.lpszClassName = ten.as_ptr(); c.hbrBackground = (COLOR_BTNFACE + 1) as usize as HBRUSH; c.hCursor = LoadCursorW(std::ptr::null_mut(), IDC_ARROW); c.hIcon = LoadIconW(hi, 1 as _); RegisterClassW(&c);
         let kieu = WS_CAPTION | WS_SYSMENU; let mut r = RECT { left: 0, top: 0, right: px(520), bottom: px(222) }; AdjustWindowRect(&mut r, kieu, 0); let (rw, rh) = (r.right - r.left, r.bottom - r.top);
-        let h = CreateWindowExW(WS_EX_TOPMOST, ten.as_ptr(), w("TDE Tools: đánh dấu nguồn").as_ptr(), kieu, (GetSystemMetrics(SM_CXSCREEN) - rw) / 2, (GetSystemMetrics(SM_CYSCREEN) - rh) / 2, rw, rh, std::ptr::null_mut(), std::ptr::null_mut(), hi, null()); if h.is_null() { return 1; }
+        let h = CreateWindowExW(WS_EX_TOPMOST, ten.as_ptr(), w(&format!("{TEN}: đánh dấu nguồn")).as_ptr(), kieu, (GetSystemMetrics(SM_CXSCREEN) - rw) / 2, (GetSystemMetrics(SM_CYSCREEN) - rh) / 2, rw, rh, std::ptr::null_mut(), std::ptr::null_mut(), hi, null()); if h.is_null() { return 1; }
         let mut nc: NONCLIENTMETRICSW = std::mem::zeroed(); nc.cbSize = std::mem::size_of::<NONCLIENTMETRICSW>() as u32; SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, nc.cbSize, &mut nc as *mut _ as _, 0); let font = CreateFontIndirectW(&nc.lfMessageFont); nc.lfMessageFont.lfWeight = 700; let dam = CreateFontIndirectW(&nc.lfMessageFont);
         for (i, lop, chu, kieu, ex, x, y, rong, cao) in [(0usize, "STATIC", "Áp dụng cho:", 0u32, 0u32, 16, 14, 488, 20), (O_CHON, "COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST as u32, 0, 16, 36, 488, 320), (0, "STATIC", "Nguồn ghi ở đầu mỗi câu:", 0, 0, 16, 76, 488, 20), (O_TEN, "EDIT", s.as_str(), WS_TABSTOP | ES_AUTOHSCROLL as u32, WS_EX_CLIENTEDGE, 16, 98, 488, 26), (O_XEM, "STATIC", "", 0, 0, 16, 134, 488, 20),
             (1, "BUTTON", "Ghi nguồn", WS_TABSTOP | BS_DEFPUSHBUTTON as u32, 0, 164, 172, 110, 32), (O_XOA, "BUTTON", "Xoá nguồn", WS_TABSTOP | BS_PUSHBUTTON as u32, 0, 284, 172, 110, 32), (2, "BUTTON", "Thôi", WS_TABSTOP | BS_PUSHBUTTON as u32, 0, 404, 172, 100, 32)] {
@@ -499,7 +501,7 @@ pub fn mo(v: Vec<PathBuf>) {
     unsafe {
         let k = INITCOMMONCONTROLSEX { dwSize: 8, dwICC: ICC_LISTVIEW_CLASSES | ICC_STANDARD_CLASSES }; InitCommonControlsEx(&k);
         let ten = w("MTNhanhCuaSo"); let hi = GetModuleHandleW(null()); let mut c: WNDCLASSW = std::mem::zeroed(); c.lpfnWndProc = Some(xu_ly); c.hInstance = hi; c.lpszClassName = ten.as_ptr(); c.hbrBackground = ve::choi(M::Nen); c.hCursor = LoadCursorW(std::ptr::null_mut(), IDC_ARROW); c.hIcon = LoadIconW(hi, 1 as _); RegisterClassW(&c);
-        let l = lam_viec(); let (rong, cao) = (px(720).min(l.right - l.left), px(640).min(l.bottom - l.top)); let h = CreateWindowExW(0, ten.as_ptr(), w(&format!("TDE Tools v{}: mọi công thức về MathType Euclid 12", crate::caidat::BAN)).as_ptr(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, l.left + (l.right - l.left - rong) / 2, l.top + (l.bottom - l.top - cao) / 2, rong, cao, std::ptr::null_mut(), std::ptr::null_mut(), hi, null());
+        let l = lam_viec(); let (rong, cao) = (px(720).min(l.right - l.left), px(640).min(l.bottom - l.top)); let h = CreateWindowExW(0, ten.as_ptr(), w(&format!("{TEN} v{}", crate::caidat::BAN)).as_ptr(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, l.left + (l.right - l.left - rong) / 2, l.top + (l.bottom - l.top - cao) / 2, rong, cao, std::ptr::null_mut(), std::ptr::null_mut(), hi, null());
         ShowWindow(h, SW_SHOWNORMAL); if !v.is_empty() { them(h, v) } if TU_WORD.load(SeqCst) { SetForegroundWindow(h); crate::capnhat::hoi_ngam(); bat_dau(h) }
         else { let h = h as isize; std::thread::spawn(move || { crate::capnhat::don(); if let Ok(Some(m)) = crate::capnhat::hoi() { *giu(&MOI) = Some(m); PostMessageW(h as HWND, M_MOI, 0, 0); } }); }
         let mut m: MSG = std::mem::zeroed(); while GetMessageW(&mut m, std::ptr::null_mut(), 0, 0) > 0 { if IsDialogMessageW(h, &m) == 0 { TranslateMessage(&m); DispatchMessageW(&m); } }
