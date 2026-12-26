@@ -11,9 +11,12 @@ pub fn cong_thuc(s: &str) -> String {
     if ky_thuat() { return s.into(); }
     let (ten, e) = if let Some((a, e)) = s.strip_prefix("TeX ").and_then(|x| x.split_once("$: ")) { (format!("{a}$"), e) }
         else if let Some((a, e)) = s.strip_prefix("Equation \"").and_then(|x| x.split_once("\": ")) { (if a.trim().is_empty() { "Một công thức".into() } else { a.to_string() }, e) }
+        else if let Some((a, e)) = s.strip_prefix("Công thức gần chữ \"").and_then(|x| x.split_once("\": ")) { (format!("Công thức gần chữ \"{a}\""), e) }
         else if let Some((_, e)) = s.strip_prefix("một công thức ").and_then(|x| x.split_once(": ")) { ("Một công thức".into(), e) } else { ("Một công thức".into(), s) };
     let vi = if e.contains("chưa cài phần tiếng Việt") { "máy chưa cài tiếng Việt cho MathType. Chạy lại bộ cài TDE Tools và để nguyên dấu tích tiếng Việt.".into() }
+        else if e == crate::dot::SAP { "làm MathType bị sập nên được bỏ qua. Hãy gõ lại công thức này bằng MathType.".into() }
         else if e.contains("Tab hoặc hình") { "có Tab hoặc hình nằm giữa hai dấu $. Hãy đưa Tab, hình ra ngoài rồi làm lại.".into() }
+        else if let Some(x) = e.strip_prefix("thiếu dấu đóng ") { format!("thiếu dấu đóng {x}. Hãy gõ thêm {x} ở cuối công thức rồi làm lại.") }
         else if e.contains("thiếu \\end") { "gõ thiếu phần kết thúc \\end{...}.".into() }
         else if let Some(x) = e.strip_prefix("chưa hỗ trợ ") { format!("có {x} mà chương trình chưa đọc được. Hãy gõ lại công thức này bằng MathType.") }
         else if co(e, &["chưa hỗ trợ", " lạ"]) { "có ký hiệu chương trình chưa đọc được. Hãy gõ lại công thức này bằng MathType.".into() }

@@ -79,6 +79,8 @@ pub fn cai(im: bool, mut tv: bool) -> i32 {
         Err(e) => { crate::nhatky::ghi(&format!("cài: {e}")); println!("LỖI: {e}"); if !im { cuaso::bao(&format!("Chưa cài xong: {e}"), true) } 2 }
     }
 }
+/// File trong %LOCALAPPDATA%\MTNhanh do chuong trinh tao ra: go cai dat thi xoa. Them file moi thi them vao day, khong thi thu muc con sot
+fn cua_minh(t: &str) -> bool { t.starts_with("congthuc-") || t.starts_with("MT-Nhanh-Setup-v") || [crate::capnhat::SO, crate::nhatky::TEN, crate::nhatky::TEN_CU, cuaso::KET_QUA, cuaso::TEP_NGUON].contains(&t) }
 pub fn go(im: bool) -> i32 {
     if !im && cuaso::hoi_chung("Gỡ TDE Tools và nút trong Word?\n\nFile Word và các bản sao lưu của bạn được giữ nguyên.", MB_YESNO | MB_ICONQUESTION) != IDYES { return 1; }
     let r = (|| -> Result<(), Loi> {
@@ -86,7 +88,7 @@ pub fn go(im: bool) -> i32 {
         kien_nhan(im, || match fs::remove_file(&n) { Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(if ban(&e) { Loi::moi(Ma::DangMo, "Word đang mở. Hãy đóng hết Word rồi thử lại.\n\nNếu không thấy cửa sổ Word nào thì có Word chạy ngầm: hãy khởi động lại máy rồi gỡ lại.") } else { e.to_string().into() }), _ => Ok(()) })?;
         for g in cho_loi_tat() { for t in [LOI_TAT, LOI_TAT_CU] { let _ = fs::remove_file(g.join(t)); } }
         goviet::tat(); viet::go();
-        if let Some(d) = std::env::var_os("LOCALAPPDATA") { for f in fs::read_dir(PathBuf::from(&d).join("MTNhanh")).into_iter().flatten().flatten() { if f.file_name().to_string_lossy().starts_with("congthuc-") || f.file_name().to_string_lossy().starts_with("MT-Nhanh-Setup-v") || f.file_name() == crate::capnhat::SO || [crate::nhatky::TEN, crate::nhatky::TEN_CU, cuaso::KET_QUA].iter().any(|t| f.file_name() == *t) { let _ = fs::remove_file(f.path()); } } let _ = fs::remove_dir(PathBuf::from(d).join("MTNhanh")); }
+        if let Some(d) = std::env::var_os("LOCALAPPDATA") { for f in fs::read_dir(PathBuf::from(&d).join("MTNhanh")).into_iter().flatten().flatten() { if cua_minh(&f.file_name().to_string_lossy()) { let _ = fs::remove_file(f.path()); } } let _ = fs::remove_dir(PathBuf::from(d).join("MTNhanh")); }
         unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, w(KHOA).as_ptr()); }
         // exe dang chay khong tu xoa duoc: nho cmd xoa sau vai giay
         let g = cho()?; let exe = g.join("MT-Nhanh.exe");
@@ -102,6 +104,10 @@ pub fn go(im: bool) -> i32 {
 #[cfg(test)]
 mod thu {
     use super::*;
+    #[test] fn go_het_file_cua_minh() {
+        for t in ["congthuc-5.kho", "MT-Nhanh-Setup-v2026.1.1.exe", crate::capnhat::SO, "nhatky.txt", "nhatky-cu.txt", cuaso::KET_QUA, "nguon.txt"] { assert!(cua_minh(t), "{t}") }
+        for t in ["cua toi.docx", "ghi chu.txt"] { assert!(!cua_minh(t), "{t}") }
+    }
     #[test] fn doi_ten() {
         let g = std::env::temp_dir().join(format!("mtn_ten_{}", std::process::id())); let _ = fs::remove_dir_all(&g); let ds = [g.join("a"), g.join("b")]; for x in &ds { fs::create_dir_all(x).unwrap() }
         fs::write(ds[0].join(LOI_TAT_CU), b"x").unwrap(); let exe = std::env::current_exe().unwrap();

@@ -147,7 +147,7 @@ fn lam_het(h: isize, chay: impl Fn(isize, usize, &Path) -> Result<i32, String>) 
         let r = crate::an_toan(|| chay(h, k, &f)); if r.is_err() { if let Some(mut c) = giu(&CON).take() { let _ = c.kill(); let _ = c.wait(); } }
         { let mut d = giu(&DS); let m = &mut d[k]; match r {
             Ok(n @ (0 | 1)) => { m.tt = if n == 0 { Tt::Xong } else { Tt::Luu }; m.chu = m.kq.cot(Some(n)) }
-            r => { m.tt = Tt::Loi; m.chu = m.kq.cot(None); if !m.kq.0.iter().any(|t| matches!(t, Tin::Loi(_))) { m.kq.0.push(Tin::Dong(format!("Hãy thử lại. Vẫn bị thì bấm \"Báo lỗi qua Facebook\" và gửi kèm file này. Mã lỗi: {}", match r { Ok(n) => n.to_string(), Err(e) => e }))) } }
+            r => { m.tt = Tt::Loi; m.chu = m.kq.cot(None); if !m.kq.0.iter().any(|t| matches!(t, Tin::Loi(_))) { if !DUNG.load(SeqCst) { crate::nhatky::ghi(&format!("{}: dừng giữa chừng, {}", f.file_name().unwrap_or_default().to_string_lossy(), match &r { Ok(n) => format!("mã {n:#x}"), Err(e) => e.to_string() })) } m.kq.0.push(Tin::Dong(format!("Hãy thử lại. Vẫn bị thì bấm \"Báo lỗi qua Facebook\" và gửi kèm file này. Mã lỗi: {}", match r { Ok(n) => n.to_string(), Err(e) => e }))) } }
         } }
         unsafe { PostMessageW(h as HWND, M_VE, 0, 0); }
     }
@@ -334,7 +334,7 @@ pub fn hoi_chung(s: &str, k: u32) -> i32 { unsafe { hoi(std::ptr::null_mut(), s,
 pub fn bao(s: &str, loi: bool) { unsafe { hoi(std::ptr::null_mut(), s, MB_SETFOREGROUND | if loi { MB_ICONERROR } else { MB_ICONINFORMATION }); } }
 
 // ---------------------------------------------------------------- hoi ten nguon
-const TEP_NGUON: &str = "nguon.txt"; const O_TEN: usize = 20; const O_CHON: usize = 21; const O_XEM: usize = 22; const O_XOA: usize = 23;
+pub const TEP_NGUON: &str = "nguon.txt"; const O_TEN: usize = 20; const O_CHON: usize = 21; const O_XEM: usize = 22; const O_XOA: usize = 23;
 static TRA: AtomicBool = AtomicBool::new(false);
 /// Cac dong trong o chon: (nguon cu; rong: cau chua co nguon, "*": moi nguon dang co, chu hien ra)
 static CHON: Mutex<Vec<(String, String)>> = Mutex::new(vec![]);

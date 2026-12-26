@@ -53,6 +53,19 @@ fn lenh(b: &[u8]) -> Option<Vec<(u16, &[u8])>> {
 /// Anh con ve bang font rieng (nguoi dung vua sua cong thuc trong MathType): can ve lai
 pub fn con_font(b: &[u8]) -> bool { lenh(b).is_some_and(|v| v.iter().any(|(f, d)| *f == 0x2fb && la_font(d).is_some())) }
 
+/// Font ky hieu cua bo Euclid: ngoac, can, dau tru...
+const KY_HIEU: [&[u8]; 4] = [b"Euclid Symbol\0", b"Euclid Extra\0", b"Euclid Math One\0", b"Euclid Math Two\0"];
+/// Cho ghi bang ma (lfCharSet) cua cac font ky hieu MathType de la 1. Tren man hinh va khi in thi khong sao, nhung luc Word xuat PDF no tim font theo so nay: phai la 2 (SYMBOL_CHARSET), khong thi no lay Calibri va mat ngoac
+fn cho_bang_ma(b: &[u8]) -> Vec<usize> {
+    let (mut p, mut o) = (40, vec![]); if !b.starts_with(&[0xd7, 0xcd, 0xc6, 0x9a]) { return o; }
+    while let Some(d) = b.get(p..p + 6) {
+        let n = 2 * u32::from_le_bytes([d[0], d[1], d[2], d[3]]) as usize; if n < 6 || b.len() - p < n { break; }
+        if d[4..] == [0xfb, 2] && n > 24 && b[p + 19] == 1 && KY_HIEU.iter().any(|t| b[p + 24..p + n].starts_with(t)) { o.push(p + 19) } p += n;
+    } o
+}
+pub fn sai_bang_ma(b: &[u8]) -> bool { !cho_bang_ma(b).is_empty() }
+pub fn sua_bang_ma(b: &mut [u8]) { for i in cho_bang_ma(b) { b[i] = 2 } }
+
 /// Duong net mot o cua font manh, don vi 1/2048 co chu, y huong len: tung vong kin
 fn net(k: usize, ng: bool, o: u8) -> Option<Vec<Vec<(i32, i32)>>> {
     unsafe {

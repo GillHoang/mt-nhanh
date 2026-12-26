@@ -48,6 +48,32 @@ pub fn sao_luu(f: &Path, goc: &[u8]) -> Result<PathBuf, Loi> {
     Ok(p)
 }
 
+/// Moi file giu ban sao luu dau tien (ban goc that) va chung nay ban moi nhat; con lai qua GIU_NGAY ngay thi cho vao Thung rac
+const GIU_BAN: usize = 10; const GIU_NGAY: i64 = 30;
+/// So thu tu cua ngay trong lich (tinh tu 1/3 nam 0)
+fn ngay(n: i64, t: i64, d: i64) -> i64 { let (n, t) = if t < 3 { (n - 1, t + 9) } else { (n, t - 3) }; 365 * n + n / 4 - n / 100 + n / 400 + (153 * t + 2) / 5 + d }
+/// [nam, thang, ngay, gio, phut, giay, thu tu] ghi trong ten ban sao luu cua file goc ten; None: file khac
+fn luc(goc: &str, ten: &str) -> Option<[i64; 7]> {
+    let (t, stt) = ten.strip_prefix(goc)?.strip_prefix(" (")?.strip_suffix(".docx")?.split_once(')')?; let b = t.as_bytes();
+    if b.len() != 19 || !t.is_ascii() || [(4, b'-'), (7, b'-'), (10, b' '), (13, b'h'), (16, b'm')].iter().any(|&(i, c)| b[i] != c) { return None; }
+    let so = |a: usize, z: usize| t[a..z].parse().ok(); Some([so(0, 4)?, so(5, 7)?, so(8, 10)?, so(11, 13)?, so(14, 16)?, so(17, 19)?, if stt.is_empty() { 1 } else { stt.trim().parse().ok()? }])
+}
+fn thua(goc: &str, ds: &[String], nay: i64) -> Vec<String> {
+    let mut v: Vec<([i64; 7], &String)> = ds.iter().filter_map(|t| Some((luc(goc, t)?, t))).collect(); v.sort();
+    let n = v.len().saturating_sub(GIU_BAN); v.into_iter().take(n).skip(1).filter(|(l, _)| nay - ngay(l[0], l[1], l[2]) > GIU_NGAY).map(|x| x.1.clone()).collect()
+}
+fn thung_rac(p: &Path) {
+    use windows_sys::Win32::UI::Shell::{SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FO_DELETE, SHFILEOPSTRUCTW};
+    let Ok(p) = std::path::absolute(p) else { return }; let mut t = wp(&p); t.push(0);
+    unsafe { let mut o: SHFILEOPSTRUCTW = std::mem::zeroed(); o.wFunc = FO_DELETE; o.pFrom = t.as_ptr(); o.fFlags = (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT) as u16; SHFileOperationW(&mut o); }
+}
+/// Don ban sao luu cu cua dung file f. Hong thi thoi, file da sua xong roi
+fn don_sao_luu(f: &Path, bo: impl Fn(&Path)) {
+    let g = f.parent().unwrap_or(Path::new(".")).join(THU_MUC); let ds: Vec<String> = fs::read_dir(&g).into_iter().flatten().flatten().filter_map(|x| x.file_name().into_string().ok()).collect();
+    let mut t: SYSTEMTIME = unsafe { std::mem::zeroed() }; unsafe { GetLocalTime(&mut t) }
+    for x in thua(&f.file_stem().unwrap_or_default().to_string_lossy(), &ds, ngay(t.wYear as i64, t.wMonth as i64, t.wDay as i64)) { bo(&g.join(x)) }
+}
+
 /// Thay file goc bang ban moi. goc: noi dung luc bat dau, khac thi co nguoi vua luu de len
 pub fn thay(f: &Path, moi: &Path, goc: &[u8]) -> Result<PathBuf, Loi> {
     let nhu_cu = |f: &Path| -> Result<(), Loi> { if doc_rieng(f)? != goc { return Err("file vừa bị thay đổi trong lúc xử lý, chưa sửa gì. Hãy bấm Sửa lại".into()); } Ok(()) };
@@ -58,12 +84,42 @@ pub fn thay(f: &Path, moi: &Path, goc: &[u8]) -> Result<PathBuf, Loi> {
         else { let _ = fs::remove_file(&sl); }           // file goc chua dung toi, ban sao thua
         return Err(e);
     }
-    Ok(sl)
+    don_sao_luu(f, thung_rac); Ok(sl)
 }
 
 #[cfg(test)]
 mod thu {
     use super::*;
+    fn cho_thu(ten: &str) -> PathBuf { let g = std::env::temp_dir().join(format!("mtn_{ten}_{}", std::process::id())); let _ = fs::remove_dir_all(&g); fs::create_dir_all(&g).unwrap(); g }
+    fn trong(g: &Path) -> usize { fs::read_dir(g.join(THU_MUC)).map_or(0, |d| d.count()) }
+    #[test] fn thay_va_sao_luu() {
+        let g = cho_thu("thay"); let (f, m) = (g.join("Đề 1.docx"), g.join("moi.tmp")); fs::write(&f, b"cu").unwrap(); fs::write(&m, b"moi").unwrap();
+        let s = thay(&f, &m, b"cu").unwrap(); assert_eq!((fs::read(&f).unwrap(), fs::read(&s).unwrap()), (b"moi".to_vec(), b"cu".to_vec())); assert!(!m.exists() && s.starts_with(g.join(THU_MUC)));
+        // sua hai lan trong mot giay: ban sao sau khong de len ban truoc
+        fs::write(&m, b"moi2").unwrap(); let s2 = thay(&f, &m, b"moi").unwrap(); assert_ne!(s, s2); assert_eq!(fs::read(&s).unwrap(), b"cu"); assert_eq!(trong(&g), 2); for x in [&s, &s2] { assert!(luc("Đề 1", &x.file_name().unwrap().to_string_lossy()).is_some(), "{x:?}") }
+        fs::remove_dir_all(&g).unwrap();
+    }
+    #[test] fn thay_hong_thi_file_con_nguyen() {
+        let g = cho_thu("hong"); let (f, m) = (g.join("a.docx"), g.join("moi.tmp")); fs::write(&f, b"nguoi dung vua luu").unwrap(); fs::write(&m, b"moi").unwrap();
+        assert!(thay(&f, &m, b"cu").unwrap_err().chu.contains("vừa bị thay đổi")); assert_eq!(trong(&g), 0);
+        { let _h = fs::OpenOptions::new().read(true).share_mode(1).open(&f).unwrap(); assert_eq!(thay(&f, &m, b"nguoi dung vua luu").unwrap_err().ma, Ma::DangMo); }
+        // khong co ban moi de thay: ban sao thua duoc don
+        fs::remove_file(&m).unwrap(); assert!(thay(&f, &m, b"nguoi dung vua luu").is_err()); assert_eq!((fs::read(&f).unwrap(), trong(&g)), (b"nguoi dung vua luu".to_vec(), 0));
+        fs::remove_dir_all(&g).unwrap();
+    }
+    #[test] fn chon_ban_sao_cu() {
+        let t = |ten: &str, d: u32| format!("{ten} (2026-{:02}-{:02} 08h00m00).docx", 1 + d / 28, 1 + d % 28); let v: Vec<String> = (0..20).map(|d| t("Đề (2)", d)).collect(); let het = ngay(2026, 12, 26);
+        // ban dau tien la ban goc that, 10 ban moi nhat de quay lai
+        assert_eq!(thua("Đề (2)", &v, het), v[1..10]);
+        assert_eq!(thua("Đề (2)", &v, ngay(2026, 2, 5)), v[1..5]);        // chua qua 30 ngay thi giu
+        assert!(thua("Đề (2)", &v[..11], het).is_empty()); assert!(thua("Đề", &v, het).is_empty());
+        let la: Vec<String> = (0..20).map(|i| format!("Đề (2) cua toi {i}.docx")).collect(); assert!(thua("Đề (2)", &la, het).is_empty());
+    }
+    #[test] fn cat_ban_sao_cu() {
+        let g = cho_thu("don"); let s = g.join(THU_MUC); fs::create_dir_all(&s).unwrap(); let f = g.join("mtn thu.docx"); for d in 1..=14 { fs::write(s.join(format!("mtn thu (2020-01-{d:02} 08h00m00).docx")), b"x").unwrap() } fs::write(s.join("khac.docx"), b"x").unwrap();
+        don_sao_luu(&f, |p| fs::remove_file(p).unwrap()); assert_eq!(trong(&g), 12); assert!(s.join("mtn thu (2020-01-01 08h00m00).docx").exists() && s.join("khac.docx").exists() && !s.join("mtn thu (2020-01-02 08h00m00).docx").exists());
+        fs::remove_dir_all(&g).unwrap();
+    }
     #[test] fn cung_mot_file() {
         let g = std::env::temp_dir().join(format!("mtn_trung_{}", std::process::id())); fs::create_dir_all(&g).unwrap(); let f = g.join("Goc.docx"); ghi_chac(&f, b"x").unwrap(); ghi_chac(&g.join("khac.docx"), b"x").unwrap();
         assert!(trung(&f, &g.join("goc.DOCX")) && trung(&f, &g.join(".").join("Goc.docx"))); assert!(!trung(&f, &g.join("khac.docx")) && !trung(&f, &g.join("chua-co.docx")));

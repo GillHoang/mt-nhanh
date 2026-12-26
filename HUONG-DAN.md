@@ -4,7 +4,7 @@ Tác giả: **GillHoang (Hoàng Hải Anh)**. Báo lỗi: [Facebook](https://www
 
 ## Cài
 
-Chạy `TDE-Tools-Setup-v2026.12.16.exe`, để nguyên dấu tích **Cài tiếng Việt cho MathType**, bấm **Cài đặt**. Cài cho riêng người dùng, không cần quyền quản trị. Đóng hết Word rồi mở lại. Chưa thấy nút thì có Word chạy ngầm: khởi động lại máy.
+Chạy `TDE-Tools-Setup-v2026.12.17.exe`, để nguyên dấu tích **Cài tiếng Việt cho MathType**, bấm **Cài đặt**. Cài cho riêng người dùng, không cần quyền quản trị. Đóng hết Word rồi mở lại. Chưa thấy nút thì có Word chạy ngầm: khởi động lại máy.
 
 Gỡ: Settings > Apps > TDE Tools > Uninstall. File Word và bản sao lưu được giữ nguyên.
 
@@ -24,6 +24,8 @@ Xong thì hiện cửa sổ kết quả: mất bao nhiêu giây (từ lúc bấm
 
 Ngoặc gõ trần `( )`, `[ ]`, `{ }`, nửa khoảng `[a;b)`, `(a;b]` và `|x|` trong công thức tự thành khuôn ngoặc MathType, cao theo nội dung. Ngoặc gõ ngoài công thức (chữ Word) thì giữ nguyên.
 
+Bảng TeX `\begin{tabular} ... \end{tabular}` chép từ AI hay web tự thành bảng Word: căn giữa trang, kẻ đúng theo `|` và `\hline`, nhận cả ô gộp `\multicolumn`, `\multirow`. Bảng gõ thiếu `\end{tabular}`, thiếu dấu `$` hoặc lồng trong bảng khác thì giữ nguyên và được báo.
+
 ## Format cả file theo form Tâm Đức
 
 Gõ câu hỏi thô vào file Word trắng, bấm **Format** ở cuối thẻ Home. Chương trình đổi công thức sang MathType rồi xếp mọi câu vào đúng form.
@@ -33,17 +35,19 @@ Ghi thẻ ngay sau số câu:
 | Gõ | Ra |
 |---|---|
 | `Câu 1: [TN] ...` rồi `A. ... B. ... C. ... D. ...` | trắc nghiệm, bốn phương án tự chia 1, 2 hoặc 4 dòng theo độ dài |
-| `Câu 2: [DS] ...` rồi `a) ... b) ... c) ... d) ...` | đúng sai, đề nền hồng |
-| `Câu 3: [TLN] ...` | trả lời ngắn |
-| `Câu 4: [TL] ...` | tự luận, các ý a) b) chia hai cột |
+| `Câu 2: [DS] ...` rồi `a) ... b) ... c) ... d) ...` | đúng sai, chỉ dòng đề có nền hồng |
+| `Câu 3: [TLN] ...` | trả lời ngắn, dưới mỗi câu có sẵn ô **Trả lời** |
+| `Câu 4: [TL] ...` | tự luận, mỗi ý a) b) c) một dòng |
 | `Chương V: Giới hạn` ở đầu file | băng tên chương |
 | `Bài 1: Luỹ thừa` ở đầu file | tên bài |
-| `[DẠNG] Tính giới hạn`, hoặc dòng `Dạng 1: ...`, `Phần I: ...` | thanh đen |
+| `Phần I. ...`, hoặc dòng chỉ có `Trắc nghiệm`, `Tự luận`... | tiêu đề phần, chữ đậm cỡ 14 |
+| `[DẠNG] Tính giới hạn`, hoặc dòng `Dạng 1: ...` | thanh đen |
 | `[LT] Điều kiện của cơ số` | khung lý thuyết |
 
 - Số câu tự đánh lại. Gõ lại `Câu 1` thì đếm lại từ 1.
 - Không ghi thẻ thì chương trình tự đoán theo tên phần và nội dung, rồi báo có bao nhiêu câu phải đoán.
-- Trang cuối có sẵn khung **Trả lời**, bảng dòng chấm, khung thông tin học sinh. Copy vào câu nào cần rồi xoá trang đó trước khi in. Chương trình không tự thêm khung vào câu.
+- Trang cuối có sẵn khung **Trả lời**, bảng dòng chấm, khung thông tin học sinh. Copy vào câu nào cần rồi xoá trang đó trước khi in. Riêng ô **Trả lời** được thêm sẵn dưới mỗi câu trả lời ngắn (câu đã có dòng "Trả lời" thì giữ nguyên).
+- Bảng số liệu trong câu hỏi (cả bốn loại câu, kể cả lời giải) tự rộng bằng trang: cột đầu vừa đủ chữ, canh trái, in đậm và có nền xanh nhạt, các cột sau rộng bằng nhau và canh giữa. Trong ô không có khoảng trống trên dưới. Bảng có hình, bảng chứa phương án A. B. C. D. và bảng nằm ngoài câu hỏi thì giữ nguyên.
 - Bấm **Format** lần nữa được: câu đã đúng form được để yên (kể cả màu, cách dòng bạn chỉnh tay), chỉ câu mới gõ thêm được xếp vào form. Muốn xếp lại một câu cũ thì gõ thẻ, ví dụ `[TN]`, vào đầu câu đó.
 - Phương án được tô đỏ, tô nền hoặc gạch chân (đáp án đúng) thì chữ A, B, C, D được gạch chân.
 - Câu nằm trong bảng được giữ nguyên, chưa format.
@@ -51,7 +55,7 @@ Ghi thẻ ngay sau số câu:
 
 Làm nhiều file: mở **TDE Tools** ở Desktop, đánh dấu ô **Format theo form Tâm Đức** rồi bấm **Sửa**.
 
-Lưu PDF: lệnh Save as PDF của Word có thể làm mất ngoặc nhỏ trong công thức (file Word vẫn đủ). Hãy in bằng máy in **Microsoft Print to PDF**.
+Lưu PDF: dùng Save as PDF của Word hay in bằng **Microsoft Print to PDF** đều được. File làm bằng bản cũ, hoặc có công thức vừa sửa trong MathType, thì bấm **Chuẩn Euclid 12** (hay Format) một lần trước khi Save as PDF, nếu không Word sẽ làm mất ngoặc trong PDF.
 
 ## Đánh dấu nguồn đề
 
@@ -90,15 +94,16 @@ Gõ Unikey Unicode bình thường ngay trong `$...$`, rồi bấm **Chuẩn Euc
 2. Bấm **Sửa**. Mọi công thức ra MathType, font Euclid 12, sửa thẳng vào file đó.
 
 - Bản gốc được chép vào thư mục `Sao lưu MathType` nằm cạnh file, tên kèm ngày giờ, trước khi sửa. Không sao lưu được thì không sửa.
+- Mỗi file giữ bản sao lưu đầu tiên và 10 bản mới nhất. Bản cũ hơn nữa, đã quá 30 ngày, được chuyển vào Thùng rác.
 - File đang mở thì báo lỗi, không đụng tới. Đóng file rồi bấm **Sửa** lại, chương trình chỉ làm file chưa xong.
 - Màu xanh: xong. Màu cam: có công thức giữ nguyên hoặc bị tràn lề, bấm vào để xem. Màu đỏ: chưa sửa được.
 - Muốn xem file: chọn file rồi bấm **Mở trong Word**, hoặc bấm đúp vào file. Trước khi bấm **Sửa** thì đóng file lại.
 - Muốn lấy lại bản cũ: bấm **Mở bản sao lưu**.
 
-Tự nhận trong cùng một file: TeX (`$..$`, `$$..$$`, `\(..\)`, `\[..\]`), Equation của Word (Mathpix, web), Equation Editor 3.0, MathType khác font.
+Tự nhận trong cùng một file: TeX (`$..$`, `$$..$$`, `\(..\)`, `\[..\]`; riêng `$$` và `\[` được nằm trên nhiều đoạn liền nhau như khi chép từ web), Equation của Word (Mathpix, web), Equation Editor 3.0, MathType khác font.
 
 - Cần MathType 7 cài trên máy. Cài chỗ khác thì đặt biến `MATHTYPE_DIR`.
-- Công thức không đọc được sẽ giữ nguyên và được liệt kê trong ô chi tiết.
+- Công thức không đọc được sẽ giữ nguyên và được liệt kê trong ô chi tiết. Gõ thiếu dấu `$` đóng cũng được báo. Công thức làm MathType sập thì bị bỏ qua và báo tên, các công thức khác vẫn được sửa.
 - Công thức đã vẽ được nhớ ở `%LOCALAPPDATA%\MTNhanh`; xoá thư mục đó thì lần sau vẽ lại từ đầu. File `nhatky.txt` trong đó ghi giờ, tên file và lỗi, chỉ nằm trên máy bạn.
 - Không chạy song song nhiều lệnh MathType: MathType dùng chung vùng nhớ, ảnh sẽ bị lẫn. Chương trình tự xếp hàng.
 - Dòng lệnh: `--sua file.docx` sửa thẳng có sao lưu, `--sua --theo file.docx` công thức theo màu, cỡ chữ Word, `--moi file.docx` ghi ra `_MathType.docx`, `file.docx --ra ketqua.docx` ghi ra file khác.
@@ -109,5 +114,6 @@ Tự nhận trong cùng một file: TeX (`$..$`, `$$..$$`, `\(..\)`, `\[..\]`), 
 - Chữ gõ thẳng trong MathType: font MTNhanhMong / MTNhanhMongHoa (đứng và nghiêng), dựng bằng `khuon/tao-font-mong.py` từ cmr10, cmti10 (giấy phép BaKoMa). Xem ảnh thử: `cargo test anh_mong -- --ignored`.
 - Cập nhật: `src/capnhat.rs` hỏi các bản phát hành trên GitHub (tag `v<bản>`, đính kèm đúng một file `.exe`; bản nháp, bản thử không tính), không gửi thông tin nào của người dùng, và chỉ chạy file khi mã SHA-256 khớp với mã GitHub công bố. Khi `khuon/khoa-cong.txt` có khoá thì bản mới còn phải có chữ ký (`src/chuky.rs`), cách ký ở README.
 - Ngoặc và màu sửa ngay trên mã MTEF: `src/ngoac.rs`. Màu, cỡ chữ, độ rộng dòng của Word: `src/kieu.rs`. Khuôn `\iint`, `\oint` và `\bigcup` không cận làm MT6.dll sập, đừng thêm.
+- MathType được gọi trong tiến trình con (`--dot`, `src/dot.rs`). Tiến trình con ghi vào file tạm đang vẽ công thức nào, nên khi nó sập thì tiến trình mẹ biết công thức nào gây ra, bỏ riêng công thức đó rồi vẽ tiếp.
 - Ghi chú phát hành: viết `ghi-chu/v<bản>.md`, mở đầu bằng `### Tóm tắt` và 1 đến 3 gạch đầu dòng ngắn (dưới 160 chữ), rồi dùng nguyên file làm nội dung trên Releases: `gh release create v<bản> TDE-Tools-Setup-v<bản>.exe --title "TDE Tools v<bản>" --notes-file ghi-chu/v<bản>.md` (đã bật chữ ký thì đính kèm thêm file `.exe.ky`). Cửa sổ cập nhật lấy đúng phần Tóm tắt này; thiếu file thì `cargo test` báo hỏng. Số bản cách để bắt cập nhật: `BAT_BUOC` trong `src/capnhat.rs`, có tác dụng với máy đang dùng từ 2026.12.15.
 - Biên dịch lại: `cargo build --release`. Bộ cài chính là file exe đó đổi tên thành `TDE-Tools-Setup-v<bản>.exe`. Đổi số bản ở `Cargo.toml` và `khuon/app.rc` (dịch lại bằng `rc /fo app.res app.rc`).
