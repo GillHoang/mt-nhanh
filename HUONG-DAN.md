@@ -4,7 +4,7 @@ Tác giả: **GillHoang (Hoàng Hải Anh)**. Báo lỗi: [Facebook](https://www
 
 ## Cài
 
-Chạy `TDE-Tools-Setup-v2026.12.22.exe`, để nguyên dấu tích **Cài tiếng Việt cho MathType**, bấm **Cài đặt**. Cài cho riêng người dùng, không cần quyền quản trị. Đóng hết Word rồi mở lại. Chưa thấy nút thì có Word chạy ngầm: khởi động lại máy.
+Chạy `TDE-Tools-Setup-v2026.12.23.exe`, để nguyên dấu tích **Cài tiếng Việt cho MathType**, bấm **Cài đặt**. Cài cho riêng người dùng, không cần quyền quản trị. Đóng hết Word rồi mở lại. Chưa thấy nút thì có Word chạy ngầm: khởi động lại máy.
 
 Gỡ: Settings > Apps > TDE Tools > Uninstall. File Word và bản sao lưu được giữ nguyên.
 
@@ -58,7 +58,8 @@ Ghi thẻ ngay sau số câu:
 - Thêm hoặc bớt câu rồi bấm **Format** lại thì "từ câu ... đến câu ..." trong tiêu đề phần tự sửa theo, kể cả tiêu đề gõ tay.
 - Không ghi thẻ thì chương trình tự đoán theo tên phần và nội dung, rồi báo có bao nhiêu câu phải đoán.
 - Trang cuối có sẵn khung **Trả lời**, bảng dòng chấm, khung thông tin học sinh. Copy vào câu nào cần rồi xoá trang đó trước khi in. Riêng ô **Trả lời** được thêm sẵn dưới mỗi câu trả lời ngắn (câu đã có dòng "Trả lời" thì giữ nguyên).
-- Bảng số liệu trong câu hỏi (cả bốn loại câu, kể cả lời giải) theo file ĐỊNH DẠNG BẢNG: cột đầu canh trái, in đậm, nền hồng, các cột sau rộng bằng nhau và canh giữa; bảng có tiêu đề nằm ở dòng đầu thì dòng đó đậm, nền hồng. Riêng Đề ôn thì bảng rộng bằng trang và không tô nền, như file mẫu. Các dòng cao bằng nhau, vừa đủ cho dòng cao nhất; riêng dòng nhiều chữ (cao hơn 60 pt) thì để cao riêng. Bảng có hình, bảng chứa phương án A. B. C. D. và bảng nằm ngoài câu hỏi thì giữ nguyên.
+- Bảng số liệu có một khung chung cho cả ba loại: viền đen mảnh, ô tiêu đề nền hồng. Viền màu, viền dày, màu nền của file gốc được bỏ; bảng cố ý không kẻ viền thì không thêm viền.
+- Bảng số liệu trong câu hỏi (cả bốn loại câu, kể cả lời giải) theo file ĐỊNH DẠNG BẢNG: cột đầu canh trái, in đậm, nền hồng, các cột sau rộng bằng nhau và canh giữa; bảng có tiêu đề nằm ở dòng đầu thì dòng đó đậm, nền hồng. Các dòng cao bằng nhau, vừa đủ cho dòng cao nhất; riêng dòng nhiều chữ (cao hơn 60 pt) thì để cao riêng. Bảng có hình, bảng chứa phương án A. B. C. D. và bảng nằm ngoài câu hỏi thì giữ nguyên.
 - Bấm **Format** lần nữa được: câu đã đúng form được để yên (kể cả màu, cách dòng bạn chỉnh tay), chỉ câu mới gõ thêm được xếp vào form. Muốn xếp lại một câu cũ thì gõ thẻ, ví dụ `[TN]`, vào đầu câu đó.
 - Phương án được tô đỏ, tô nền hoặc gạch chân (đáp án đúng) thì chữ A, B, C, D được gạch chân.
 - Câu nằm trong bảng được giữ nguyên, chưa format.

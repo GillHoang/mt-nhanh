@@ -1,6 +1,6 @@
 [package]
 name = "mt-nhanh"
-version = "2026.12.22"
+version = "2026.12.23"
 authors = ["GillHoang (Hoàng Hải Anh)"]
 edition = "2021"
 license = "GPL-3.0-only"

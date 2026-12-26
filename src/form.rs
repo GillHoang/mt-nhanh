@@ -502,11 +502,13 @@ const NEN_COT: &str = "FDDFF6"; const KHIT: &str = r#"<w:spacing w:before="0" w:
 const CAO_NHAT: f64 = 60.0;
 /// Bang ngang (tieu de o cot dau) thut vao thang le chu cua cau
 const LUI: f64 = 988.0;
+/// Vien bang cua file mau: den, manh 0,5 pt, du sau canh
+const VIEN: &str = r#"<w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:left w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:bottom w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:right w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:insideV w:val="single" w:sz="4" w:space="0" w:color="000000"/></w:tblBorders>"#;
 /// Theo file mau "ĐỊNH DẠNG BẢNG.docx". Bang ngang: cot dau dam, nen hong, canh trai; cac cot sau deu nhau, canh giua; tu le chu cua cau den het le phai. Bang doc (tieu de o dong dau): dong dau dam, nen hong,
-/// ca bang canh giua. De on theo bang trong FORMAT-DE-ON.docx: rong bang trang, chi in dam, khong nen. Cac dong cao bang nhau, tru dong cao hon CAO_NHAT.
+/// ca bang canh giua. Ca ba loai format chung mot kieu: vien VIEN, bo vien va nen rieng cua file goc (bang co y khong ke vien thi khong them). Cac dong cao bang nhau, tru dong cao hon CAO_NHAT.
 /// Bang co hinh, bang long nhau, bang chua phuong an A. B. hay a) b) dung de dan trang, o tra loi noi ben phai thi de yen
 fn bang_so_lieu(x: &str, d: &Thuoc, mau: Mau) -> String {
-    let Ok(c) = Cay::doc(x) else { return x.into() }; let on = mau == Mau::DeOn; if x.contains("<w:tblpPr") && x.matches("<w:tr>").count() + x.matches("<w:tr ").count() == 1 || c.chau(1).iter().any(|&i| matches!(c.ten(i), "w:drawing" | "w:pict" | "w:tbl" | "mc:AlternateContent")) { return x.into(); }
+    let Ok(c) = Cay::doc(x) else { return x.into() }; if x.contains("<w:tblpPr") && x.matches("<w:tr>").count() + x.matches("<w:tr ").count() == 1 || c.chau(1).iter().any(|&i| matches!(c.ten(i), "w:drawing" | "w:pict" | "w:tbl" | "mc:AlternateContent")) { return x.into(); }
     let so = |i: usize, cha: &str, t: &str| c.con(i, cha).and_then(|q| c.con(q, t)).and_then(|y| c.tt(y, "w:val")).and_then(|v| v.parse::<usize>().ok());
     // (o, cot dau tien, so cot)
     let mut o: Vec<(usize, usize, usize)> = vec![]; let mut n = 0; let mut hang: Vec<(usize, std::ops::Range<usize>)> = vec![];
@@ -526,10 +528,10 @@ fn bang_so_lieu(x: &str, d: &Thuoc, mau: Mau) -> String {
     let trong_o = |i: usize| !c.chau(i).into_iter().any(|e| matches!(c.ten(e), "w:t" | "w:object" | "m:oMath")); let la_chu = |v: &[usize]| v.iter().any(|&i| co_chu(i)) && v.iter().all(|&i| co_chu(i) || trong_o(i));
     let dong_dau: Vec<usize> = hang.first().map_or(vec![], |h| o[h.1.clone()].iter().map(|x| x.0).collect()); let cot: Vec<usize> = o.iter().filter(|x| x.1 == 0).map(|x| x.0).collect();
     let doc = la_chu(&dong_dau) && (hang.len() > 3 || !la_chu(&cot)); let o_dau: HashSet<usize> = if doc { dong_dau.into_iter().collect() } else { o.iter().filter(|x| x.1 == 0 && x.2 < n).map(|x| x.0).collect() };
-    let lon = |k: usize| o.iter().filter(|x| x.1 == k && x.2 == 1).map(|x| dai(x.0, o_dau.contains(&x.0))).fold(0.0, f64::max); let toan = if on { mau.trang() } else { mau.trang() - LUI - 108.0 };
+    let lon = |k: usize| o.iter().filter(|x| x.1 == k && x.2 == 1).map(|x| dai(x.0, o_dau.contains(&x.0))).fold(0.0, f64::max); let toan = mau.trang() - LUI - 108.0;
     let (rc, vua): (Vec<f64>, bool) = if doc { let v: Vec<f64> = (0..n).map(|k| lon(k).max(1255.0)).collect(); let t: f64 = v.iter().sum(); let k = (toan / t).min(1.0); (v.iter().map(|x| x * k).collect(), false) } else {
         // cot dau du chu, cac cot sau deu nhau. Chu cot dau dai qua thi moi phai xuong dong, chua lai du cho cho cac cot sau
-        let (can, sau) = (lon(0), (1..n).map(lon).fold(600.0, f64::max)); let toi_da = (toan - sau * (n - 1) as f64).max(toan / n as f64); let dau = if can < 400.0 { toan / n as f64 } else { can.max(if on { 0.0 } else { toan / n as f64 }).min(toi_da) };
+        let (can, sau) = (lon(0), (1..n).map(lon).fold(600.0, f64::max)); let toi_da = (toan - sau * (n - 1) as f64).max(toan / n as f64); let dau = if can < 400.0 { toan / n as f64 } else { can.max(toan / n as f64).min(toi_da) };
         (std::iter::once(dau).chain((1..n).map(|_| (toan - dau) / (n - 1) as f64)).collect(), can <= toi_da) };
     let tong: f64 = rc.iter().sum(); let rong_o = |k: usize, r: usize| rc[k.min(n)..(k + r).min(n)].iter().sum::<f64>();
     // chieu cao mot dong bang (pt): phan tren va phan duoi duong chan chu lay rieng, vi cong thuc bi ha xuong theo w:position. O gop doc khong tinh cho dong nao
@@ -537,24 +539,29 @@ fn bang_so_lieu(x: &str, d: &Thuoc, mau: Mau) -> String {
         "v:shape" => { let h = c.tt(e, "style").and_then(|s| cm_pt(&s, "height")).unwrap_or(0.0); let k = nua(c.n[c.n[e].cha].cha, "w:position").unwrap_or(0.0); (h + k, -k) } _ => continue }; tren = f64::max(tren, t); duoi = f64::max(duoi, u) } 1.15 * (tren + duoi) * (dai_doan(p, dam) * 20.0 / (rong - 216.0)).ceil().max(1.0) };
     let cao: Vec<f64> = hang.iter().map(|(_, r)| o[r.clone()].iter().filter(|x| c.con(x.0, "w:tcPr").is_none_or(|q| c.con(q, "w:vMerge").is_none())).map(|&(i, k, r)| { let rong = rong_o(k, r); cac_doan(i).into_iter().map(|p| cao_doan(p, o_dau.contains(&i), rong)).sum::<f64>() }).fold(0.0, f64::max)).collect();
     // cong 1,5 pt cho duong ke, de dong cao nhat cung nam gon trong muc chung
-    let chung = (cao.iter().copied().filter(|&v| v <= CAO_NHAT).fold(0.0, f64::max) + 1.5).max(if on { 0.0 } else if doc { 24.95 } else { 26.2 });
+    let chung = (cao.iter().copied().filter(|&v| v <= CAO_NHAT).fold(0.0, f64::max) + 1.5).max(if doc { 24.95 } else { 26.2 });
     let mut s: Vec<Sua> = vec![]; let xoa = |s: &mut Vec<Sua>, q: usize, ten: &[&str]| for &y in &c.n[q].con { if ten.contains(&c.ten(y)) { s.push((c.n[y].dau, c.n[y].cuoi, String::new())) } };
     // chen truoc the dau tien nam trong sau (thu tu bat buoc cua Word); the cha tu dong thi mo ra
     let chen = |s: &mut Vec<Sua>, q: usize, sau: &[&str], t: &str| if c.n[q].dong == c.n[q].cuoi { s.push((c.n[q].dau, c.n[q].cuoi, format!("<{0}>{t}</{0}>", c.ten(q)))) } else { let k = c.n[q].con.iter().find(|&&y| sau.contains(&c.ten(y))).map_or(c.n[q].dong, |&y| c.n[y].dau); s.push((k, k, t.into())) };
-    let t = if on && !doc { r#"<w:tblW w:w="5000" w:type="pct"/><w:jc w:val="center"/>"#.to_string() } else if doc { format!(r#"<w:tblW w:w="{tong:.0}" w:type="dxa"/><w:jc w:val="center"/>"#) } else { format!(r#"<w:tblW w:w="{tong:.0}" w:type="dxa"/><w:tblInd w:w="{LUI}" w:type="dxa"/>"#) };
-    match c.con(1, "w:tblPr") { None => s.push((c.n[1].mo_het, c.n[1].mo_het, format!("<w:tblPr>{t}</w:tblPr>"))), Some(q) => { xoa(&mut s, q, &["w:tblW", "w:jc", "w:tblCellSpacing", "w:tblInd", "w:tblLayout", "w:tblCellMar"]); chen(&mut s, q, &["w:tblW", "w:jc", "w:tblCellSpacing", "w:tblInd", "w:tblBorders", "w:shd", "w:tblLayout", "w:tblCellMar", "w:tblLook", "w:tblCaption", "w:tblDescription", "w:tblPrChange"], &t) } }
+    // vien: bang ghi ro la khong ke, va khong o nao ke, thi la bang dan chu: khong them vien
+    let ke = |q: usize| c.n[q].con.iter().any(|&y| !matches!(c.tt(y, "w:val").as_deref(), None | Some("none" | "nil"))); let vien_bang = c.con(1, "w:tblPr").and_then(|q| c.con(q, "w:tblBorders")).filter(|&q| !c.n[q].con.is_empty());
+    let khong_vien = vien_bang.is_some_and(|q| !ke(q)) && !o.iter().any(|x| c.con(x.0, "w:tcPr").and_then(|q| c.con(q, "w:tcBorders")).is_some_and(ke));
+    let t = if doc { format!(r#"<w:tblW w:w="{tong:.0}" w:type="dxa"/><w:jc w:val="center"/>"#) } else { format!(r#"<w:tblW w:w="{tong:.0}" w:type="dxa"/><w:tblInd w:w="{LUI}" w:type="dxa"/>"#) } + if khong_vien { "" } else { VIEN };
+    match c.con(1, "w:tblPr") { None => s.push((c.n[1].mo_het, c.n[1].mo_het, format!("<w:tblPr>{t}</w:tblPr>"))), Some(q) => { xoa(&mut s, q, &["w:tblW", "w:jc", "w:tblCellSpacing", "w:tblInd", "w:shd", "w:tblLayout", "w:tblCellMar"]); if !khong_vien { xoa(&mut s, q, &["w:tblBorders"]) } chen(&mut s, q, &["w:tblW", "w:jc", "w:tblCellSpacing", "w:tblInd", "w:tblBorders", "w:shd", "w:tblLayout", "w:tblCellMar", "w:tblLook", "w:tblCaption", "w:tblDescription", "w:tblPrChange"], &t) } }
     let luoi = format!("<w:tblGrid>{}</w:tblGrid>", rc.iter().map(|k| format!(r#"<w:gridCol w:w="{k:.0}"/>"#)).collect::<String>());
     match c.con(1, "w:tblGrid") { Some(g) => s.push((c.n[g].dau, c.n[g].cuoi, luoi)), None => { let k = c.con(1, "w:tblPr").map_or(c.n[1].mo_het, |q| c.n[q].cuoi); s.push((k, k, luoi)) } }
     for (&(h, _), &v) in hang.iter().zip(&cao) {
+        if let Some(q) = c.con(h, "w:tblPrEx") { xoa(&mut s, q, &["w:tblW", "w:jc", "w:tblCellSpacing", "w:tblInd", "w:tblBorders", "w:shd", "w:tblCellMar"]) }
         let t = if v <= CAO_NHAT { format!(r#"<w:trHeight w:val="{:.0}" w:hRule="atLeast"/>"#, chung * 20.0) } else { String::new() };
-        match c.con(h, "w:trPr") { Some(q) => { xoa(&mut s, q, &["w:trHeight"]); if !t.is_empty() { chen(&mut s, q, &["w:ins", "w:del", "w:trPrChange"], &t) } } None => { let k = c.con(h, "w:tblPrEx").map_or(c.n[h].mo_het, |q| c.n[q].cuoi); s.push((k, k, format!("<w:trPr>{t}</w:trPr>"))) } }
+        match c.con(h, "w:trPr") { Some(q) => { xoa(&mut s, q, &["w:trHeight", "w:jc", "w:tblCellSpacing"]);   // canh giua, cach o ghi o tung dong de len ca bang
+            if !t.is_empty() { chen(&mut s, q, &["w:ins", "w:del", "w:trPrChange"], &t) } } None => { let k = c.con(h, "w:tblPrEx").map_or(c.n[h].mo_het, |q| c.n[q].cuoi); s.push((k, k, format!("<w:trPr>{t}</w:trPr>"))) } }
     }
     for &(i, k, r) in &o {
         let w = format!(r#"<w:tcW w:w="{:.0}" w:type="pct"/>"#, rong_o(k, r) / tong * 5000.0); let giu = if k == 0 && r == 1 && vua { "<w:noWrap/>" } else { "" }; const G: &str = r#"<w:vAlign w:val="center"/>"#;
-        let cot_dau = o_dau.contains(&i); let nen = if cot_dau && !on { format!(r#"<w:shd w:val="clear" w:color="auto" w:fill="{NEN_COT}"/>"#) } else { String::new() }; let giu = nen + giu;
+        let cot_dau = o_dau.contains(&i); let nen = if cot_dau { format!(r#"<w:shd w:val="clear" w:color="auto" w:fill="{NEN_COT}"/>"#) } else { String::new() }; let giu = nen + giu;
         match c.con(i, "w:tcPr") {
             None => s.push((c.n[i].mo_het, c.n[i].mo_het, format!("<w:tcPr>{w}{giu}{G}</w:tcPr>"))), Some(q) if c.n[q].dong == c.n[q].cuoi => s.push((c.n[q].dau, c.n[q].cuoi, format!("<w:tcPr>{w}{giu}{G}</w:tcPr>"))),
-            Some(q) => { xoa(&mut s, q, &["w:tcW", "w:noWrap", "w:tcMar", "w:vAlign"]); if cot_dau || c.con(q, "w:shd").and_then(|y| c.tt(y, "w:fill")).is_some_and(|m| ["DEEAF6", NEN_COT, "FEECFA"].contains(&m.as_str())) { xoa(&mut s, q, &["w:shd"]) } chen(&mut s, q, &["w:tcW", "w:gridSpan", "w:hMerge", "w:vMerge", "w:tcBorders", "w:shd", "w:noWrap", "w:tcMar", "w:textDirection", "w:tcFitText", "w:vAlign", "w:hideMark", "w:tcPrChange"], &w); if !giu.is_empty() { chen(&mut s, q, &["w:shd", "w:noWrap", "w:tcMar", "w:textDirection", "w:tcFitText", "w:vAlign", "w:hideMark", "w:tcPrChange"], &giu) } chen(&mut s, q, &["w:vAlign", "w:hideMark", "w:tcPrChange"], G) }
+            Some(q) => { xoa(&mut s, q, &["w:tcW", "w:noWrap", "w:tcMar", "w:vAlign"]); xoa(&mut s, q, &["w:shd"]); if let Some(b) = c.con(q, "w:tcBorders") { if c.n[b].con.iter().any(|&y| matches!(c.ten(y), "w:tl2br" | "w:tr2bl")) { xoa(&mut s, b, &["w:top", "w:start", "w:left", "w:bottom", "w:end", "w:right", "w:insideH", "w:insideV"]) } else { xoa(&mut s, q, &["w:tcBorders"]) } } chen(&mut s, q, &["w:tcW", "w:gridSpan", "w:hMerge", "w:vMerge", "w:tcBorders", "w:shd", "w:noWrap", "w:tcMar", "w:textDirection", "w:tcFitText", "w:vAlign", "w:hideMark", "w:tcPrChange"], &w); if !giu.is_empty() { chen(&mut s, q, &["w:shd", "w:noWrap", "w:tcMar", "w:textDirection", "w:tcFitText", "w:vAlign", "w:hideMark", "w:tcPrChange"], &giu) } chen(&mut s, q, &["w:vAlign", "w:hideMark", "w:tcPrChange"], G) }
         }
         let j = format!(r#"<w:jc w:val="{}"/>"#, if cot_dau && !doc { "left" } else { "center" });
         for p in c.chau(i).into_iter().filter(|&p| c.ten(p) == "w:p") { match c.con(p, "w:pPr") {
@@ -977,7 +984,18 @@ mod thu {
         let bang = format!("<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/><w:gridCol/><w:gridCol/></w:tblGrid>{}</w:tbl>", [["Nhóm", "Tần số", "Tích lũy"], ["1", "5", "5"], ["2", "7", "12"], ["3", "8", "20"]].map(hang).concat());
         let xem = |m: Mau| { let x = than_ra_het(&super::dung(&goi(&["Câu 1: [TL] Cho", &bang], &[]), m).unwrap().0); let i = x.find("Nhóm").unwrap(); x[x[..i].rfind("<w:tbl>").unwrap()..i + x[i..].find("</w:tbl>").unwrap()].to_string() };
         let x = xem(Mau::Sach); assert_eq!((x.matches(NEN_COT).count(), x.matches("<w:b/>").count(), x.matches(r#"<w:jc w:val="left"/>"#).count()), (3, 3, 0)); assert!(x.contains(r#"w:type="dxa"/><w:jc w:val="center"/>"#), "bảng dọc đứng giữa: {x}");
-        let x = xem(Mau::DeOn); assert_eq!((x.matches(NEN_COT).count(), x.matches("<w:b/>").count()), (0, 3), "đề ôn không tô nền");
+        assert_eq!((xem(Mau::TamDuc), xem(Mau::DeOn)), (x.clone(), x), "ba loại format chung một kiểu bảng");
+    }
+    /// Vien mau, vien day, vien rieng tung o cua file goc deu ve mot kieu; duong cheo trong o va bang co y khong ke vien thi giu
+    #[test] fn bang_mot_khung() {
+        let vien = |m: &str, day: u8| ["top", "left", "bottom", "right", "insideH", "insideV"].map(|k| format!(r#"<w:{k} w:val="{}" w:sz="{day}" w:space="0" w:color="{m}"/>"#, if day == 0 { "none" } else { "double" })).concat();
+        let bang = |tb: &str, o: &str| { let hang = |a: &str, b: &str| format!("<w:tr><w:tblPrEx><w:tblBorders>{tb}</w:tblBorders><w:jc w:val=\"center\"/></w:tblPrEx><w:trPr><w:tblCellSpacing w:w=\"15\" w:type=\"dxa\"/><w:jc w:val=\"center\"/></w:trPr>{}</w:tr>", [a, b, b].map(|t| format!("<w:tc><w:tcPr>{o}</w:tcPr><w:p><w:r><w:t>{t}</w:t></w:r></w:p></w:tc>")).concat()); format!("<w:tbl><w:tblPr><w:tblBorders>{tb}</w:tblBorders></w:tblPr><w:tblGrid><w:gridCol/><w:gridCol/><w:gridCol/></w:tblGrid>{}{}</w:tbl>", hang("Thời gian", "5"), hang("Số học sinh", "7")) };
+        let lam = |b: &str, m: Mau| { let x = than_ra_het(&super::dung(&goi(&["Câu 1: [TL] Cho", b], &[]), m).unwrap().0); let i = x.find("Thời gian").unwrap(); x[x[..i].rfind("<w:tbl>").unwrap()..i + x[i..].find("</w:tbl>").unwrap()].to_string() };
+        let chuan = lam(&bang("", ""), Mau::Sach); assert!(!chuan.contains("tblCellSpacing") && !chuan[..chuan.find("<w:tc>").unwrap()].contains("w:jc"), "căn giữa ghi ở từng dòng làm bảng lệch lề chữ: {chuan}"); assert_eq!((chuan.matches(VIEN).count(), chuan.matches(NEN_COT).count()), (1, 2), "{chuan}");
+        let kieu = |x: &str| Regex::new(r#" w:w="\d+""#).unwrap().replace_all(x, "").into_owned();   // kho giay moi loai rong khac nhau
+        for m in Mau::HET { let rieng = lam(&bang("", ""), m); assert_eq!(kieu(&rieng), kieu(&chuan), "{m:?}"); for b in [bang(&vien("7030A0", 4), ""), bang("", &format!(r#"<w:tcBorders>{}</w:tcBorders><w:shd w:val="clear" w:color="auto" w:fill="B4C6E7"/>"#, vien("FF0000", 12))), bang(&vien("auto", 0), &format!("<w:tcBorders>{}</w:tcBorders>", vien("000000", 8)))] { assert_eq!(lam(&b, m), rieng, "{m:?}: {b}") } }
+        let x = lam(&bang(&vien("auto", 4), &format!(r#"<w:tcBorders>{}<w:tl2br w:val="single" w:sz="4"/></w:tcBorders>"#, vien("FF0000", 12))), Mau::Sach); assert_eq!((x.matches("w:tl2br").count(), x.matches("FF0000").count()), (6, 0));
+        let x = lam(&bang(&vien("auto", 0), ""), Mau::Sach); assert!(!x.contains(VIEN), "bảng cố ý không kẻ viền");
     }
     const DE: [&str; 21] = ["PHẦN I. Trắc nghiệm nhiều lựa chọn", "Câu 1: Hỏi", "A. một B. hai C. ba D. bốn", "Câu 2: Hỏi nữa", "A. một B. hai C. ba D. bốn", "PHẦN II. Đúng sai", "Câu 1: Xét", "a) một", "b) hai", "c) ba", "d) bốn", "PHẦN III. Trả lời ngắn", "Câu 1: Tính tổng", "Câu 2: Tính tích", "PHẦN IV. Tự luận", "Câu 1: Giải bài", "a) phần đầu", "b) phần sau", "Câu 2: Chứng minh rằng", "Lời giải.", "Ta có điều cần tìm"];
     fn xep(m: Mau) -> Vec<u8> { super::dung(&goi(&DE, &[]), m).unwrap().0 }
