@@ -65,6 +65,8 @@ Mã nguồn: [GPL-3.0](LICENSE). Bạn được dùng, sửa và phát hành l�
 
 Font `khuon/viet0.ttf`, `khuon/viet1.ttf` dựng từ STIX Fonts, theo SIL Open Font License 1.1: [khuon/viet-OFL.txt](khuon/viet-OFL.txt).
 
+Font giao diện `khuon/ui.ttf`, `khuon/ui-dam.ttf` rút gọn từ Montserrat, theo SIL Open Font License 1.1: [khuon/ui-OFL.txt](khuon/ui-OFL.txt).
+
 File mẫu `khuon/form.docx` (logo, băng tên, khung) là của Hệ Thống Giáo Dục Tâm Đức, không thuộc GPL-3.0. Muốn dùng form riêng thì thay file này rồi biên dịch lại.
 
 MathType là nhãn hiệu của Wiris / Design Science; Word là nhãn hiệu của Microsoft. Dự án này không liên kết với các hãng trên.

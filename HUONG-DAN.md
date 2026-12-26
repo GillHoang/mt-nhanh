@@ -4,7 +4,7 @@ Tác giả: **GillHoang (Hoàng Hải Anh)**. Báo lỗi: [Facebook](https://www
 
 ## Cài
 
-Chạy `TDE-Tools-Setup-v2026.12.17.exe`, để nguyên dấu tích **Cài tiếng Việt cho MathType**, bấm **Cài đặt**. Cài cho riêng người dùng, không cần quyền quản trị. Đóng hết Word rồi mở lại. Chưa thấy nút thì có Word chạy ngầm: khởi động lại máy.
+Chạy `TDE-Tools-Setup-v2026.12.18.exe`, để nguyên dấu tích **Cài tiếng Việt cho MathType**, bấm **Cài đặt**. Cài cho riêng người dùng, không cần quyền quản trị. Đóng hết Word rồi mở lại. Chưa thấy nút thì có Word chạy ngầm: khởi động lại máy.
 
 Gỡ: Settings > Apps > TDE Tools > Uninstall. File Word và bản sao lưu được giữ nguyên.
 
@@ -53,7 +53,7 @@ Ghi thẻ ngay sau số câu:
 - Câu nằm trong bảng được giữ nguyên, chưa format.
 - Font, cỡ chữ, màu cũ của file được bỏ hết để theo form. Bản cũ nằm trong `Sao lưu MathType`.
 
-Làm nhiều file: mở **TDE Tools** ở Desktop, đánh dấu ô **Format theo form Tâm Đức** rồi bấm **Sửa**.
+Làm nhiều file: mở **TDE Tools** ở Desktop, bật công tắc **Xếp theo form Tâm Đức** rồi bấm **Sửa**.
 
 Lưu PDF: dùng Save as PDF của Word hay in bằng **Microsoft Print to PDF** đều được. File làm bằng bản cũ, hoặc có công thức vừa sửa trong MathType, thì bấm **Chuẩn Euclid 12** (hay Format) một lần trước khi Save as PDF, nếu không Word sẽ làm mất ngoặc trong PDF.
 
@@ -64,7 +64,7 @@ Bấm **Đánh dấu nguồn** ở cuối thẻ Home. Tên nguồn được đi�
 - Câu đã có nguồn thì giữ nguyên.
 - **Đổi hoặc xoá nguồn:** ô **Áp dụng cho** liệt kê các nguồn đang có trong file kèm số câu. Chọn một nguồn, gõ tên mới rồi bấm **Đổi nguồn**, hoặc bấm **Xoá nguồn**. Chỉ những câu mang đúng nguồn đó bị sửa; muốn sửa hết thì chọn dòng cuối **Tất cả nguồn đang có**.
 - File gom nhiều đề: gõ dòng `[NGUỒN] GK2 25-26 THPT Duy Tân` trước mỗi đề, rồi bấm **Format** hoặc **Đánh dấu nguồn**. Các câu bên dưới lấy nguồn đó tới dòng `[NGUỒN]` kế tiếp; dòng này tự biến mất.
-- Nhiều file một lúc: mở **TDE Tools** ở Desktop, thêm file, **tích vào các đề cùng nguồn** rồi gõ nguồn. Chỉ những file đang tích nhận nguồn đó. Đề nguồn khác: bỏ tích, tích các đề kia rồi gõ tiếp. Có nút **Chọn tất cả**. Cột **Nguồn sẽ ghi** cho thấy trước từng file; để trống thì không ghi. Xong bấm **Sửa**. Gõ nhầm thì tích lại file, sửa ô nguồn rồi bấm **Sửa** lần nữa.
+- Nhiều file một lúc: mở **TDE Tools** ở Desktop, thêm file, bật công tắc **Ghi nguồn đề**, **tích vào các đề cùng nguồn** rồi gõ nguồn. Ô tích chỉ để chọn file ghi nguồn: nút **Sửa** vẫn sửa mọi file đang chờ. Tắt công tắc thì nguồn đã có trong file được giữ nguyên. Chỉ những file đang tích nhận nguồn đó. Đề nguồn khác: bỏ tích, tích các đề kia rồi gõ tiếp. Có nút **Chọn tất cả**. Nguồn sẽ ghi hiện ngay dưới tên từng file; để trống thì không ghi. Xong bấm **Sửa**. Gõ nhầm thì tích lại file, sửa ô nguồn rồi bấm **Sửa** lần nữa.
 
 ## Đổi màu, cỡ chữ công thức
 
@@ -97,8 +97,8 @@ Gõ Unikey Unicode bình thường ngay trong `$...$`, rồi bấm **Chuẩn Euc
 - Mỗi file giữ bản sao lưu đầu tiên và 10 bản mới nhất. Bản cũ hơn nữa, đã quá 30 ngày, được chuyển vào Thùng rác.
 - File đang mở thì báo lỗi, không đụng tới. Đóng file rồi bấm **Sửa** lại, chương trình chỉ làm file chưa xong.
 - Màu xanh: xong. Màu cam: có công thức giữ nguyên hoặc bị tràn lề, bấm vào để xem. Màu đỏ: chưa sửa được.
-- Muốn xem file: chọn file rồi bấm **Mở trong Word**, hoặc bấm đúp vào file. Trước khi bấm **Sửa** thì đóng file lại.
-- Muốn lấy lại bản cũ: bấm **Mở bản sao lưu**.
+- Muốn xem file: bấm **Mở trong Word** ở dòng của file đó, hoặc bấm đúp vào file. Bấm một lần vào file thì xem chi tiết: sửa được gì, chỗ nào cần xem lại. Trước khi bấm **Sửa** thì đóng file lại.
+- Muốn lấy lại bản cũ: bấm nút ba chấm ở góc trên, chọn **Mở bản sao lưu**. Xoá danh sách và báo lỗi cũng nằm trong đó.
 
 Tự nhận trong cùng một file: TeX (`$..$`, `$$..$$`, `\(..\)`, `\[..\]`; riêng `$$` và `\[` được nằm trên nhiều đoạn liền nhau như khi chép từ web), Equation của Word (Mathpix, web), Equation Editor 3.0, MathType khác font.
 
@@ -116,4 +116,5 @@ Tự nhận trong cùng một file: TeX (`$..$`, `$$..$$`, `\(..\)`, `\[..\]`; r
 - Ngoặc và màu sửa ngay trên mã MTEF: `src/ngoac.rs`. Màu, cỡ chữ, độ rộng dòng của Word: `src/kieu.rs`. Khuôn `\iint`, `\oint` và `\bigcup` không cận làm MT6.dll sập, đừng thêm.
 - MathType được gọi trong tiến trình con (`--dot`, `src/dot.rs`). Tiến trình con ghi vào file tạm đang vẽ công thức nào, nên khi nó sập thì tiến trình mẹ biết công thức nào gây ra, bỏ riêng công thức đó rồi vẽ tiếp.
 - Ghi chú phát hành: viết `ghi-chu/v<bản>.md`, mở đầu bằng `### Tóm tắt` và 1 đến 3 gạch đầu dòng ngắn (dưới 160 chữ), rồi dùng nguyên file làm nội dung trên Releases: `gh release create v<bản> TDE-Tools-Setup-v<bản>.exe --title "TDE Tools v<bản>" --notes-file ghi-chu/v<bản>.md` (đã bật chữ ký thì đính kèm thêm file `.exe.ky`). Cửa sổ cập nhật lấy đúng phần Tóm tắt này; thiếu file thì `cargo test` báo hỏng. Số bản cách để bắt cập nhật: `BAT_BUOC` trong `src/capnhat.rs`, có tác dụng với máy đang dùng từ 2026.12.15.
+- Cửa sổ chính: `src/cuaso.rs` lo trạng thái và việc bấm, `src/ve.rs` lo màu, font, thẻ bo tròn và phép xếp chỗ. Font và logo dựng bằng `khuon/tao-giao-dien.py`. Bản debug: đặt `TDE_DPI=144` để xem cửa sổ ở 150%.
 - Biên dịch lại: `cargo build --release`. Bộ cài chính là file exe đó đổi tên thành `TDE-Tools-Setup-v<bản>.exe`. Đổi số bản ở `Cargo.toml` và `khuon/app.rc` (dịch lại bằng `rc /fo app.res app.rc`).
