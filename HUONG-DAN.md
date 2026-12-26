@@ -4,7 +4,7 @@ Tác giả: **GillHoang (Hoàng Hải Anh)**. Báo lỗi: [Facebook](https://www
 
 ## Cài
 
-Chạy `TDE-Tools-Setup-v2026.12.18.exe`, để nguyên dấu tích **Cài tiếng Việt cho MathType**, bấm **Cài đặt**. Cài cho riêng người dùng, không cần quyền quản trị. Đóng hết Word rồi mở lại. Chưa thấy nút thì có Word chạy ngầm: khởi động lại máy.
+Chạy `TDE-Tools-Setup-v2026.12.19.exe`, để nguyên dấu tích **Cài tiếng Việt cho MathType**, bấm **Cài đặt**. Cài cho riêng người dùng, không cần quyền quản trị. Đóng hết Word rồi mở lại. Chưa thấy nút thì có Word chạy ngầm: khởi động lại máy.
 
 Gỡ: Settings > Apps > TDE Tools > Uninstall. File Word và bản sao lưu được giữ nguyên.
 
@@ -40,14 +40,17 @@ Ghi thẻ ngay sau số câu:
 | `Câu 4: [TL] ...` | tự luận, mỗi ý a) b) c) một dòng |
 | `Chương V: Giới hạn` ở đầu file | băng tên chương |
 | `Bài 1: Luỹ thừa` ở đầu file | tên bài |
-| `Phần I. ...`, hoặc dòng chỉ có `Trắc nghiệm`, `Tự luận`... | tiêu đề phần, chữ đậm cỡ 14 |
+| `Phần I. ...`, hoặc dòng chỉ có `Trắc nghiệm`, `Tự luận`... | tiêu đề phần, chữ đậm cỡ 12; số trong đó là chữ thường, không phải MathType |
+| `[P_TN] 4 điểm`, `[P_DS]`, `[P_TLN]`, `[P_TL]` trên một dòng riêng | tiêu đề phần tự viết, ví dụ **PHẦN I. Câu trắc nghiệm nhiều phương án lựa chọn (4 điểm). Thí sinh trả lời từ câu 1 đến câu 12.** |
 | `[DẠNG] Tính giới hạn`, hoặc dòng `Dạng 1: ...` | thanh đen |
 | `[LT] Điều kiện của cơ số` | khung lý thuyết |
 
 - Số câu tự đánh lại. Gõ lại `Câu 1` thì đếm lại từ 1.
+- Thẻ phần `[P_...]`: số La Mã tự đánh theo thứ tự, số câu lấy theo số câu thật trong phần. Không ghi điểm thì bỏ trống phần đó; gõ tên khác sau thẻ, ví dụ `[P_TN] Câu vận dụng`, thì dùng tên đó. Câu dưới thẻ không cần ghi `[TN]`, `[DS]`... nữa.
+- Thêm hoặc bớt câu rồi bấm **Format** lại thì "từ câu ... đến câu ..." trong tiêu đề phần tự sửa theo, kể cả tiêu đề gõ tay.
 - Không ghi thẻ thì chương trình tự đoán theo tên phần và nội dung, rồi báo có bao nhiêu câu phải đoán.
 - Trang cuối có sẵn khung **Trả lời**, bảng dòng chấm, khung thông tin học sinh. Copy vào câu nào cần rồi xoá trang đó trước khi in. Riêng ô **Trả lời** được thêm sẵn dưới mỗi câu trả lời ngắn (câu đã có dòng "Trả lời" thì giữ nguyên).
-- Bảng số liệu trong câu hỏi (cả bốn loại câu, kể cả lời giải) tự rộng bằng trang: cột đầu vừa đủ chữ, canh trái, in đậm và có nền xanh nhạt, các cột sau rộng bằng nhau và canh giữa. Trong ô không có khoảng trống trên dưới. Bảng có hình, bảng chứa phương án A. B. C. D. và bảng nằm ngoài câu hỏi thì giữ nguyên.
+- Bảng số liệu trong câu hỏi (cả bốn loại câu, kể cả lời giải) tự rộng bằng trang: cột đầu vừa đủ chữ, canh trái, in đậm và có nền xanh nhạt, các cột sau rộng bằng nhau và canh giữa. Các dòng cao bằng nhau, vừa đủ cho dòng cao nhất; riêng dòng nhiều chữ (cao hơn 60 pt) thì để cao riêng. Bảng có hình, bảng chứa phương án A. B. C. D. và bảng nằm ngoài câu hỏi thì giữ nguyên.
 - Bấm **Format** lần nữa được: câu đã đúng form được để yên (kể cả màu, cách dòng bạn chỉnh tay), chỉ câu mới gõ thêm được xếp vào form. Muốn xếp lại một câu cũ thì gõ thẻ, ví dụ `[TN]`, vào đầu câu đó.
 - Phương án được tô đỏ, tô nền hoặc gạch chân (đáp án đúng) thì chữ A, B, C, D được gạch chân.
 - Câu nằm trong bảng được giữ nguyên, chưa format.

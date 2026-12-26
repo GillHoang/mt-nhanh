@@ -11,6 +11,12 @@ fn dau(m: &[u8]) -> Option<usize> {
 }
 /// (kieu chu, ma ky tu) cua ky tu thuong, khong dau phu
 fn ky(b: &[u8]) -> Option<(u8, u16)> { if b.len() >= 5 && b[0] == 2 && b[1] & 0x29 == 0 { Some((b[2], b[3] as u16 | (b[4] as u16) << 8)) } else { None } }
+/// Cong thuc chi la mot so thuong nhu 5 hay 27,7
+pub fn so_thuong(m: &[u8]) -> Option<String> {
+    let mut i = dau(m)?; if m.get(i..i + 2)? != [1, 0] { return None; } i += 2; let mut s = String::new();
+    while *m.get(i)? != 0 { let j = ban_ghi(m, i)?.0; match m[i] { 2 => s.push(char::from_u32(ky(&m[i..j])?.1 as u32).filter(|c| c.is_ascii_digit() || matches!(c, ',' | '.'))?), 8 | 10..=14 => {} _ => return None } i = j }
+    (m[i..].iter().all(|&x| x == 0) && s.starts_with(|c: char| c.is_ascii_digit()) && s.ends_with(|c: char| c.is_ascii_digit())).then_some(s)
+}
 fn ngoac(b: &[u8]) -> Option<char> { ky(b).filter(|k| k.0 >= 0x80).and_then(|k| char::from_u32(k.1 as u32)).filter(|c| "()[]{}|∣".contains(*c)).map(|c| if c == '∣' { '|' } else { c }) }
 fn khuon(sel: u8, var: u8, th: &[B], fc: &[u16]) -> B {
     let mut o = vec![3, 0, sel, var, 0, 1, 0]; o.extend(th.concat()); o.push(0);

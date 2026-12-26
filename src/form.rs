@@ -44,11 +44,13 @@ struct Cau { loai: Option<Loai>, hong: Option<bool>, /// XML de bai da dung form
     phan: Option<Loai>, dau_lai: bool, /// than[0] la de bai
     co_de: bool, than: Vec<Khoi> }
 enum Muc { Cau(Cau), Chuong(String, String), Bai(String, Day), Dang(Day), /// tieu de phan, va loi dan theo sau tren cung dong
-    Phan(Day, Day), LyThuyet(Vec<Khoi>), Khac(Khoi) }
+    Phan(Day, Day), /// the [P_TN]...: tieu de phan de chuong trinh tu viet, kem chu go sau the ("2 điểm")
+    PhanThe(Loai, Day), LyThuyet(Vec<Khoi>), Khac(Khoi) }
 
 #[derive(Default, Debug)]
 pub struct Bao { pub dem: [usize; 4], /// so cau khong co the, tu doan loai
-    pub doan: usize, pub canh: Vec<String> }
+    pub doan: usize, pub canh: Vec<String>, /// tieu de phan go tay da sua lai so cau hay so La Ma
+    pub phan: usize }
 
 fn chu(t: &[Tok]) -> String { t.iter().map(|x| x.c).collect() }
 fn dem_chu(t: &[Tok]) -> usize { t.iter().filter(|x| x.c.is_alphanumeric()).count() }
@@ -279,16 +281,52 @@ impl Doc<'_, '_> {
 // ---------------------------------------------------------------- chia cau
 static THE: LazyLock<Regex> = re!(r"(?i)\[\s*(TN|ĐS|DS|Đ/S|TLN|TL)\s*\]\s*[:.]?");
 static CAU: LazyLock<Regex> = re!(r"(?i)^\s*(?:\[\s*(?:TN|ĐS|DS|Đ/S|TLN|TL)\s*\]\s*)?(?:(câu|bài|ví dụ)\s*(?:hỏi\s*)?(\d+)\s*([.:)]*))?\s*");
+/// Word co the tu them "Câu 6." truoc the khi nhan Enter sau mot cau
+static P_THE: LazyLock<Regex> = re!(r"(?i)^\s*(?:câu\s*\d+\s*[.:)]*\s*)?\[\s*P\s*[_-]?\s*(TN|ĐS|DS|Đ/S|TLN|TL)\s*\]\s*[:.]?\s*");
 static MUC_THE: LazyLock<Regex> = re!(r"(?i)^\s*\[\s*(CHƯƠNG|CHUONG|BÀI|BAI|DẠNG|DANG|PHẦN|PHAN|LT|LÝ THUYẾT)\s*\]\s*");
 static CHUONG: LazyLock<Regex> = re!(r"(?i)^\s*((?:chương|chuyên đề)\s+(?:[IVX]+|\d+))\s*[|.:–-]?\s*(.*?)\s*$");
 static BAI: LazyLock<Regex> = re!(r"(?i)^\s*(?:§\s*|bài\s+)(\d+)\s*[.:–-]\s*");
 static DANG: LazyLock<Regex> = re!(r"(?i)^\s*(?:phần|dạng|chủ đề)\s+(?:[IVX]+|\d+|[A-D])\s*[.:)–-]|^\s*(?:trắc nghiệm|đúng sai|trả lời ngắn|tự luận)\s*[.:]?\s*$");
 /// Tieu de phan cua de (Phần I, TỰ LUẬN...), khac voi "Dạng 1", "Chủ đề 1"
 static PHAN: LazyLock<Regex> = re!(r"(?i)^\s*(?:phần\s|(?:trắc nghiệm|đúng sai|trả lời ngắn|tự luận)\s*[.:]?\s*$)");
+/// Dong nay la tieu de phan cua de
+pub fn la_phan(s: &str) -> bool { P_THE.is_match(s) || DANG.is_match(s) && PHAN.is_match(s) }
 /// Tach "Phần II. Câu trắc nghiệm đúng sai. Thí sinh trả lời..." thanh ten phan va loi dan. Dong ngan thi ca dong la ten
 fn tach_phan(t: &[Tok]) -> Muc {
     static TEN: LazyLock<Regex> = re!(r"(?i)^\s*phần\s+\S+?\s*[.:)–-]\s*[^.]*(?:\.\S[^.]*)*?\.(?:\s|$)"); let t = cat_trang(t); let s = chu(t);
     let k = if s.chars().count() <= 70 { t.len() } else { TEN.find(&s).map_or(t.len(), |m| vt(&s, m.as_str().trim_end().len())) }; Muc::Phan(t[..k].to_vec(), dam(&t[k..], 0, t.len() - k, false))
+}
+/// Viet tieu de cho the [P_TN]..., va sua "từ câu 1 đến câu 4" trong tieu de go tay cho khop so cau that cua phan.
+/// Co the [P_...] thi so La Ma danh lai lien nhau; gap lai loai da co (de thu hai trong file) thi ve I
+fn dong_bo_phan(muc: &mut [Muc], bao: &mut Bao) {
+    static SO: LazyLock<Regex> = re!(r"(?i)^\s*phần\s+([IVX]+|\d+)\b"); static KHOANG: LazyLock<Regex> = re!(r"(?i)trả lời\s+((?:từ\s+)?câu\s+(\d+)(?:\s+đến\s+(?:câu\s+)?(\d+))?)"); static DIEM: LazyLock<Regex> = re!(r"(?i)^\(?\s*([\d.,]+\s*(?:điểm|đ))\s*\)?\.?$");
+    const LA: [&str; 11] = ["0", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"]; let la = |k: usize| LA.get(k).map_or(k.to_string(), |x| x.to_string()); let khoang = |(a, b): (usize, usize)| if a == b { format!("câu {a}") } else { format!("từ câu {a} đến câu {b}") };
+    // cau dau, cau cuoi cua tung phan; dem lai tu 1 giua phan thi khong biet noi the nao cho dung
+    let mut n = 0; let mut vung: Vec<(usize, Option<(usize, usize)>, bool)> = vec![];
+    for (i, m) in muc.iter().enumerate() { match m { Muc::Cau(c) => { n = if c.dau_lai { 1 } else { n + 1 }; if let Some(v) = vung.last_mut() { v.2 |= c.dau_lai && v.1.is_some(); v.1 = Some((v.1.map_or(n, |x| x.0), n)) } } Muc::Phan(..) | Muc::PhanThe(..) => vung.push((i, None, false)), _ => {} } }
+    let co_the = muc.iter().any(|m| matches!(m, Muc::PhanThe(..))); let (mut k, mut da): (usize, Vec<Loai>) = (0, vec![]);
+    let toks = |s: &str| s.chars().map(|c| Tok { c, st: Rc::new(St::default()), vat: None }).collect::<Day>(); let thay = |t: &mut Day, a: usize, b: usize, moi: &str| { let s = chu(t); let v = vt(&s, a)..vt(&s, b); t.splice(v, toks(moi)); };
+    for (i, r, roi) in vung {
+        let r = r.filter(|_| !roi);
+        match &mut muc[i] {
+            Muc::PhanThe(l, them) => {
+                let l = *l; if da.contains(&l) { k = 0; da.clear() } k += 1; da.push(l); let s = chu(them); let ten = ["Câu trắc nghiệm nhiều phương án lựa chọn", "Câu trắc nghiệm đúng sai", "Câu trắc nghiệm trả lời ngắn", "Câu tự luận"][l as usize];
+                let mut t = toks(&format!("PHẦN {}. ", la(k))); if let Some(m) = DIEM.captures(s.trim()) { t.extend(toks(&format!("{ten} ({})", &m[1]))) } else if trong(them) { t.extend(toks(ten)) } else { t.append(them); while t.last().is_some_and(|x| x.vat.is_none() && x.c == '.') { t.pop(); } }
+                t.extend(toks(".")); if let Some(r) = r.filter(|_| l != Loai::Tl) { t.extend(toks(&format!(" Thí sinh trả lời {}.", khoang(r)))) } if r.is_none() && !roi { bao.canh.push(format!("PHẦN {}: chưa có câu nào bên dưới thẻ {}.", la(k), l.the().replace('[', "[P_"))) }
+                muc[i] = Muc::Phan(t, vec![]);
+            }
+            Muc::Phan(a, b) => {
+                let s = chu(a); let mut doi = false;
+                if let Some(m) = SO.captures(&s) {
+                    let m = m.get(1).unwrap(); let v = LA.iter().position(|x| x.eq_ignore_ascii_case(m.as_str())).or(m.as_str().parse().ok()).unwrap_or(k + 1); if v == 1 { k = 1; da.clear() } else if co_the { k += 1 } else { k = v }
+                    if let Some(l) = loai_phan(&(s.clone() + &chu(b))) { da.push(l) } if v != k && !m.as_str().starts_with(|c: char| c.is_ascii_digit()) { thay(a, m.start(), m.end(), &la(k)); doi = true }
+                }
+                if let Some(r) = r { for t in [a, b] { let s = chu(t); if let Some(m) = KHOANG.captures(&s) { let so = |i: usize| m.get(i).and_then(|x| x.as_str().parse::<usize>().ok()); if (so(2), so(3).or(so(2))) != (Some(r.0), Some(r.1)) { let g = m.get(1).unwrap(); thay(t, g.start(), g.end(), &khoang(r)); doi = true } } } }
+                bao.phan += doi as usize;
+            }
+            _ => {}
+        }
+    }
 }
 /// "Trả lời:" con trong (chi co o vuong, dau cham): thay bang khung cua form
 static TRA_LOI: LazyLock<Regex> = re!(r"(?i)^\W*trả lời\s*(?::|\x{fffc}|$)"); static TL_TRONG: LazyLock<Regex> = re!(r"(?i)^\W*trả lời\s*:?[\s\x{fffc}.…_□|]*$"); const KHUNG_TL: &str = "@TL@";
@@ -300,6 +338,7 @@ static GIAI: LazyLock<Regex> = re!(r"(?i)^\s*(?:lời giải(?: chi tiết)?|hư
 fn tu(t: &[Tok], s: &str, b: usize) -> Day { t[vt(s, b)..].to_vec() }
 /// Tra ve cac muc, so chu da bo (the, "Câu 1:" vi form tu danh so), so hinh da bo (khung de copy cua lan truoc)
 fn chia(ds: Vec<Khoi>) -> (Vec<Muc>, usize, usize) {
+    let mut moi_phan = false;          // vua qua the phan: cau ke khong ghi so thi dem lai tu 1
     let mut o: Vec<Muc> = vec![]; let (mut bo, mut bo_vat) = (0, 0); let mut khung = false; let (mut co_cau, mut co_bai, mut co_chuong) = (false, false, false); let mut ly = false; let mut phan = None;
     let mut ds = ds.into_iter().peekable();
     while let Some(k) = ds.next() {
@@ -325,6 +364,7 @@ fn chia(ds: Vec<Khoi>) -> (Vec<Muc>, usize, usize) {
             }
         }
         let s = chu(&t);
+        if let Some((m, l)) = P_THE.captures(&s).and_then(|m| Some((m.get(0)?.end(), Loai::doc(&m[1])?))) { let r = tu(&t, &s, m); bo += dem_chu(&t) - dem_chu(&r); phan = Some(l); ly = false; moi_phan = true; o.push(Muc::PhanThe(l, cat_trang(&r).to_vec())); continue; }
         if let Some(m) = MUC_THE.captures(&s) {
             let r = tu(&t, &s, m[0].len()); bo += dem_chu(&t) - dem_chu(&r); let rs = chu(&r); ly = false;
             match m[1].to_uppercase().as_str() {
@@ -345,7 +385,7 @@ fn chia(ds: Vec<Khoi>) -> (Vec<Muc>, usize, usize) {
             if so.is_some() { static LAI: LazyLock<Regex> = re!(r"(?i)^câu\s*\d+\s*[.:)]+\s*"); if let Some(x) = LAI.find(&rs) { go_lai = true; r = tu(&r, &rs, x.end()); rs = chu(&r) } }
             let r = match THE.find(&rs) { Some(x) => { let (a, b) = (vt(&rs, x.start()), vt(&rs, x.end())); [cat_trang(&r[..a]).to_vec(), if a > 0 && !trong(&r[..a]) { vec![Tok { c: ' ', st: r[0].st.clone(), vat: None }] } else { vec![] }, cat_trang(&r[b..]).to_vec()].concat() } None => r };
             bo += dem_chu(&t) - dem_chu(&r); let mut than = vec![]; let co_de = !trong(&r); if co_de { than.push(Khoi::Doan { t: r, giua: false, loai: None, so: None, hong: None, goc: None }) }
-            o.push(Muc::Cau(Cau { loai: the.or(loai), hong, goc: if the.is_none() && !go_lai && hong.is_some() { goc } else { None }, phan, dau_lai: n == Some(1) && co_cau, co_de, than })); co_cau = true; ly = false; continue;
+            o.push(Muc::Cau(Cau { loai: the.or(loai), hong, goc: if the.is_none() && !go_lai && hong.is_some() { goc } else { None }, phan, dau_lai: (n == Some(1) || n.is_none() && moi_phan) && co_cau, co_de, than })); co_cau = true; moi_phan = false; ly = false; continue;
         }
         let dai = s.trim().chars().count();
         if goc.is_none() && !co_cau && !co_chuong && dai <= 80 && !t.iter().any(|x| x.vat.is_some()) { if let Some(m) = CHUONG.captures(&s) { o.push(Muc::Chuong(m[1].into(), m[2].into())); co_chuong = true; continue; } }
@@ -363,7 +403,7 @@ fn chia(ds: Vec<Khoi>) -> (Vec<Muc>, usize, usize) {
 fn dem_khoi(v: &[Khoi]) -> (usize, usize) { v.iter().fold((0, 0), |a, k| if let Khoi::Doan { t, .. } = k { (a.0 + dem_chu(t), a.1 + t.iter().filter(|x| x.vat.is_some()).count()) } else { a }) }
 fn dem_muc(m: &Muc) -> (usize, usize) {
     let d = |t: &Day| (dem_chu(t), t.iter().filter(|x| x.vat.is_some()).count());
-    match m { Muc::Cau(c) => dem_khoi(&c.than), Muc::Chuong(a, b) => (a.chars().chain(b.chars()).filter(|c| c.is_alphanumeric()).count(), 0), Muc::Bai(_, t) | Muc::Dang(t) => d(t), Muc::Phan(a, b) => { let (a, b) = (d(a), d(b)); (a.0 + b.0, a.1 + b.1) } Muc::LyThuyet(v) => dem_khoi(v), Muc::Khac(k) => dem_khoi(std::slice::from_ref(k)) }
+    match m { Muc::Cau(c) => dem_khoi(&c.than), Muc::Chuong(a, b) => (a.chars().chain(b.chars()).filter(|c| c.is_alphanumeric()).count(), 0), Muc::Bai(_, t) | Muc::Dang(t) | Muc::PhanThe(_, t) => d(t), Muc::Phan(a, b) => { let (a, b) = (d(a), d(b)); (a.0 + b.0, a.1 + b.1) } Muc::LyThuyet(v) => dem_khoi(v), Muc::Khac(k) => dem_khoi(std::slice::from_ref(k)) }
 }
 fn dam(t: &[Tok], a: usize, b: usize, gach: bool) -> Day { t.iter().enumerate().map(|(i, x)| if i >= a && i < b && x.vat.is_none() { Tok { st: Rc::new(St { b: true, u: gach || x.st.u, ..(*x.st).clone() }), ..x.clone() } } else { x.clone() }).collect() }
 
@@ -404,26 +444,38 @@ fn hoa_dau(t: &mut Day) {
 // ---------------------------------------------------------------- bang so lieu trong cau hoi
 /// Nen cot dau, va khoang cach trong o: khong cach truoc sau, dong don
 const NEN_COT: &str = "DEEAF6"; const KHIT: &str = r#"<w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/>"#;
+/// Dong cao hon muc nay (pt) la dong nhieu chu: de rieng, khong keo cac dong khac cao theo
+const CAO_NHAT: f64 = 60.0;
 /// Be rong trang in cua form (1/20 pt)
 const RONG_TRANG: f64 = 11027.0;
 /// Nhu bam AutoFit Window, Align Center Left cho cot dau va Distribute Columns, Align Center cho cac cot sau: bang rong bang trang, cot dau vua du chu, cac cot sau deu nhau.
-/// O khong co khoang trong tren duoi, cot dau in dam va co nen.
+/// O khong co khoang trong tren duoi, cot dau in dam va co nen. Cac dong cao bang nhau nhu Distribute Rows, tru dong cao hon CAO_NHAT.
 /// Bang co hinh, bang long nhau, bang chua phuong an A. B. hay a) b) dung de dan trang nen de yen
 fn bang_so_lieu(x: &str, d: &Thuoc) -> String {
     let Ok(c) = Cay::doc(x) else { return x.into() }; if c.chau(1).iter().any(|&i| matches!(c.ten(i), "w:drawing" | "w:pict" | "w:tbl" | "mc:AlternateContent")) { return x.into(); }
     let so = |i: usize, cha: &str, t: &str| c.con(i, cha).and_then(|q| c.con(q, t)).and_then(|y| c.tt(y, "w:val")).and_then(|v| v.parse::<usize>().ok());
     // (o, cot dau tien, so cot)
-    let mut o: Vec<(usize, usize, usize)> = vec![]; let mut n = 0;
-    for &h in c.n[1].con.iter().filter(|&&i| c.ten(i) == "w:tr") { let mut k = so(h, "w:trPr", "w:gridBefore").unwrap_or(0); for &i in c.n[h].con.iter().filter(|&&i| c.ten(i) == "w:tc") { let r = so(i, "w:tcPr", "w:gridSpan").unwrap_or(1).max(1); o.push((i, k, r)); k += r } n = n.max(k) }
+    let mut o: Vec<(usize, usize, usize)> = vec![]; let mut n = 0; let mut hang: Vec<(usize, std::ops::Range<usize>)> = vec![];
+    for &h in c.n[1].con.iter().filter(|&&i| c.ten(i) == "w:tr") { let mut k = so(h, "w:trPr", "w:gridBefore").unwrap_or(0); let tu = o.len(); for &i in c.n[h].con.iter().filter(|&&i| c.ten(i) == "w:tc") { let r = so(i, "w:tcPr", "w:gridSpan").unwrap_or(1).max(1); o.push((i, k, r)); k += r } n = n.max(k); hang.push((h, tu..o.len())) }
     static NHAN: LazyLock<Regex> = re!(r"^\s*(?:[A-D]\s*[.)]|[a-d]\s*\))"); let co_nhan = |i: usize| NHAN.is_match(&c.chau(i).into_iter().filter(|&e| c.ten(e) == "w:t").map(|e| giai(&c.s[c.n[e].mo_het..c.n[e].dong])).collect::<String>());
     if n < 2 || o.iter().filter(|x| co_nhan(x.0)).count() > 1 { return x.into(); }
-    // chu dai nhat trong o neu khong xuong dong, tinh ca le trai phai cua o
-    let dai = |i: usize, dam: bool| c.chau(i).into_iter().filter(|&p| c.ten(p) == "w:p").map(|p| c.chau(p).into_iter().map(|e| match c.ten(e) {
-        "w:t" => { let q = c.con(c.n[e].cha, "w:rPr"); let co = q.and_then(|q| c.con(q, "w:sz")).and_then(|y| c.tt(y, "w:val")).and_then(|v| v.parse::<f64>().ok()).map_or(12.0, |v| v / 2.0); d.chu(&giai(&c.s[c.n[e].mo_het..c.n[e].dong]), dam || q.is_some_and(|q| bat(&c, q, "w:b"))) * co }
-        "v:shape" => c.tt(e, "style").and_then(|s| cm_pt(&s, "width")).unwrap_or(0.0), "m:t" => (c.n[e].dong - c.n[e].mo_het) as f64 * 6.5, _ => 0.0 }).sum::<f64>()).fold(0.0, f64::max) * 20.0 + 216.0 + 120.0;
+    // so trong rPr tinh bang nua pt: co chu, do nang
+    let nua = |r: usize, t: &str| c.con(r, "w:rPr").and_then(|q| c.con(q, t)).and_then(|y| c.tt(y, "w:val")).and_then(|v| v.parse::<f64>().ok()).map(|v| v / 2.0); let cac_doan = |i: usize| c.chau(i).into_iter().filter(|&p| c.ten(p) == "w:p").collect::<Vec<_>>();
+    // be rong mot doan neu khong xuong dong (pt)
+    let dai_doan = |p: usize, dam: bool| c.chau(p).into_iter().map(|e| match c.ten(e) {
+        "w:t" => { let q = c.con(c.n[e].cha, "w:rPr"); let co = nua(c.n[e].cha, "w:sz").unwrap_or(12.0); d.chu(&giai(&c.s[c.n[e].mo_het..c.n[e].dong]), dam || q.is_some_and(|q| bat(&c, q, "w:b"))) * co }
+        "v:shape" => c.tt(e, "style").and_then(|s| cm_pt(&s, "width")).unwrap_or(0.0), "m:t" => (c.n[e].dong - c.n[e].mo_het) as f64 * 6.5, _ => 0.0 }).sum::<f64>();
+    // chu dai nhat trong o, tinh ca le trai phai cua o
+    let dai = |i: usize, dam: bool| cac_doan(i).into_iter().map(|p| dai_doan(p, dam)).fold(0.0, f64::max) * 20.0 + 216.0 + 120.0;
     let lon = |dau: bool| o.iter().filter(|x| (x.1 == 0) == dau && x.2 == 1).map(|x| dai(x.0, dau)).fold(0.0, f64::max); let can = lon(true); let sau = lon(false).max(600.0);
     // chu cot dau dai qua thi moi phai xuong dong, chua lai du cho cho cac cot sau
     let toi_da = (RONG_TRANG - sau * (n - 1) as f64).max(RONG_TRANG / n as f64); let vua = can <= toi_da; let dau = if can < 400.0 { RONG_TRANG / n as f64 } else { can.min(toi_da) }; let deu = (RONG_TRANG - dau) / (n - 1) as f64;
+    // chieu cao mot dong bang (pt): phan tren va phan duoi duong chan chu lay rieng, vi cong thuc bi ha xuong theo w:position. O gop doc khong tinh cho dong nao
+    let cao_doan = |p: usize, dam: bool, rong: f64| { let (mut tren, mut duoi) = (12.0 * 1.05, 12.0 * 0.3); for e in c.chau(p) { let (t, u) = match c.ten(e) { "w:t" => { let co = nua(c.n[e].cha, "w:sz").unwrap_or(12.0); (co * 1.05, co * 0.3) } "m:f" => (20.0, 12.0),
+        "v:shape" => { let h = c.tt(e, "style").and_then(|s| cm_pt(&s, "height")).unwrap_or(0.0); let k = nua(c.n[c.n[e].cha].cha, "w:position").unwrap_or(0.0); (h + k, -k) } _ => continue }; tren = f64::max(tren, t); duoi = f64::max(duoi, u) } (tren + duoi) * (dai_doan(p, dam) * 20.0 / (rong - 216.0)).ceil().max(1.0) };
+    let cao: Vec<f64> = hang.iter().map(|(_, r)| o[r.clone()].iter().filter(|x| c.con(x.0, "w:tcPr").is_none_or(|q| c.con(q, "w:vMerge").is_none())).map(|&(i, k, r)| { let rong = if k == 0 { dau + deu * (r - 1) as f64 } else { deu * r as f64 }; cac_doan(i).into_iter().map(|p| cao_doan(p, k == 0, rong)).sum::<f64>() }).fold(0.0, f64::max)).collect();
+    // cong 1,5 pt cho duong ke, de dong cao nhat cung nam gon trong muc chung
+    let chung = cao.iter().copied().filter(|&v| v <= CAO_NHAT).fold(0.0, f64::max) + 1.5;
     let mut s: Vec<Sua> = vec![]; let xoa = |s: &mut Vec<Sua>, q: usize, ten: &[&str]| for &y in &c.n[q].con { if ten.contains(&c.ten(y)) { s.push((c.n[y].dau, c.n[y].cuoi, String::new())) } };
     // chen truoc the dau tien nam trong sau (thu tu bat buoc cua Word); the cha tu dong thi mo ra
     let chen = |s: &mut Vec<Sua>, q: usize, sau: &[&str], t: &str| if c.n[q].dong == c.n[q].cuoi { s.push((c.n[q].dau, c.n[q].cuoi, format!("<{0}>{t}</{0}>", c.ten(q)))) } else { let k = c.n[q].con.iter().find(|&&y| sau.contains(&c.ten(y))).map_or(c.n[q].dong, |&y| c.n[y].dau); s.push((k, k, t.into())) };
@@ -431,6 +483,10 @@ fn bang_so_lieu(x: &str, d: &Thuoc) -> String {
     match c.con(1, "w:tblPr") { None => s.push((c.n[1].mo_het, c.n[1].mo_het, format!("<w:tblPr>{T}</w:tblPr>"))), Some(q) => { xoa(&mut s, q, &["w:tblW", "w:jc", "w:tblInd", "w:tblLayout", "w:tblCellMar"]); chen(&mut s, q, &["w:tblW", "w:jc", "w:tblCellSpacing", "w:tblInd", "w:tblBorders", "w:shd", "w:tblLayout", "w:tblCellMar", "w:tblLook", "w:tblCaption", "w:tblDescription", "w:tblPrChange"], T) } }
     let luoi = format!("<w:tblGrid>{}</w:tblGrid>", (0..n).map(|k| format!(r#"<w:gridCol w:w="{:.0}"/>"#, if k == 0 { dau } else { deu })).collect::<String>());
     match c.con(1, "w:tblGrid") { Some(g) => s.push((c.n[g].dau, c.n[g].cuoi, luoi)), None => { let k = c.con(1, "w:tblPr").map_or(c.n[1].mo_het, |q| c.n[q].cuoi); s.push((k, k, luoi)) } }
+    for (&(h, _), &v) in hang.iter().zip(&cao) {
+        let t = if v <= CAO_NHAT { format!(r#"<w:trHeight w:val="{:.0}" w:hRule="atLeast"/>"#, chung * 20.0) } else { String::new() };
+        match c.con(h, "w:trPr") { Some(q) => { xoa(&mut s, q, &["w:trHeight"]); if !t.is_empty() { chen(&mut s, q, &["w:ins", "w:del", "w:trPrChange"], &t) } } None => { let k = c.con(h, "w:tblPrEx").map_or(c.n[h].mo_het, |q| c.n[q].cuoi); s.push((k, k, format!("<w:trPr>{t}</w:trPr>"))) } }
+    }
     for &(i, k, r) in &o {
         let rong = if k == 0 { dau + deu * (r - 1) as f64 } else { deu * r as f64 }; let w = format!(r#"<w:tcW w:w="{:.0}" w:type="pct"/>"#, rong / RONG_TRANG * 5000.0); let giu = if k == 0 && r == 1 && vua { "<w:noWrap/>" } else { "" }; const G: &str = r#"<w:vAlign w:val="center"/>"#;
         let cot_dau = k == 0 && r < n; let nen = if cot_dau { format!(r#"<w:shd w:val="clear" w:color="auto" w:fill="{NEN_COT}"/>"#) } else { String::new() }; let giu = nen + giu;
@@ -568,7 +624,8 @@ impl Viet {
                 let s = self.chay(cat_trang(&t), Some(r[1])); let so = if n.is_empty() { String::new() } else { format!(r#"<w:r>{}<w:t xml:space="preserve">§{n}: </w:t></w:r>"#, r[0]) }; self.o += &format!("<w:p>{q}{so}{s}</w:p>{}", self.m[2]);
             }
             Muc::Dang(t) => { let x = self.m[3].clone(); let c = Cay::doc(&x).unwrap(); let q = c.tho(c.con(1, "w:pPr").unwrap()).replacen("<w:spacing ", "<w:keepNext/><w:spacing ", 1); let r = c.tho(c.con(c.con(1, "w:r").unwrap(), "w:rPr").unwrap()); let s = self.chay(cat_trang(&t), Some(r)); self.o += &format!("<w:p>{q}{s}</w:p>") }
-            Muc::Phan(a, b) => { let co = |n: u32| format!(r#"<w:rPr>{PAL}<w:b/><w:bCs/><w:sz w:val="{n}"/><w:szCs w:val="{n}"/></w:rPr>"#); let s = self.chay(&a, Some(&co(28))) + &self.chay(&b, Some(&co(24))); self.o += &format!(r#"<w:p><w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="120" w:after="60" w:line="276" w:lineRule="auto"/></w:pPr>{s}</w:p>"#) }
+            Muc::Phan(a, b) => { let co = |n: u32| format!(r#"<w:rPr>{PAL}<w:b/><w:bCs/><w:sz w:val="{n}"/><w:szCs w:val="{n}"/></w:rPr>"#); let s = self.chay(&a, Some(&co(24))) + &self.chay(&b, Some(&co(24))); self.o += &format!(r#"<w:p><w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="120" w:after="60" w:line="276" w:lineRule="auto"/></w:pPr>{s}</w:p>"#) }
+            Muc::PhanThe(..) => unreachable!("dong_bo_phan da doi het"),
             Muc::LyThuyet(v) => {
                 let x = self.m[4].clone(); let c = Cay::doc(&x).unwrap(); let p = c.chau(1).into_iter().find(|&i| c.ten(i) == "w:p").unwrap(); let con = c.n[p].con.clone();
                 // doan mau: but, tieu de gach chan, dau hai cham, cac Tab cham
@@ -616,12 +673,12 @@ pub fn dung(goc: &[u8]) -> R<(Vec<u8>, Bao)> {
     // file da qua Format hay soan san tren file mau: cac khoi dung form duoc giu nguyen
     let la_form = xml.contains(r#"w:name="_TDE_"#) || (["bài", "dạng"].iter().all(|x| kieu.ten.values().any(|t| t == x)) && xml.contains(r#"w:fill="FEECFA""#) && so.cap.values().any(|x| x.1 == "Câu %1."));
     let mut d = Doc { c: &c, n, kieu, so, la_form, form, mat: 0, truong: 0, bang_cau: 0, thuong: Rc::new(St::default()) }; let mut ds = vec![]; d.khoi(than(&c).ok_or_else(|| Loi::moi(Ma::FileHong, "file Word lạ, không có nội dung chính"))?, &mut ds)?;
-    let tong = dem_khoi(&ds); let (muc, bo, bo_vat) = chia(ds);
+    let tong = dem_khoi(&ds); let (mut muc, bo, bo_vat) = chia(ds);
     if !muc.iter().any(|m| matches!(m, Muc::Cau(_))) { return Err("không thấy câu nào. Mỗi câu phải bắt đầu bằng \"Câu 1:\" hoặc có thẻ [TN], [DS], [TLN], [TL]".into()); }
     let mut v = Viet { do_: Thuoc::moi("Palatino Linotype"), m: fcon[..8].iter().map(|&i| fc.tho(i).to_string()).collect(), sect: fc.tho(fcon[8]).into(), o: String::new(), o_tl: 0, chu: 0, vat: 0, dau: 0, so: 0, num: String::new(), bao: Bao::default(), dau_so: 16 };
-    let can = muc.iter().map(dem_muc).fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+    let dem = |v: &[Muc]| v.iter().map(dem_muc).fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1)); let doc = dem(&muc); dong_bo_phan(&mut muc, &mut v.bao); let can = dem(&muc);
     for m in muc { v.tieu_de(m) } v.khung();
-    if v.chu < can.0 || v.vat != can.1 || can.0 + bo < tong.0 || can.1 + bo_vat != tong.1 { return Err(format!("có chỗ chưa đọc được nên dừng lại để không mất nội dung ({}/{}/{} chữ, {}/{}/{} công thức và hình). Hãy gửi file này để sửa", v.chu, can.0, tong.0 - bo.min(tong.0), v.vat, can.1, tong.1 - bo_vat).into()); }
+    if v.chu < can.0 || v.vat != can.1 || doc.0 + bo < tong.0 || can.1 + bo_vat != tong.1 { return Err(format!("có chỗ chưa đọc được nên dừng lại để không mất nội dung ({}/{}/{} chữ, {}/{}/{} công thức và hình). Hãy gửi file này để sửa", v.chu, can.0, tong.0 - bo.min(tong.0), v.vat, can.1, tong.1 - bo_vat).into()); }
     if d.mat > 0 { v.bao.canh.push(format!("Có {} chú thích cuối trang không đưa vào form được, hãy chép lại từ bản cũ.", d.mat)) }
     if d.truong > 0 { v.bao.canh.push(format!("Có {} công thức kiểu trường EQ của Word không đưa vào được, hãy gõ lại bằng $...$.", d.truong)) }
     if d.bang_cau > 0 { v.bao.canh.push(format!("Có {} câu nằm trong bảng: bảng được giữ nguyên, câu bên trong chưa format.", d.bang_cau)) }
@@ -678,6 +735,25 @@ mod thu {
         assert_eq!((ra(&mot), ra(&het)), (1, 0));        // to ca bon thi khong phai danh dau dap an
     }
     #[test] fn dem_lai_tu_mot() { let (b, _) = dung(&goi(&["Câu 1: [TLN] Tính", "Câu 2: [TLN] Tính", "Câu 1: [TLN] Tính"], &[])).unwrap(); let n = phan(&b, "word/numbering.xml"); assert_eq!(n.matches(r#"<w:num w:numId="903">"#).count(), 1); assert_eq!(phan(&b, "word/document.xml").matches(r#"<w:numId w:val="903"/>"#).count(), 1); }
+    #[test] fn the_phan_theo_so_cau() {
+        let phan = |b: &[u8]| chu_ra(b).into_iter().filter(|x| x.to_uppercase().starts_with("PHẦN")).collect::<Vec<_>>(); let lam = |v: &[&str]| dung(&goi(v, &[])).unwrap();
+        let de = ["[P_TN] 4 điểm", "Câu 1: Hỏi", "A. một B. hai C. ba D. bốn", "Câu 2: Hỏi", "A. một B. hai C. ba D. bốn", "[P_DS] (2 điểm)", "Câu 1: Xét", "a) một", "b) hai", "c) ba", "d) bốn", "[p_tln]", "Tính tổng"]; let mut de = de.to_vec(); de[12] = "Câu 1: Tính tổng"; de.extend(["Câu 2: Tính hiệu", "Câu 3: Tính tích", "[P_TL]: 3 điểm.", "Câu 1: Giải"]);
+        let mau = ["PHẦN I. Câu trắc nghiệm nhiều phương án lựa chọn (4 điểm). Thí sinh trả lời từ câu 1 đến câu 2.", "PHẦN II. Câu trắc nghiệm đúng sai (2 điểm). Thí sinh trả lời câu 1.", "PHẦN III. Câu trắc nghiệm trả lời ngắn. Thí sinh trả lời từ câu 1 đến câu 3.", "PHẦN IV. Câu tự luận (3 điểm)."];
+        let (b, bao) = lam(&de); assert_eq!(phan(&b), mau); assert_eq!((bao.dem, bao.doan, bao.phan), ([2, 1, 3, 1], 0, 0), "{:?}", bao.canh);          // cau khong ghi the lay loai theo phan
+        let (b2, bao) = dung(&b).unwrap(); assert_eq!((phan(&b2), bao.phan), (mau.map(String::from).to_vec(), 0)); assert_eq!(chu_ra(&b), chu_ra(&b2));
+        // them mot cau vao file da Format roi bam lai: tieu de tu khop
+        let them = sua_than(&b, |x| { let i = x.find("PHẦN III.").unwrap(); let d = x[..i].rfind("<w:p>").unwrap(); format!("{}<w:p><w:r><w:t>Câu 2: [DS] Xét thêm</w:t></w:r></w:p>{}{}", &x[..d], ["a) một", "b) hai", "c) ba", "d) bốn"].map(|t| format!("<w:p><w:r><w:t>{t}</w:t></w:r></w:p>")).concat(), &x[d..]) });
+        let (b3, bao) = dung(&them).unwrap(); assert_eq!(phan(&b3)[1], "PHẦN II. Câu trắc nghiệm đúng sai (2 điểm). Thí sinh trả lời từ câu 1 đến câu 2."); assert_eq!((phan(&b3)[2].as_str(), bao.phan), (mau[2], 1));
+        // cau khong ghi so: dem lai tu 1 sau moi the phan; so lien mach thi theo so that
+        assert_eq!(phan(&lam(&["[P_TLN]", "[TLN] Tính", "[TLN] Tính", "[P_DS]", "[DS] Xét", "a) một", "b) hai", "c) ba", "d) bốn"]).0)[1], "PHẦN II. Câu trắc nghiệm đúng sai. Thí sinh trả lời câu 1.");
+        assert_eq!(phan(&lam(&["[P_TLN]", "Câu 1: Tính", "Câu 2: Tính", "[P_TLN] Câu vận dụng", "Câu 3: Tính", "Câu 4: Tính"]).0)[1], "PHẦN I. Câu vận dụng. Thí sinh trả lời từ câu 3 đến câu 4.");
+        // chen the vao giua cac phan go tay thi so La Ma danh lai; khong co the thi chi sua so cau
+        let tay = ["PHẦN I. Câu trả lời ngắn. Thí sinh trả lời từ câu 1 đến câu 6.", "Câu 1: Tính", "Câu 2: Tính", "[P_DS]", "Câu 1: Xét", "a) một", "b) hai", "c) ba", "d) bốn", "PHẦN II. Tự luận", "Câu 1: Giải"];
+        let (b, bao) = lam(&tay); assert_eq!(phan(&b), ["PHẦN I. Câu trả lời ngắn. Thí sinh trả lời từ câu 1 đến câu 2.", "PHẦN II. Câu trắc nghiệm đúng sai. Thí sinh trả lời câu 1.", "PHẦN III. Tự luận"]); assert_eq!(bao.phan, 2);
+        assert_eq!(phan(&lam(&["PHẦN III. Tự luận. Thí sinh trả lời từ câu 1 đến câu 2.", "Câu 1: Giải", "Câu 2: Giải"]).0), ["PHẦN III. Tự luận. Thí sinh trả lời từ câu 1 đến câu 2."]);
+        // the khong co cau nao ben duoi thi nhac
+        assert!(lam(&["[P_TLN]", "Câu 1: Tính", "[P_TL]"]).1.canh.iter().any(|x| x.contains("[P_TL]")));
+    }
     #[test] fn dau_muc() { let (b, _) = dung(&goi(&["[CHƯƠNG] II | Giới hạn", "[BÀI] Bài 3. Hàm số", "[LT] Kiến thức", "Nội dung cần nhớ", "[DẠNG] Tính giới hạn", "Câu 1: [TL] Tính"], &[])).unwrap(); let t = chu_ra(&b).join("|"); for x in ["CHƯƠNG II", "GIỚI HẠN", "§3: Hàm số", "KIẾN THỨC", "Nội dung cần nhớ", "Tính giới hạn"] { assert!(t.contains(x), "{x} {t}") } }
     const HINH: &str = r#"<w:p><w:r><w:drawing><wp:inline><wp:extent cx="1270000" cy="1270000"/><a:blip r:embed="rId1"/></wp:inline></w:drawing></w:r></w:p>"#; const LK: &[u8] = br#"<Relationships><Relationship Id="rId1" Type="t/image" Target="media/a.png"/></Relationships>"#;
     #[test] fn hinh_theo_sang_file_moi() {
@@ -730,12 +806,12 @@ mod thu {
         let (b, _) = dung(&goi(&["Câu 1: [TL] Xem hình", HINH], &[("word/_rels/document.xml.rels", lk.as_bytes()), ("word/media/a.wmf", &anh(1))])).unwrap(); let mut z = goi::mo(&b).unwrap(); let ten: Vec<String> = z.file_names().flatten().filter(|t| t.ends_with(".wmf")).map(|x| x.into()).collect();
         assert!(ten.iter().any(|t| lay(&mut z, t).unwrap() == anh(2)) && !ten.iter().any(|t| lay(&mut z, t).unwrap() == anh(1)), "{ten:?}");
     }
-    #[test] fn tieu_de_phan_dam_co_14() {
+    #[test] fn tieu_de_phan_dam_co_12() {
         // (chu, co, dam) tung run cua doan co chu s; doan khong mang style thanh den
         let doc = |x: &str, s: &str| { let c = Cay::doc(x).unwrap(); let p = (1..c.n.len()).find(|&i| c.ten(i) == "w:p" && c.tho(i).contains(s)).unwrap_or_else(|| panic!("mất {s}")); assert!(!c.tho(p).contains("w:pStyle") && !c.tho(p).contains("FFFFFF"), "{s}"); c.n[p].con.iter().filter(|&&i| c.ten(i) == "w:r").map(|&i| { let q = c.con(i, "w:rPr").unwrap(); (giai(&c.s[c.n[c.con(i, "w:t").unwrap()].mo_het..c.n[c.con(i, "w:t").unwrap()].dong]), c.con(q, "w:sz").and_then(|y| c.tt(y, "w:val")).unwrap_or_default(), bat(&c, q, "w:b")) }).collect::<Vec<_>>() };
-        let mot = |t: &str, co: &str| (t.to_string(), co.to_string(), true); const DAI: &str = "PHẦN II. Câu trắc nghiệm đúng sai. Thí sinh trả lời từ câu 1 đến câu 4. Trong mỗi ý a), b), c), d) thí sinh chọn đúng hoặc sai.";
+        let mot = |t: &str, co: &str| (t.to_string(), co.to_string(), true); const DAI: &str = "PHẦN II. Câu trắc nghiệm đúng sai. Thí sinh trả lời câu 1. Trong mỗi ý a), b), c), d) thí sinh chọn đúng hoặc sai.";
         let b = dung(&goi(&["PHẦN I. Câu trắc nghiệm nhiều lựa chọn (3.0 điểm)", "Câu 1: Hỏi gì?", "A. một B. hai C. ba D. bốn", DAI, "Câu 1: Xét", "a) một", "b) hai", "c) ba", "d) bốn", "TỰ LUẬN", "Câu 1: Tính", "Dạng 1: Tính nhanh", "Câu 2: Tính"], &[])).unwrap().0;
-        let kiem = |b: &[u8]| { let x = phan(b, "word/document.xml"); assert_eq!(doc(&x, "PHẦN I."), [mot("PHẦN I. Câu trắc nghiệm nhiều lựa chọn (3.0 điểm)", "28")]); assert_eq!(doc(&x, "PHẦN II."), [mot("PHẦN II. Câu trắc nghiệm đúng sai.", "28"), mot(&DAI["PHẦN II. Câu trắc nghiệm đúng sai.".len()..], "24")]); assert_eq!(doc(&x, "TỰ LUẬN"), [mot("TỰ LUẬN", "28")]); assert!(x.contains(r#"<w:pStyle w:val="Dng"/>"#), "Dạng 1 vẫn thanh đen"); };
+        let kiem = |b: &[u8]| { let x = phan(b, "word/document.xml"); assert_eq!(doc(&x, "PHẦN I."), [mot("PHẦN I. Câu trắc nghiệm nhiều lựa chọn (3.0 điểm)", "24")]); assert_eq!(doc(&x, "PHẦN II."), [mot("PHẦN II. Câu trắc nghiệm đúng sai.", "24"), mot(&DAI["PHẦN II. Câu trắc nghiệm đúng sai.".len()..], "24")]); assert_eq!(doc(&x, "TỰ LUẬN"), [mot("TỰ LUẬN", "24")]); assert!(x.contains(r#"<w:pStyle w:val="Dng"/>"#), "Dạng 1 vẫn thanh đen"); };
         kiem(&b); let b2 = dung(&b).unwrap().0; kiem(&b2); assert_eq!(chu_ra(&b), chu_ra(&b2));
         // file ban cu: thanh den chu trang doi sang kieu moi
         let cu = sua_than(&b, |x| { let i = x.find("TỰ LUẬN").unwrap(); let (d, c) = (x[..i].rfind("<w:p>").unwrap(), i + x[i..].find("</w:p>").unwrap()); format!(r#"{}<w:p><w:pPr><w:pStyle w:val="Dng"/></w:pPr><w:r><w:rPr><w:color w:val="FFFFFF"/><w:sz w:val="36"/></w:rPr><w:t>TỰ LUẬN</w:t></w:r>{}"#, &x[..d], &x[c..]) }); kiem(&dung(&cu).unwrap().0);
@@ -777,6 +853,18 @@ mod thu {
             // cot dau vua du chu dam
             let g: f64 = c.tt(c.n[c.con(t, "w:tblGrid").unwrap()].con[0], "w:w").unwrap().parse().unwrap(); assert!(g / 20.0 > Thuoc::moi("Palatino Linotype").chu("Lượng nước tiêu thụ", true) * 12.0 + 10.8); };
         kiem(&than_ra_het(&b)); kiem(&than_ra_het(&dung(&b).unwrap().0));
+    }
+    #[test] fn bang_cac_dong_cao_bang_nhau() {
+        // dong co ngoac cao 22 pt, dong so cao 13 pt, dong chi co chu, dong dat san chieu cao cung: deu ve mot chieu cao, du cho dong cao nhat
+        let ct = |c: &str, p: i32| format!(r#"<w:r><w:rPr><w:position w:val="{p}"/></w:rPr><w:object><v:shape style="width:34pt;height:{c}pt"/></w:object></w:r>"#);
+        let hang = |pr: &str, a: &str, b: &str| format!("<w:tr>{pr}<w:tc><w:p><w:r><w:t>{a}</w:t></w:r></w:p></w:tc><w:tc><w:p>{b}</w:p></w:tc></w:tr>"); let chu = |s: &str| format!("<w:r><w:t>{s}</w:t></w:r>");
+        let bang = |h: &[String]| format!("<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid>{}</w:tbl>", h.concat());
+        let cao = |x: &str| -> Vec<Option<(f64, String)>> { let c = Cay::doc(x).unwrap(); let t = (1..c.n.len()).find(|&i| c.ten(i) == "w:tbl").unwrap(); c.n[t].con.iter().copied().filter(|&i| c.ten(i) == "w:tr").map(|h| { assert!(c.n[h].con.iter().filter(|&&i| c.ten(i) == "w:trPr").count() < 2); let v: Vec<usize> = c.chau(h).into_iter().filter(|&i| c.ten(i) == "w:trHeight").collect(); assert!(v.len() < 2); v.first().map(|&y| (c.tt(y, "w:val").unwrap().parse().unwrap(), c.tt(y, "w:hRule").unwrap())) }).collect() };
+        let lam = |b: &str| { let b = dung(&goi(&["Câu 1: [TN] Hỏi", b, "A. một B. hai C. ba D. bốn"], &[])).unwrap().0; let x = than_ra_het(&b); assert_eq!(cao(&x), cao(&than_ra_het(&dung(&b).unwrap().0)), "chạy lại phải y nguyên"); assert!(x.contains(r#"<w:jc w:val="left"/>"#), "cột đầu canh trái"); cao(&x) };
+        let v = lam(&bang(&[hang("<w:trPr><w:cantSplit/></w:trPr>", "Thời gian", &ct("22", -16)), hang("", "Số học sinh", &ct("13", -4)), hang(r#"<w:trPr><w:trHeight w:val="900" w:hRule="exact"/></w:trPr>"#, "Tỉ lệ", &chu("5")), hang("<w:trPr/>", "Tổng", &chu("9"))]));
+        let m = v[0].clone().unwrap(); assert!(m.1 == "atLeast" && (22.0 * 20.0..25.0 * 20.0).contains(&m.0), "{m:?}"); assert!(v.len() == 4 && v.iter().all(|x| x.as_ref() == Some(&m)), "{v:?}");
+        // mot dong chu rat dai thi chi dong do cao, cac dong con lai van deu nhau
+        let v = lam(&bang(&[hang("", "Thời gian", &ct("22", -16)), hang("", "Số học sinh", &chu("5")), hang("", "Ghi chú", &chu(&"rất dài ".repeat(120)))])); assert!(v[0].is_some() && v[0] == v[1] && v[2].is_none(), "{v:?}");
     }
     fn than_ra_het(b: &[u8]) -> String { phan(b, "word/document.xml") }
 }

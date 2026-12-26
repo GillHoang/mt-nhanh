@@ -96,7 +96,7 @@ fn bao_tran(v: &[(String, f64, f64)], nua: Option<&str>) { can_xem(Can::Tran, fo
 fn lam_form(f: &Path, ra: Option<&Path>, tai_cho: bool, ng: &Option<(String, nguon::Che)>) -> Result<bool, Loi> {
     let t = Instant::now(); if tai_cho { taicho::doc_rieng(f)?; } let d = docx::TaiLieu::doc(f, false)?; let mut loi = d.dem.loi.clone(); let ma = std::process::id();
     let pdf = d.dem.mat_ngoac; tim_thay(d.tong() + d.dem.san + loi.len(), format!("{} cần sửa, {} đã đúng sẵn", d.tong() + pdf + loi.len(), d.dem.san - pdf));
-    let nguon = if d.tong() + d.dem.bang == 0 { d.goc().to_vec() } else {
+    let nguon = if d.tong() + d.dem.bang + d.dem.so == 0 { d.goc().to_vec() } else {
         let (kho, l, _) = ve_het(f, &d, false)?; loi.extend(l); let tam = std::env::temp_dir().join(format!("mtn_form_{ma}.docx")); let _don = Don(Some(tam.clone())); d.ghi(|m| kho.lay(m), &tam)?; std::fs::read(&tam).map_err(|e| e.to_string())? };
     let (ten, ro) = ten_nguon(f, ng); let (moi, kn) = nguon::ghi(&nguon, ten.as_deref(), &che(ng))?; let nguon = moi.unwrap_or(nguon);
     noi(Tin::Tien("Đang xếp câu theo form...".into())); let (b, bao) = form::dung(&nguon)?;
@@ -108,6 +108,7 @@ fn lam_form(f: &Path, ra: Option<&Path>, tai_cho: bool, ng: &Option<(String, ngu
     noi(Tin::Dong(if tai_cho { ban_cu() } else { format!("File mới: {}", ra.display()) }));
     ky_tu(s.chu); let bang = bao_bang(&d.dem);
     if ng.is_some() || kn.moi + kn.thay > 0 { bao_nguon(ten.as_deref(), &kn, f, ro, &che(ng)) }
+    if bao.phan > 0 { noi(Tin::Dong(format!("Đã sửa {} tiêu đề phần cho khớp số câu thật.", bao.phan))) }
     if bao.doan > 0 { noi(Tin::Xem(format!("Có {} câu không ghi thẻ, chương trình tự đoán loại. Đoán sai thì thêm [TN], [DS], [TLN] hoặc [TL] rồi bấm lại.", bao.doan))) }
     if !bao.canh.is_empty() { can_xem(Can::Form, format!("Có {} chỗ format cần xem lại:", bao.canh.len()), &bao.canh, "- ", None) }
     if !loi.is_empty() { can_xem(Can::CongThuc, format!("Còn {} công thức chưa sửa được, vẫn giữ nguyên như cũ:", loi.len()), &loinoi::gom(&loi), "- ", None) }
@@ -167,7 +168,7 @@ fn lam(f: &Path, ra: Option<&Path>, tai_cho: bool, theo: bool) -> Result<bool, L
     let d = docx::TaiLieu::doc(f, theo)?; let mut tran = d.dem.tran.clone(); let mut chu = d.dem.chu; xem("doc"); let can = d.can_ve(); let q = &d.dem;
     if loinoi::ky_thuat() { let kho = mt::Kho::mo(); let chua = can.iter().filter(|m| kho.lay(m).is_none()).count(); noi(Tin::Dong(format!("TeX {} | Equation Word {} | công thức cũ {} | MathType khác font {} | đã đúng Euclid 12: {}", q.tex, q.eq, q.cu, q.mt, q.san))); noi(Tin::Dong(format!("{} công thức khác nhau, {} phải vẽ mới", can.len(), chua))) }
     let mut loi = q.loi.clone(); let mut con_lech = false;
-    let pdf = q.mat_ngoac; if d.tong() + pdf + q.bang == 0 { if q.san + loi.len() == 0 { noi(Tin::KhongGi("Không có gì phải sửa: file này không có công thức nào.".into())); noi(Tin::Tong(0)) } else if loi.is_empty() { noi(Tin::KhongGi(format!("Không có gì phải sửa: cả {} công thức đã đúng {}.", q.san, if theo { "màu và cỡ chữ" } else { "sẵn" }))); noi(Tin::Tong(q.san)) } else { tim_thay(q.san + loi.len(), format!("{} đã đúng sẵn, {} chưa sửa được", q.san, loi.len())) } }
+    let pdf = q.mat_ngoac; if d.tong() + pdf + q.bang + q.so == 0 { if q.san + loi.len() == 0 { noi(Tin::KhongGi("Không có gì phải sửa: file này không có công thức nào.".into())); noi(Tin::Tong(0)) } else if loi.is_empty() { noi(Tin::KhongGi(format!("Không có gì phải sửa: cả {} công thức đã đúng {}.", q.san, if theo { "màu và cỡ chữ" } else { "sẵn" }))); noi(Tin::Tong(q.san)) } else { tim_thay(q.san + loi.len(), format!("{} đã đúng sẵn, {} chưa sửa được", q.san, loi.len())) } }
     else {
         tim_thay(d.tong() + q.san + loi.len(), format!("{} cần sửa, {} đã đúng sẵn", d.tong() + pdf + loi.len(), q.san - pdf));
         let (kho, l, ole_hong) = ve_het(f, &d, theo)?; loi.extend(l);

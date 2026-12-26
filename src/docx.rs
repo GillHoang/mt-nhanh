@@ -12,7 +12,8 @@ const KHUNG: &str = r##"<v:shapetype id="_x0000_t75" coordsize="21600,21600" o:s
 pub struct Dem { pub tex: usize, pub eq: usize, pub cu: usize, pub mt: usize, pub san: usize, /// ky tu trong than bai, tinh ca dau cach, khong tinh cong thuc
     pub chu: usize, pub loi: Vec<String>, /// cong thuc rong hon dong: (chu gan do, rong, dong rong) theo pt
     pub tran: Vec<(String, f64, f64)>, /// so anh cong thuc ma Word xuat PDF se mat ngoac
-    pub mat_ngoac: usize, /// bang TeX da doi thanh bang Word, va bang khong doc duoc
+    pub mat_ngoac: usize, /// so trong tieu de phan da doi thanh chu thuong
+    pub so: usize, /// bang TeX da doi thanh bang Word, va bang khong doc duoc
     pub bang: usize, pub bang_loi: Vec<String> }
 
 enum Cho {
@@ -95,6 +96,7 @@ impl TaiLieu {
         for ten in ds {
             let xml = String::from_utf8(lay(&mut z, &ten).ok_or_else(hong)?).map_err(|_| Loi::moi(Ma::FileHong, format!("{ten} không phải UTF-8")))?;
             let (xml, doi) = match crate::bang::doi(&xml)? { Some(k) => { dem.bang += k.so; dem.bang_loi.extend(k.loi); (k.xml, k.so > 0) } None => (xml, false) };
+            let (xml, doi) = if ten.starts_with("word/document") { let rl = lay(&mut z, &ten_rels(&ten)).and_then(|b| ds_rels(&String::from_utf8_lossy(&b)).ok()).unwrap_or_default(); match so_tieu_de(&xml, |r| crate::ngoac::so_thuong(&mtef_ole(&lay(&mut z, &duong(&ten, &rl.get(r)?.dich))?).ok()?))? { Some((x, n)) => { dem.so += n; (x, true) } None => (xml, doi) } } else { (xml, doi) };
             let rels = lay(&mut z, &ten_rels(&ten)).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>"#.into());
             let (mut viec, mut giua) = (vec![], vec![]);
             {
@@ -339,6 +341,19 @@ fn chu_doan(c: &Cay, p: usize) -> Vec<Kt> {
     }
     m
 }
+/// So trong tieu de phan ("Phần II. ... ($2$ điểm)") la chu thuong, khong phai cong thuc: bo dau $ quanh so, doi so da la MathType ve chu. ole: ma lien ket -> so
+fn so_tieu_de(xml: &str, mut ole: impl FnMut(&str) -> Option<String>) -> R<Option<(String, usize)>> {
+    static SO: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| Regex::new(r"\$\s*(\d+(?:[.,]\d+)*)\s*\$").unwrap()); let c = Cay::doc(xml)?; let (mut v, mut n): (Vec<Sua>, usize) = (vec![], 0);
+    for p in (1..c.n.len()).filter(|&i| c.ten(i) == "w:p") {
+        let m = chu_doan(&c, p); let s: String = m.iter().map(|x| x.0).collect(); if !crate::form::la_phan(&s) { continue; }
+        for k in SO.captures_iter(&s) { let vt = |b: usize| s[..b].chars().count(); let (a, g) = (k.get(0).unwrap(), k.get(1).unwrap()); v.extend(m[vt(a.start())..vt(g.start())].iter().chain(&m[vt(g.end())..vt(a.end())]).map(|x| (x.1, x.2, String::new()))); n += 1 }
+        for o in c.chau(p).into_iter().filter(|&i| c.ten(i) == "w:object") {
+            let Some(so) = c.con(o, "o:OLEObject").filter(|&e| c.tt(e, "ProgID").is_some_and(|x| x.starts_with("Equation"))).and_then(|e| c.tt(e, "r:id")).and_then(|r| ole(&r)) else { continue };
+            v.push((c.n[o].dau, c.n[o].cuoi, format!("<w:t>{so}</w:t>"))); if let Some(y) = c.con(c.n[o].cha, "w:rPr").and_then(|q| c.con(q, "w:position")) { v.push((c.n[y].dau, c.n[y].cuoi, String::new())) } n += 1
+        }
+    }
+    if n == 0 { Ok(None) } else { Ok(Some((ap_dung(xml, v)?, n))) }
+}
 /// Cac khoang phai xoa va the mo cua nhung w:t bi cat
 fn khoang(c: &Cay, m: &[Kt]) -> (Vec<Sua>, Vec<(usize, usize)>) {
     let (mut xoa, mut mo): (Vec<Sua>, Vec<(usize, usize)>) = (vec![], vec![]);
@@ -507,6 +522,14 @@ mod thu {
             (&["Cho $a$ và $$", "b", "$$", "$$", "c", "$$"], &["Cho ♦ và ♦", "♦"]),
             (&["$$", r"\begin{cases} x=1 \\[2pt] y=2", r"\end{cases}", "$$"], &["♦"]),
         ] { let (x, l, _) = sua(&doan_(v)); assert_eq!(l, Vec::<String>::new(), "{v:?}"); assert_eq!(doc_lai(&x), ra, "{v:?}"); }
+    }
+    #[test] fn so_trong_tieu_de_phan_la_chu_thuong() {
+        let (x, loi, n) = sua(&doan_(&["PHẦN II. Câu đúng sai ($2$ điểm). Thí sinh trả lời từ câu $1$ đến câu $ 4 $.", "Phần thưởng gồm $5$ quyển, $x$", "[P_DS] ($2$ điểm)", "A. $5$.", "PHẦN III. Cho $x^2$ và $2,5$ điểm"])); assert!(loi.is_empty());
+        assert_eq!(doc_lai(&x), ["PHẦN II. Câu đúng sai (2 điểm). Thí sinh trả lời từ câu 1 đến câu 4.", "Phần thưởng gồm ♦ quyển, ♦", "[P_DS] (2 điểm)", "A. ♦.", "PHẦN III. Cho ♦ và 2,5 điểm"]); assert_eq!(n, 4);
+        // so da la MathType tu ban cu; cong thuc khac thi giu
+        let o = |r: &str| format!(r#"<w:r><w:rPr><w:position w:val="-4"/><w:b/></w:rPr><w:object><v:shape/><o:OLEObject ProgID="Equation.DSMT4" r:id="{r}"/></w:object></w:r>"#); let p = |a: &str| format!("<w:p><w:r><w:t>{a}</w:t></w:r>{}{}</w:p>", o("a"), o("b"));
+        let xem = |r: &str| crate::ngoac::so_thuong(&mtef::tu_tex(if r == "a" { "12" } else { "x+1" }).unwrap()); let (y, n) = so_tieu_de(&p("PHẦN I. Điểm "), xem).unwrap().unwrap(); assert_eq!((n, doc_lai(&y)), (1, vec!["PHẦN I. Điểm 12♦".to_string()])); assert_eq!(y.matches("w:position").count(), 1);
+        assert!(so_tieu_de(&p("Câu 1. Điểm "), xem).unwrap().is_none()); for (t, k) in [("27,7", Some("27,7")), ("-3", None), ("x", None), ("2^3", None), (r"\frac{1}{2}", None)] { assert_eq!(crate::ngoac::so_thuong(&mtef::tu_tex(t).unwrap()).as_deref(), k, "{t}") }
     }
     #[test] fn bang_tex_thanh_bang_word() {
         let v = [r"\begin{tabular}{|c|c|}", r"\hline Điểm & $x^2$ \\ \hline", r"\end{tabular}", "sau"]; let (x, loi, n) = sua(&doan_(&v)); assert_eq!((loi.len(), n), (0, 1)); assert_eq!(x.matches("<w:tbl>").count(), 1); assert_eq!(doc_lai(&x), ["Điểm", "♦", "sau"]);
