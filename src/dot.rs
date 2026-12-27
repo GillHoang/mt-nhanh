@@ -44,7 +44,7 @@ impl Ket {
     pub fn doc(s: &str) -> Ket {
         let mut k = Ket::default();
         for l in s.lines() { let (a, b) = l.split_once(' ').unwrap_or((l, "")); match a {
-            "V" => k.dang = b.split(' ').map(|x| x.to_string()).collect(), "X" => k.dang.clear(), "T" => k.da_thu = true,
+            "V" => k.dang = b.split(' ').map(ToString::to_string).collect(), "X" => k.dang.clear(), "T" => k.da_thu = true,
             "L" => if let Some((m, c)) = b.split_once(' ') { k.loi.push((m.into(), c.into())) },
             "H" => if let Some((m, c)) = b.split_once(' ') { let ma = [Ma::ChuaCaiMt, Ma::MtBan, Ma::MtKhongLen, Ma::QuaPhien, Ma::Sap, Ma::KhongMo, Ma::FileHong].into_iter().find(|x| format!("{x:?}") == m).unwrap_or(Ma::Khac); k.hong = Some(Loi::moi(ma, c)) },
             _ => {} } }

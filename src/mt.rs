@@ -112,7 +112,9 @@ fn mo_san() -> Result<(), Loi> {
     let hong = |s: String| Err(Loi::moi(Ma::MtKhongLen, s)); noi(Tin::Tien("Đang chờ MathType khởi động...".into()));
     for lan in 0.. {
         let (h, so) = match mo_rieng(&format!("\"{}\" -mtrpc", exe.display())) { Ok(x) => x, Err(m) => return hong(format!("Windows không mở được MathType (mã {m})")) };
-        let k = cho_len(h, LEN_LAU, || co_cua_so(CUA_SO)); if k == Len::Lau { tat([so]) } unsafe { CloseHandle(h); }
+        let k = cho_len(h, LEN_LAU, || co_cua_so(CUA_SO));
+        if k == Len::Lau { tat([so]) }
+        unsafe { CloseHandle(h); }
         // MathType bo roi tu lan truoc co the dang chan cai moi: don roi thu lai mot lan
         let cu = if k == Len::Duoc { return Ok(()) } else { bo_roi() }; if lan > 0 || cu.is_empty() { return hong(match k { Len::Tat(m) => format!("MathType mở lên rồi tự tắt (mã {m:#x})"), _ => format!("MathType khởi động quá {} giây chưa xong", LEN_LAU.as_secs()) }); }
         tat(cu);

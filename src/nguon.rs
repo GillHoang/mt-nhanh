@@ -9,6 +9,10 @@ macro_rules! re { ($t:expr) => { LazyLock::new(|| Regex::new($t).unwrap()) } }
 static NGOAC: LazyLock<Regex> = re!(r"^[\s\x{fffc}]*(\((?:[^()]|\([^()]*\))*\)|(?:GK|CK|HK)\s*(?:\d|I{1,2})\s+\d\d\s*[-–]\s*\d\d\b[^()]{0,60}\))");
 static LA_NGUON: LazyLock<Regex> = re!(r"(?i)\b\d\d\s*[-–]\s*\d\d(?:\b|_)|\b(?:THPT|THCS|THPTQG|TNTHPT|SGK|SBT|SBD|KSCL|HSG|Sở|Chuyên|Trường|(?:GK|CK|HK)\s*(?:\d|I{1,2}))\b|^\((?:trích|đề|nguồn)\b");
 static DIEM: LazyLock<Regex> = re!(r"(?i)^\(\s*[\d.,/]+\s*(?:điểm|đ)\s*\)");
+static VI_DU: LazyLock<Regex> = re!(r"(?i)^\s*(?:(?:ví\s*dụ|vd|bài\s*(?:tập|toán)?|câu)\s*\d*\s*[.:)]*\s*)?");
+static THE: LazyLock<Regex> = re!(r"(?i)^\s*\[\s*(?:NGUỒN|NGUON)\s*\]\s*:?\s*(.*)$");
+static CAU: LazyLock<Regex> = re!(r"(?i)^\s*(?P<t1>\[\s*(?:TN|ĐS|DS|Đ/S|TLN|TL)\s*\]\s*[:.]?\s*)?(?P<c>(?P<k>câu|bài)\s*(?:hỏi\s*)?\d+\s*(?P<d>[.:)]*)\s*)?(?P<t2>\[\s*(?:TN|ĐS|DS|Đ/S|TLN|TL)\s*\]\s*[:.]?\s*)?");
+static PA: LazyLock<Regex> = re!(r"^\s*(?:[A-D]\s*[.)]|[a-h]\s*\))");
 
 /// Nguon da co o dau doan chu: vi tri byte cua cum "(...)"
 pub fn tim(s: &str) -> Option<(usize, usize)> { let m = NGOAC.captures(s)?.get(1)?; (LA_NGUON.is_match(m.as_str()) && !DIEM.is_match(m.as_str())).then(|| (m.start(), m.end())) }
@@ -63,65 +67,101 @@ pub fn ghi(goc: &[u8], nguon: Option<&str>, che: &Che) -> Result<(Option<Vec<u8>
     Ok((Some(o.finish().map_err(e)?.into_inner()), bao))
 }
 
-fn tim_cho(c: &Cay, kieu_so: &std::collections::HashMap<String, (String, String)>, so: &mut So, nguon: Option<&str>, che: &Che) -> (Vec<Sua>, Bao) {
-    static VI_DU: LazyLock<Regex> = re!(r"(?i)^\s*(?:(?:ví\s*dụ|vd|bài\s*(?:tập|toán)?|câu)\s*\d*\s*[.:)]*\s*)?"); let doi = matches!(che, Che::Co | Che::Cu(_));
-    static THE: LazyLock<Regex> = re!(r"(?i)^\s*\[\s*(?:NGUỒN|NGUON)\s*\]\s*:?\s*(.*)$");
-    static CAU: LazyLock<Regex> = re!(r"(?i)^\s*(?P<t1>\[\s*(?:TN|ĐS|DS|Đ/S|TLN|TL)\s*\]\s*[:.]?\s*)?(?P<c>(?P<k>câu|bài)\s*(?:hỏi\s*)?\d+\s*(?P<d>[.:)]*)\s*)?(?P<t2>\[\s*(?:TN|ĐS|DS|Đ/S|TLN|TL)\s*\]\s*[:.]?\s*)?");
-    static PA: LazyLock<Regex> = re!(r"^\s*(?:[A-D]\s*[.)]|[a-h]\s*\))");
-    let (mut sua, mut bao): (Vec<Sua>, Bao) = (vec![], Bao::default()); let mut nay = nguon.map(sach); let mut co_cau = false; let v = |i: usize, t: &str| c.con(i, t).and_then(|x| c.tt(x, "w:val"));
-    for p in 1..c.n.len() {
-        if c.ten(p) != "w:p" || c.to_tien(p, "w:txbxContent").is_some() { continue; }
-        let q = c.con(p, "w:pPr"); let num = q.and_then(|q| c.con(q, "w:numPr")).map(|n| (v(n, "w:numId").unwrap_or("0".into()), v(n, "w:ilvl").unwrap_or("0".into()))).or_else(|| q.and_then(|q| v(q, "w:pStyle")).and_then(|k| kieu_so.get(&k).cloned()));
-        let tu_dong = num.and_then(|(a, b)| so.nhan(&a, &b)).is_some_and(|x| { let x = x.trim().to_lowercase(); x.starts_with("câu") || (co_cau && x.starts_with("bài")) });
-        let mut t: Vec<Kt> = vec![];
-        for i in c.chau(p) { if c.to_tien(i, "w:p") != Some(p) || c.to_tien(i, "w:del").is_some() { continue; } match c.ten(i) {
+fn lay_kt(c: &Cay, p: usize) -> Vec<Kt> {
+    let mut t: Vec<Kt> = vec![];
+    for i in c.chau(p) {
+        if c.to_tien(i, "w:p") != Some(p) || c.to_tien(i, "w:del").is_some() { continue; }
+        match c.ten(i) {
             "w:t" => { let (mut a, b) = (c.n[i].mo_het, c.n[i].dong); while a < b { let (k, n) = ky_tu(&c.s[a..b]); t.push(Kt { c: k, a, b: a + n, nut: i }); a += n } }
-            "w:tab" if c.ten(c.n[i].cha) == "w:r" => t.push(Kt { c: '\t', a: c.n[i].dau, b: c.n[i].dau, nut: i }), "w:br" => t.push(Kt { c: '\n', a: c.n[i].dau, b: c.n[i].dau, nut: i }),
+            "w:tab" if c.ten(c.n[i].cha) == "w:r" => t.push(Kt { c: '\t', a: c.n[i].dau, b: c.n[i].dau, nut: i }),
+            "w:br" => t.push(Kt { c: '\n', a: c.n[i].dau, b: c.n[i].dau, nut: i }),
             "w:object" | "w:drawing" | "w:pict" | "m:oMath" if t.last().is_none_or(|x| x.nut == i || c.n[x.nut].cuoi <= c.n[i].dau) => t.push(Kt { c: '\u{fffc}', a: c.n[i].dau, b: c.n[i].dau, nut: i }),
-            _ => {} } }
-        // "Câu 6." khong co chu, de nam o dong a) ngay duoi: van ghi nguon. Dong trong Word tu danh so thi bo
-        if t.iter().all(|x| x.c.is_whitespace()) {
-            let ke = c.n[c.n[p].cha].con.iter().copied().find(|&x| x > p && c.ten(x) == "w:p").is_some_and(|x| c.chau(x).into_iter().any(|y| c.ten(y) == "w:t" && !c.s[c.n[y].mo_het..c.n[y].dong].trim().is_empty()) && c.con(x, "w:pPr").and_then(|q| c.con(q, "w:numPr")).and_then(|n| v(n, "w:numId")) != q.and_then(|q| c.con(q, "w:numPr")).and_then(|n| v(n, "w:numId")));
-            if tu_dong && ke { if let Some(ten) = nay.as_deref().filter(|x| !x.is_empty()) { let k = q.map_or(c.n[p].mo_het, |q| c.n[q].cuoi); if c.n[p].dong < c.n[p].cuoi { let g = q.and_then(|q| c.con(q, "w:rPr")); let l = |k: &str| g.and_then(|q| c.con(q, k)).map_or("", |x| c.tho(x)); sua.push((k, k, format!(r#"<w:r><w:rPr>{}<w:b/><w:bCs/><w:color w:val="{MAU}"/>{}{}</w:rPr><w:t xml:space="preserve">({}) </w:t></w:r>"#, l("w:rFonts"), l("w:sz"), l("w:szCs"), thoat(ten)))); bao.moi += 1; co_cau = true } } }
-            continue;
+            _ => {}
         }
-        let s: String = t.iter().map(|x| x.c).collect();
-        if let Some(m) = THE.captures(&s) { if doi { continue } nay = Some(sach(&m[1])).filter(|x| !x.is_empty()); bao.the += 1; if c.ten(c.n[p].cha) == "w:body" && !c.tho(p).contains("<w:sectPr") { sua.push((c.n[p].dau, c.n[p].cuoi, String::new())) } continue; }
-        let m = CAU.captures(&s).unwrap(); let the = m.name("t1").or(m.name("t2")).is_some(); let het = m.get(0).unwrap().end();
-        let go = m.name("c").is_some() && (m["k"].to_lowercase() == "câu" || the || co_cau) && (!m["d"].is_empty() || the || s[het..].starts_with('('));
-        // "Ví dụ 1. (nguon)" khong phai cau de ghi them, nhung co nguon thi van doi, xoa duoc
-        let cau = go || the || (tu_dong && !PA.is_match(&s)); let vd = VI_DU.find(&s).map_or(0, |x| x.end()); if !cau && tim(&s[vd..]).is_none() { continue; } co_cau |= cau;
-        let k = if !cau { vd } else if go || the { het } else { s.len() - s.trim_start().len() }; let vt = |b: usize| s[..b].chars().count(); let mut e = vt(k);
-        // hinh noi dung truoc chu: ghi sau hinh
-        while e < t.len() && t[e].c == '\u{fffc}' && c.ten(t[e].nut) != "m:oMath" && !c.tho(t[e].nut).contains("ProgID=\"Equation") && t[e + 1..].iter().any(|x| x.c.is_alphanumeric()) { e += 1 } let k = s.char_indices().nth(e).map_or(s.len(), |x| x.0);
-        let nhan = tim(&s[k..]).map(|(a, b)| gon_ngoac(&s[k + a..k + b]));
-        match &nhan { Some(n) => match bao.ke.iter_mut().find(|x| khoa(&x.0) == khoa(n)) { Some(x) => x.1 += 1, None => bao.ke.push((n.clone(), 1)) }, None => bao.chua += 1 } if !cau && !doi { continue; }
-        let cu = tim(&s[k..]).map(|(_, b)| { let b = k + b; vt(b + s[b..].len() - s[b..].trim_start_matches([' ', '\u{a0}']).len()) }); let Some(ten) = &nay else { if cu.is_some() { bao.giu += 1 } continue };
-        let duoc = match che { Che::Moi => cu.is_none(), Che::Het => true, Che::Co => cu.is_some(), Che::Cu(x) => nhan.as_deref().is_some_and(|n| khoa(n) == *x) };
-        if !duoc || cu.is_some_and(|b| t[e..b].iter().any(|x| x.c == '\u{fffc}')) { if cu.is_some() { bao.giu += 1 } continue; } if ten.is_empty() && cu.is_none() { continue; }
-        // chu nguon lay font, co chu cua chu dung ngay sau
+    }
+    t
+}
+fn moc_nguon(c: &Cay, t: &[Kt], s: &str, tu_dong: bool, co_cau: bool) -> Option<(usize, usize, bool)> {
+    let m = CAU.captures(s).unwrap(); let the = m.name("t1").or(m.name("t2")).is_some(); let het = m.get(0).unwrap().end();
+    let go = m.name("c").is_some() && (m["k"].to_lowercase() == "câu" || the || co_cau) && (!m["d"].is_empty() || the || s[het..].starts_with('('));
+    // "Ví dụ 1. (nguon)" khong phai cau de ghi them, nhung co nguon thi van doi, xoa duoc
+    let cau = go || the || (tu_dong && !PA.is_match(s)); let vd = VI_DU.find(s).map_or(0, |x| x.end()); if !cau && tim(&s[vd..]).is_none() { return None; }
+    let k = if !cau { vd } else if go || the { het } else { s.len() - s.trim_start().len() }; let vt = |b: usize| s[..b].chars().count(); let mut e = vt(k);
+    // hinh noi dung truoc chu: ghi sau hinh
+    while e < t.len() && t[e].c == '\u{fffc}' && c.ten(t[e].nut) != "m:oMath" && !c.tho(t[e].nut).contains("ProgID=\"Equation") && t[e + 1..].iter().any(|x| x.c.is_alphanumeric()) { e += 1 }
+    let k = s.char_indices().nth(e).map_or(s.len(), |x| x.0);
+    Some((e, k, cau))
+}
+struct Tim<'a, 'b> { c: &'a Cay<'a>, kieu_so: &'b std::collections::HashMap<String, (String, String)>, so: &'b mut So, che: &'b Che, doi: bool, sua: Vec<Sua>, bao: Bao, nay: Option<String>, co_cau: bool }
+impl<'a, 'b> Tim<'a, 'b> {
+    fn v(&self, i: usize, t: &str) -> Option<String> { self.c.con(i, t).and_then(|x| self.c.tt(x, "w:val")) }
+    /// "Câu 6." khong co chu, de nam o dong a) ngay duoi: van ghi nguon. Dong trong Word tu danh so thi bo
+    fn doan_trong(&mut self, p: usize, q: Option<usize>, tu_dong: bool) {
+        let c = self.c;
+        let ke = c.n[c.n[p].cha].con.iter().copied().find(|&x| x > p && c.ten(x) == "w:p").is_some_and(|x| c.chau(x).into_iter().any(|y| c.ten(y) == "w:t" && !c.s[c.n[y].mo_het..c.n[y].dong].trim().is_empty()) && c.con(x, "w:pPr").and_then(|q| c.con(q, "w:numPr")).and_then(|n| self.v(n, "w:numId")) != q.and_then(|q| c.con(q, "w:numPr")).and_then(|n| self.v(n, "w:numId")));
+        if !(tu_dong && ke) { return; }
+        let Some(ten) = self.nay.as_deref().filter(|x| !x.is_empty()) else { return };
+        let k = q.map_or(c.n[p].mo_het, |q| c.n[q].cuoi);
+        if c.n[p].dong < c.n[p].cuoi {
+            let g = q.and_then(|q| c.con(q, "w:rPr")); let l = |k: &str| g.and_then(|q| c.con(q, k)).map_or("", |x| c.tho(x));
+            self.sua.push((k, k, format!(r#"<w:r><w:rPr>{}<w:b/><w:bCs/><w:color w:val="{MAU}"/>{}{}</w:rPr><w:t xml:space="preserve">({}) </w:t></w:r>"#, l("w:rFonts"), l("w:sz"), l("w:szCs"), thoat(ten))));
+            self.bao.moi += 1; self.co_cau = true;
+        }
+    }
+    /// chu nguon lay font, co chu cua chu dung ngay sau
+    fn chen(&mut self, t: &[Kt], e: usize, ten: &str, cu: Option<usize>) {
+        let c = self.c;
         let rpr = |i: usize| c.to_tien(i, "w:r").and_then(|r| c.con(r, "w:rPr")); let mau_chu = t[e.min(t.len() - 1)..].iter().find(|x| c.ten(x.nut) == "w:t").or(t.iter().rfind(|x| c.ten(x.nut) == "w:t")).and_then(|x| rpr(x.nut));
         let lay = |k: &str| mau_chu.and_then(|q| c.con(q, k)).map_or("", |x| c.tho(x)); let truoc = e > 0 && !t[e - 1].c.is_whitespace();
         let moi = if ten.is_empty() { String::new() } else { format!(r#"<w:r><w:rPr>{}<w:b/><w:bCs/><w:color w:val="{MAU}"/>{}{}</w:rPr><w:t xml:space="preserve">{}({}) </w:t></w:r>"#, lay("w:rFonts"), lay("w:sz"), lay("w:szCs"), if truoc { " " } else { "" }, thoat(ten)) };
         let giu_trang = |i: usize, sua: &mut Vec<Sua>| if c.tt(i, "xml:space").is_none() { let x = (c.n[i].ten.1, c.n[i].ten.1, r#" xml:space="preserve""#.to_string()); if !sua.contains(&x) { sua.push(x) } };
         // xoa nguon cu, moi w:t mot doan lien
         let mut xoa: Vec<(usize, usize, usize)> = vec![]; if let Some(b) = cu { for x in &t[e..b] { match xoa.last_mut() { Some(l) if l.2 == x.nut => l.1 = x.b, _ => xoa.push((x.a, x.b, x.nut)) } } }
-        if e >= t.len() { let r = c.to_tien(t[t.len() - 1].nut, "w:r").unwrap_or(t[t.len() - 1].nut); sua.push((c.n[r].cuoi, c.n[r].cuoi, moi)) } else {
+        if e >= t.len() { let r = c.to_tien(t[t.len() - 1].nut, "w:r").unwrap_or(t[t.len() - 1].nut); self.sua.push((c.n[r].cuoi, c.n[r].cuoi, moi)) } else {
             let x = &t[e]; let r = c.to_tien(x.nut, "w:r").filter(|&r| c.n[x.nut].cha == r || c.ten(x.nut) != "m:oMath");
             match r {
-                None => sua.push((c.n[x.nut].dau, c.n[x.nut].dau, moi)),
-                Some(r) if !t[..e].iter().any(|y| c.to_tien(y.nut, "w:r") == Some(r)) => sua.push((c.n[r].dau, c.n[r].dau, moi)),
+                None => self.sua.push((c.n[x.nut].dau, c.n[x.nut].dau, moi)),
+                Some(r) if !t[..e].iter().any(|y| c.to_tien(y.nut, "w:r") == Some(r)) => self.sua.push((c.n[r].dau, c.n[r].dau, moi)),
                 Some(r) => {
-                    let q = c.con(r, "w:rPr").map_or("", |q| c.tho(q)); let la_t = c.ten(x.nut) == "w:t"; if la_t { giu_trang(x.nut, &mut sua) }
+                    let q = c.con(r, "w:rPr").map_or("", |q| c.tho(q)); let la_t = c.ten(x.nut) == "w:t"; if la_t { giu_trang(x.nut, &mut self.sua) }
                     let tach = if moi.is_empty() { String::new() } else if la_t { format!(r#"</w:t></w:r>{moi}<w:r>{q}<w:t xml:space="preserve">"#) } else { format!("</w:r>{moi}<w:r>{q}") };
-                    let den = if la_t { xoa.first().filter(|d| d.2 == x.nut).map(|d| d.1) } else { None }; if den.is_some() { xoa.remove(0); } sua.push((x.a, den.unwrap_or(x.a), tach))
+                    let den = if la_t { xoa.first().filter(|d| d.2 == x.nut).map(|d| d.1) } else { None }; if den.is_some() { xoa.remove(0); } self.sua.push((x.a, den.unwrap_or(x.a), tach))
                 }
             }
         }
-        for (a, b, i) in xoa { giu_trang(i, &mut sua); sua.push((a, b, String::new())) }
-        if cu.is_some() { bao.thay += 1 } else { bao.moi += 1 }
+        for (a, b, i) in xoa { giu_trang(i, &mut self.sua); self.sua.push((a, b, String::new())) }
+        if cu.is_some() { self.bao.thay += 1 } else { self.bao.moi += 1 }
     }
-    (sua, bao)
+    fn doan(&mut self, p: usize) {
+        let c = self.c; let q = c.con(p, "w:pPr");
+        let num = q.and_then(|q| c.con(q, "w:numPr")).map(|n| (self.v(n, "w:numId").unwrap_or("0".into()), self.v(n, "w:ilvl").unwrap_or("0".into()))).or_else(|| q.and_then(|q| self.v(q, "w:pStyle")).and_then(|k| self.kieu_so.get(&k).cloned()));
+        let tu_dong = num.and_then(|(a, b)| self.so.nhan(&a, &b)).is_some_and(|x| { let x = x.trim().to_lowercase(); x.starts_with("câu") || (self.co_cau && x.starts_with("bài")) });
+        let t = lay_kt(c, p);
+        if t.iter().all(|x| x.c.is_whitespace()) { self.doan_trong(p, q, tu_dong); return; }
+        let s: String = t.iter().map(|x| x.c).collect();
+        if let Some(m) = THE.captures(&s) {
+            if self.doi { return; }
+            self.nay = Some(sach(&m[1])).filter(|x| !x.is_empty()); self.bao.the += 1;
+            if c.ten(c.n[p].cha) == "w:body" && !c.tho(p).contains("<w:sectPr") { self.sua.push((c.n[p].dau, c.n[p].cuoi, String::new())) }
+            return;
+        }
+        let Some((e, k, cau)) = moc_nguon(c, &t, &s, tu_dong, self.co_cau) else { return };
+        self.co_cau |= cau;
+        let nhan = tim(&s[k..]).map(|(a, b)| gon_ngoac(&s[k + a..k + b]));
+        match &nhan { Some(n) => match self.bao.ke.iter_mut().find(|x| khoa(&x.0) == khoa(n)) { Some(x) => x.1 += 1, None => self.bao.ke.push((n.clone(), 1)) }, None => self.bao.chua += 1 }
+        if !cau && !self.doi { return; }
+        let cu = tim(&s[k..]).map(|(_, b)| { let b = k + b; let r = &s[b..]; let t = r.trim_start_matches([' ', '\u{a0}']); s[..b].chars().count() + r[..r.len() - t.len()].chars().count() });
+        let Some(ten) = self.nay.clone() else { if cu.is_some() { self.bao.giu += 1 } return };
+        let duoc = match self.che { Che::Moi => cu.is_none(), Che::Het => true, Che::Co => cu.is_some(), Che::Cu(x) => nhan.as_deref().is_some_and(|n| khoa(n) == *x) };
+        if !duoc || cu.is_some_and(|b| t[e..b].iter().any(|x| x.c == '\u{fffc}')) { if cu.is_some() { self.bao.giu += 1 } return; }
+        if ten.is_empty() && cu.is_none() { return; }
+        self.chen(&t, e, &ten, cu);
+    }
+}
+fn tim_cho(c: &Cay, kieu_so: &std::collections::HashMap<String, (String, String)>, so: &mut So, nguon: Option<&str>, che: &Che) -> (Vec<Sua>, Bao) {
+    let mut tim = Tim { c, kieu_so, so, che, doi: matches!(che, Che::Co | Che::Cu(_)), sua: vec![], bao: Bao::default(), nay: nguon.map(sach), co_cau: false };
+    for p in 1..c.n.len() { if c.ten(p) != "w:p" || c.to_tien(p, "w:txbxContent").is_some() { continue; } tim.doan(p); }
+    (tim.sua, tim.bao)
 }
 
 #[cfg(test)]

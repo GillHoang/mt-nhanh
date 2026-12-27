@@ -32,21 +32,22 @@ struct Doan { p: usize, t: Option<Vec<Tok>>, chu: String, /// the danh dau (book
     dau: String }
 fn doc_doan(c: &Cay, p: usize) -> Doan {
     const SAU: usize = 100;
+    fn run(c: &Cay, x: usize, o: &mut Vec<Tok>) {
+        let rpr: Rc<str> = c.con(x, "w:rPr").map_or("", |q| c.tho(q)).into();
+        let mut ky = |k: char, la: La| o.push(Tok { c: k, la, rpr: rpr.clone() });
+        for &e in &c.n[x].con { match c.ten(e) {
+            "w:rPr" | "w:lastRenderedPageBreak" => {}
+            "w:t" => { let mut i = c.n[e].mo_het; while i < c.n[e].dong { let (k, n) = ky_tu(&c.s[i..c.n[e].dong]); ky(if k.is_control() { ' ' } else { k }, La::Chu); i += n } }
+            "w:br" if c.tt(e, "w:type").is_none_or(|t| t == "textWrapping") => ky('\n', La::Chu), "w:cr" => ky('\n', La::Chu), "w:tab" => ky('\t', La::Chu),
+            _ => ky(VAT, La::Trong(c.tho(e).into())) } }
+    }
     fn di(c: &Cay, i: usize, o: &mut Vec<Tok>, dau: &mut String, sau: usize) -> bool {
         if sau > SAU { return false; }
         c.n[i].con.iter().all(|&x| { let trong: Rc<str> = "".into(); match c.ten(x) {
             "w:pPr" | "w:proofErr" => true, "w:smartTag" => di(c, x, o, dau, sau + 1),
             "w:bookmarkStart" | "w:bookmarkEnd" | "w:commentRangeStart" | "w:commentRangeEnd" => { dau.push_str(c.tho(x)); true }
             "m:oMath" | "m:oMathPara" | "w:hyperlink" | "w:fldSimple" | "w:sdt" => { o.push(Tok { c: VAT, la: La::Ngoai(c.tho(x).into()), rpr: trong }); true }
-            "w:r" => {
-                let rpr: Rc<str> = c.con(x, "w:rPr").map_or("", |q| c.tho(q)).into(); let mut ky = |k: char, la: La| o.push(Tok { c: k, la, rpr: rpr.clone() });
-                for &e in &c.n[x].con { match c.ten(e) {
-                    "w:rPr" | "w:lastRenderedPageBreak" => {}
-                    "w:t" => { let mut i = c.n[e].mo_het; while i < c.n[e].dong { let (k, n) = ky_tu(&c.s[i..c.n[e].dong]); ky(if k.is_control() { ' ' } else { k }, La::Chu); i += n } }
-                    "w:br" if c.tt(e, "w:type").is_none_or(|t| t == "textWrapping") => ky('\n', La::Chu), "w:cr" => ky('\n', La::Chu), "w:tab" => ky('\t', La::Chu),
-                    _ => ky(VAT, La::Trong(c.tho(e).into())) } }
-                true
-            }
+            "w:r" => { run(c, x, o); true }
             _ => false } })
     }
     let (mut t, mut dau) = (vec![], String::new()); let duoc = di(c, p, &mut t, &mut dau, 0);
@@ -66,34 +67,42 @@ fn cho_dong(ds: &[Doan], k: usize, a: usize) -> Option<usize> {
     None
 }
 
+static MO_KEM: LazyLock<Regex> = re!(r"^\s*(?:\$\$|\\\[|\\begin\{center\}|\\begin\{table\*?\}(?:\[[^\]]*\])?|\\centering|\s)+$");
+static DONG_KEM: LazyLock<Regex> = re!(r"^\s*(?:\$\$|\\\]|\\end\{center\}|\\end\{table\*?\}|\s)+$");
+fn ten_bang(ds: &[Doan], k: usize, a: usize) -> String {
+    let g = ds[k..].iter().enumerate().map(|(j, d)| if j == 0 { &d.chu[a..] } else { &d.chu[..] }).take(4).collect::<Vec<_>>().join(" ");
+    ngan(g.split_once('}').and_then(|x| x.1.split_once('}')).map_or("", |x| x.1))
+}
+fn mo_rong(ds: &[Doan], k: usize, j: usize, a: usize, dung: usize) -> (usize, usize) {
+    let (mut k0, mut j1) = (k, j);
+    if ds[k].chu[..a].trim().is_empty() { while k0 > dung && ds[k0 - 1].t.is_some() && MO_KEM.is_match(&ds[k0 - 1].chu) && !ds[k0 - 1].chu.trim().is_empty() { k0 -= 1 } }
+    if ds[j].chu.rfind('}').is_none_or(|i| ds[j].chu[i + 1..].trim().is_empty()) { while j1 + 1 < ds.len() && ds[j1 + 1].t.is_some() && DONG_KEM.is_match(&ds[j1 + 1].chu) && !ds[j1 + 1].chu.trim().is_empty() { j1 += 1 } }
+    (k0, j1)
+}
+fn mot_ngay(c: &Cay, v: &[usize], sua: &mut Vec<Sua>, loi: &mut Vec<String>, het: &mut usize) {
+    let ds: Vec<Doan> = v.iter().map(|&p| doc_doan(c, p)).collect(); let (mut k, mut tu, mut dung) = (0, 0, 0);
+    while k < ds.len() {
+        let Some(a) = ds[k].chu[tu..].find(MO).map(|a| a + tu) else { k += 1; tu = 0; continue };
+        let ten = ten_bang(&ds, k, a);
+        let Some(j) = cho_dong(&ds, k, a) else { loi.push(format!("Bảng TeX \"{ten}\": thiếu \\end{{tabular}}")); tu = a + MO.len(); continue };
+        let (k0, j1) = mo_rong(&ds, k, j, a, dung);
+        let a = ds[k0..k].iter().map(|d| d.chu.chars().count() + 1).sum::<usize>() + ds[k].chu[..a].chars().count(); let (d0, d1) = (ds[k0].p, ds[j1].p);
+        let kq = if c.n[d0].dau < *het { Err("nằm trong một bảng TeX khác".into()) } else { mot_bang(c, &ds[k0..=j1], a, k0 > 0 && dung == k0 && sua.last().is_some_and(|s| s.2.ends_with("</w:tbl>"))) };
+        match kq {
+            Ok(s) => { sua.push((c.n[d0].dau, c.n[d1].cuoi, s)); *het = c.n[d1].cuoi; dung = j1 + 1 }
+            // luot sau xet lai: het luot khong con gi de sua moi la loi that
+            Err(e) => loi.push(format!("Bảng TeX \"{ten}\": {e}"))
+        }
+        k = j1 + 1; tu = 0;
+    }
+}
 /// Mot luot: moi doan chi tham gia mot bang
 fn luot(x: &str) -> Result<(Vec<Sua>, Vec<String>), Loi> {
-    static MO_KEM: LazyLock<Regex> = re!(r"^\s*(?:\$\$|\\\[|\\begin\{center\}|\\begin\{table\*?\}(?:\[[^\]]*\])?|\\centering|\s)+$");
-    static DONG_KEM: LazyLock<Regex> = re!(r"^\s*(?:\$\$|\\\]|\\end\{center\}|\\end\{table\*?\}|\s)+$");
     let c = Cay::doc(x)?; let (mut sua, mut loi): (Vec<Sua>, Vec<String>) = (vec![], vec![]); let mut het = 0;
     // day doan lien nhau cung cap, chi cho xen the danh dau
     let mut day: Vec<Vec<usize>> = vec![]; for n in &c.n { let mut moi = true; for &x in &n.con { match c.ten(x) { "w:p" => { if moi { day.push(vec![]); moi = false } day.last_mut().unwrap().push(x) } "w:bookmarkStart" | "w:bookmarkEnd" | "w:proofErr" => {} _ => moi = true } } }
     day.sort_by_key(|v| c.n[v[0]].dau);
-    for v in day {
-        let ds: Vec<Doan> = v.iter().map(|&p| doc_doan(&c, p)).collect(); let (mut k, mut tu, mut dung) = (0, 0, 0);
-        while k < ds.len() {
-            let Some(a) = ds[k].chu[tu..].find(MO).map(|a| a + tu) else { k += 1; tu = 0; continue };
-            let ten = ngan(&ds[k..].iter().enumerate().map(|(j, d)| if j == 0 { &d.chu[a..] } else { &d.chu[..] }).take(4).collect::<Vec<_>>().join(" ").split_once('}').and_then(|x| x.1.split_once('}')).map_or(String::new(), |x| x.1.into()));
-            let mut bao = |ly: &str| loi.push(format!("Bảng TeX \"{ten}\": {ly}"));
-            let Some(j) = cho_dong(&ds, k, a) else { bao("thiếu \\end{tabular}"); tu = a + MO.len(); continue };
-            let (mut k0, mut j1) = (k, j);
-            if ds[k].chu[..a].trim().is_empty() { while k0 > dung && ds[k0 - 1].t.is_some() && MO_KEM.is_match(&ds[k0 - 1].chu) && !ds[k0 - 1].chu.trim().is_empty() { k0 -= 1 } }
-            if ds[j].chu.rfind('}').is_none_or(|i| ds[j].chu[i + 1..].trim().is_empty()) { while j1 + 1 < ds.len() && ds[j1 + 1].t.is_some() && DONG_KEM.is_match(&ds[j1 + 1].chu) && !ds[j1 + 1].chu.trim().is_empty() { j1 += 1 } }
-            let a = ds[k0..k].iter().map(|d| d.chu.chars().count() + 1).sum::<usize>() + ds[k].chu[..a].chars().count(); let (d0, d1) = (ds[k0].p, ds[j1].p);
-            let kq = if c.n[d0].dau < het { Err("nằm trong một bảng TeX khác".into()) } else { mot_bang(&c, &ds[k0..=j1], a, k0 > 0 && dung == k0 && sua.last().is_some_and(|s| s.2.ends_with("</w:tbl>"))) };
-            match kq {
-                Ok(s) => { sua.push((c.n[d0].dau, c.n[d1].cuoi, s)); het = c.n[d1].cuoi; dung = j1 + 1 }
-                // luot sau xet lai: het luot khong con gi de sua moi la loi that
-                Err(e) => bao(&e)
-            }
-            k = j1 + 1; tu = 0;
-        }
-    }
+    for v in day { mot_ngay(&c, &v, &mut sua, &mut loi, &mut het); }
     Ok((sua, loi))
 }
 
@@ -108,16 +117,20 @@ fn mot_bang(c: &Cay, ds: &[Doan], a: usize, dinh: bool) -> Result<String, String
     let mut o = String::new(); static SECT: LazyLock<Regex> = re!(r"(?s)<w:sectPr\b.*?</w:sectPr>|<w:sectPr\b[^>]*/>");
     let truoc: Vec<&[Tok]> = t[..x].split(|k| k.la == La::Het).collect(); let m = truoc.len();
     for (i, d) in truoc.iter().enumerate() { let q = SECT.replace_all(ppr(i), ""); let d = if i + 1 == m { tia(d) } else { d }; if i + 1 == m && d.is_empty() && !q.contains("<w:numPr") { continue; } o += &format!("<w:p>{q}{}</w:p>", chay(d)) }
-    let ke = |p: usize, sau: bool| { let v = &c.n[c.n[p].cha].con; let i = v.iter().position(|&x| x == p).unwrap(); let la = |x: &&usize| !matches!(c.ten(**x), "w:bookmarkStart" | "w:bookmarkEnd" | "w:proofErr"); if sau { v[i + 1..].iter().find(la) } else { v[..i].iter().rev().find(la) }.map(|&x| c.ten(x)) };
-    if o.is_empty() && (dinh || ke(ds[0].p, false) == Some("w:tbl")) { o += "<w:p/>" }          // hai bang dinh nhau thi Word nhap lam mot
+    if o.is_empty() && (dinh || ke_ke(c, ds[0].p, false) == Some("w:tbl")) { o += "<w:p/>" }          // hai bang dinh nhau thi Word nhap lam mot
     o += &b.viet(&dau);
     // chu dung sau bang. Sau bang phai con mot doan: Word bat buoc o cuoi o, cuoi than bai
     let dau_doan = t[..y].iter().filter(|k| k.la == La::Het).count(); let sau: Vec<&[Tok]> = t[y..].split(|k| k.la == La::Het).collect();
     for (i, d) in sau.iter().enumerate() {
         let q = ppr(dau_doan + i); let d = if i == 0 { tia(d) } else { d };
-        if !d.is_empty() || i > 0 || q.contains("<w:sectPr") || (sau.len() == 1 && ke(ds[n - 1].p, true) != Some("w:p")) { o += &format!("<w:p>{q}{}</w:p>", chay(d)) }
+        if !d.is_empty() || i > 0 || q.contains("<w:sectPr") || (sau.len() == 1 && ke_ke(c, ds[n - 1].p, true) != Some("w:p")) { o += &format!("<w:p>{q}{}</w:p>", chay(d)) }
     }
     Ok(o)
+}
+fn ke_ke<'a>(c: &'a Cay, p: usize, sau: bool) -> Option<&'a str> {
+    let v = &c.n[c.n[p].cha].con; let i = v.iter().position(|&x| x == p).unwrap();
+    let la = |x: &&usize| !matches!(c.ten(**x), "w:bookmarkStart" | "w:bookmarkEnd" | "w:proofErr");
+    if sau { v[i + 1..].iter().find(la) } else { v[..i].iter().rev().find(la) }.map(|&x| c.ten(x))
 }
 fn tia(t: &[Tok]) -> &[Tok] { let Some(a) = t.iter().position(|x| !x.trang()) else { return &[] }; let b = t.iter().rposition(|x| !x.trang()).unwrap(); &t[a..=b] }
 
@@ -165,7 +178,7 @@ impl Doc<'_> {
     fn co(&self, i: usize, s: &str) -> bool { let mut n = i; s.chars().all(|c| { let d = self.t.get(n).is_some_and(|x| x.la == La::Chu && x.c == c); n += 1; d }) }
     /// Lenh dung tron ten: \hline chu khong phai \hlineb
     fn lenh(&self, i: usize, s: &str) -> bool { self.co(i, s) && !self.t.get(i + s.len()).is_some_and(|x| x.c.is_ascii_alphabetic()) }
-    fn qua_trang(&self, mut i: usize) -> usize { while self.t.get(i).is_some_and(|x| x.trang()) { i += 1 } i }
+    fn qua_trang(&self, mut i: usize) -> usize { while self.t.get(i).is_some_and(Tok::trang) { i += 1 } i }
     /// Tham so {...}: (dau, cuoi) phan ruot, i nhay qua dau dong
     fn tham(&self, i: &mut usize) -> Option<(usize, usize)> {
         let a = self.qua_trang(*i); if !self.co(a, "{") { return None; } let (mut k, mut sau) = (a, 0);
@@ -205,35 +218,59 @@ impl Doc<'_> {
         } }
         None
     }
+    /// Xu ly lenh bat dau bang '\\' trong o: (vi tri ke tiep, ket thuc o neu gap \\ hay \tabularnewline)
+    fn gap_cheo(&self, i: usize, e: usize, toan: &mut Option<&'static str>, sau: &mut i32) -> (usize, Option<(usize, usize, bool)>) {
+        static CACH: LazyLock<Regex> = re!(r"^\*?\s*\[\s*-?[\d.]+\s*(?:pt|cm|mm|ex|em|in)\s*\]");
+        if self.co(i, "\\\\") {
+            if toan.is_none() && *sau == 0 {
+                let z = i; let mut i = i + 2; let s = viet(&self.t[i..e.min(i + 24)]);
+                if let Some(m) = CACH.find(&s) { i += s[..m.end()].chars().count() } else if self.co(i, "*") { i += 1 }
+                return (i, Some((z, i, true)));
+            }
+            return (i + 2, None);
+        }
+        if toan.is_none() && *sau == 0 && self.lenh(i, "\\tabularnewline") { return (i + 15, Some((i, i + 15, true))); }
+        if self.co(i, "\\begin{") { *sau += 1; let mut j = i + 7; while j < e && self.t[j].c != '}' { j += 1 } return (j + 1, None); }
+        if self.co(i, "\\end{") { *sau -= 1; let mut j = i + 5; while j < e && self.t[j].c != '}' { j += 1 } return (j + 1, None); }
+        if toan.is_none() && self.co(i, "\\(") { *toan = Some("\\)"); return (i + 2, None); }
+        if toan.is_none() && self.co(i, "\\[") { *toan = Some("\\]"); return (i + 2, None); }
+        if toan.is_some_and(|k| k.starts_with('\\') && self.co(i, k)) { *toan = None; return (i + 2, None); }
+        (i + 2, None)
+    }
     /// Mot o bat dau tai i: (cuoi o, cho doc tiep, het hang chua). Dau & va \\ trong $...$, trong { } hay trong \begin..\end khac khong tinh
     fn o(&self, mut i: usize, e: usize) -> Result<(usize, usize, bool), String> {
-        static CACH: LazyLock<Regex> = re!(r"^\*?\s*\[\s*-?[\d.]+\s*(?:pt|cm|mm|ex|em|in)\s*\]"); let (mut toan, mut sau) = (None::<&str>, 0i32);
+        let (mut toan, mut sau) = (None::<&'static str>, 0i32);
         while i < e {
             if self.t[i].la != La::Chu { i += 1; continue; } let ngoai = toan.is_none() && sau == 0;
             match self.t[i].c {
-                '\\' => {
-                    if self.co(i, "\\\\") { if ngoai { let z = i; i += 2; let s = viet(&self.t[i..e.min(i + 24)]); if let Some(m) = CACH.find(&s) { i += s[..m.end()].chars().count() } else if self.co(i, "*") { i += 1 } return Ok((z, i, true)); } i += 2 }
-                    else if ngoai && self.lenh(i, "\\tabularnewline") { return Ok((i, i + 15, true)); }
-                    else if self.co(i, "\\begin{") { sau += 1; i += 7; while i < e && self.t[i].c != '}' { i += 1 } i += 1 } else if self.co(i, "\\end{") { sau -= 1; i += 5; while i < e && self.t[i].c != '}' { i += 1 } i += 1 }
-                    else if toan.is_none() && self.co(i, "\\(") { toan = Some("\\)"); i += 2 } else if toan.is_none() && self.co(i, "\\[") { toan = Some("\\]"); i += 2 } else if toan.is_some_and(|k| k.starts_with('\\') && self.co(i, k)) { toan = None; i += 2 } else { i += 2 }
-                }
+                '\\' => { let (ni, kq) = self.gap_cheo(i, e, &mut toan, &mut sau); i = ni; if let Some(x) = kq { return Ok(x); } }
                 '$' => { let k = if self.co(i, "$$") && toan != Some("$") { "$$" } else { "$" }; if toan == Some(k) { toan = None } else if toan.is_none() { toan = Some(k) } i += k.len() }
                 '{' => { sau += 1; i += 1 } '}' => { sau -= 1; i += 1 } '&' if ngoai => return Ok((i, i + 1, false)), _ => i += 1 }
         }
         if toan.is_some() || sau != 0 { Err("thiếu dấu $ hoặc dấu ngoặc { } trong một ô".into()) } else { Ok((e, e, true)) }
     }
+    /// Doc tham so \multicolumn hay \multirow; None neu khong phai hai lenh nay
+    fn lenh_o(&self, r: &[Tok], o: &mut O) -> Result<Option<((usize, usize), usize)>, String> {
+        let d = Doc { t: r }; let sai = || "\\multicolumn hoặc \\multirow gõ thiếu".to_string();
+        if d.lenh(0, "\\multicolumn") {
+            let mut i = 12; let n = d.tham(&mut i).and_then(|x| d.chu(x).trim().parse::<usize>().ok()).filter(|n| (1..64).contains(n)).ok_or_else(sai)?;
+            let (c, q) = cot(&d.tham(&mut i).map(|x| d.chu(x)).ok_or_else(sai)?)?;
+            o.rong = n; o.canh = c[0]; o.trai = q[0]; o.phai = *q.last().unwrap();
+            let ruot = d.tham(&mut i).ok_or_else(sai)?; return Ok(Some((ruot, i)));
+        }
+        if d.lenh(0, "\\multirow") {
+            let mut i = 9; d.tuy(&mut i); let n = d.tham(&mut i).and_then(|x| d.chu(x).trim().parse::<usize>().ok()).filter(|n| (1..1000).contains(n)).ok_or_else(sai)?;
+            d.tuy(&mut i); if d.co(d.qua_trang(i), "*") { i = d.qua_trang(i) + 1 } else { d.tham(&mut i).ok_or_else(sai)?; }
+            d.tuy(&mut i); o.cao = n; let ruot = d.tham(&mut i).ok_or_else(sai)?; return Ok(Some((ruot, i)));
+        }
+        Ok(None)
+    }
     /// \multicolumn, \multirow va noi dung cua mot o
     fn doc_o(&self, t: &[Tok], k: usize, canh: &[char], vien: &[bool]) -> Result<O, String> {
         let v = |k: usize| vien.get(k).copied().unwrap_or(false); let mut o = O { t: vec![], cot: k, rong: 1, canh: canh.get(k).copied().unwrap_or('c'), trai: v(k), phai: v(k + 1), cao: 1, noi: false }; let mut r = t;
-        loop {
-            let d = Doc { t: r }; let sai = || "\\multicolumn hoặc \\multirow gõ thiếu".to_string(); let mut i;
-            let ruot = if d.lenh(0, "\\multicolumn") {
-                i = 12; let n = d.tham(&mut i).and_then(|x| d.chu(x).trim().parse::<usize>().ok()).filter(|n| (1..64).contains(n)).ok_or_else(sai)?; let (c, q) = cot(&d.tham(&mut i).map(|x| d.chu(x)).ok_or_else(sai)?)?;
-                o.rong = n; o.canh = c[0]; o.trai = q[0]; o.phai = *q.last().unwrap(); d.tham(&mut i).ok_or_else(sai)?
-            } else if d.lenh(0, "\\multirow") {
-                i = 9; d.tuy(&mut i); let n = d.tham(&mut i).and_then(|x| d.chu(x).trim().parse::<usize>().ok()).filter(|n| (1..1000).contains(n)).ok_or_else(sai)?; d.tuy(&mut i); if d.co(d.qua_trang(i), "*") { i = d.qua_trang(i) + 1 } else { d.tham(&mut i).ok_or_else(sai)?; } d.tuy(&mut i); o.cao = n; d.tham(&mut i).ok_or_else(sai)?
-            } else { break };
-            if !tia(&r[i..]).is_empty() { return Err(sai()); } r = tia(&r[ruot.0..ruot.1]);
+        while let Some((ruot, i)) = self.lenh_o(r, &mut o)? {
+            if !tia(&r[i..]).is_empty() { return Err("\\multicolumn hoặc \\multirow gõ thiếu".into()); }
+            r = tia(&r[ruot.0..ruot.1]);
         }
         rut(r, false, &mut o.t, 0); let mut a = 0; while a < o.t.len() { if o.t[a].c == ' ' && o.t[a].la == La::Chu && (a == 0 || a + 1 == o.t.len() || o.t[a - 1].la == La::Xuong || o.t[a + 1].la == La::Xuong) { o.t.remove(a); a = a.saturating_sub(1) } else { a += 1 } }
         Ok(o)
@@ -258,20 +295,43 @@ fn rut(t: &[Tok], xuong: bool, o: &mut Vec<Tok>, sau: usize) {
         o.push(k.clone()); i += 1;
     }
 }
+/// Ruot { ... } trong khai bao cot
+fn ruot_tham<'a>(s: &'a [char], i: &mut usize) -> Option<&'a [char]> {
+    while s.get(*i).is_some_and(|x| x.is_whitespace()) { *i += 1; }
+    if s.get(*i) != Some(&'{') { return None; }
+    let (a, mut n) = (*i + 1, 0);
+    while let Some(x) = s.get(*i) { *i += 1; match x { '{' => n += 1, '}' => { n -= 1; if n == 0 { return Some(&s[a..*i - 1]); } } _ => {} } }
+    None
+}
+fn cot_di(s: &[char], c: &mut Vec<char>, v: &mut Vec<bool>, giua: &mut bool, sau: usize) -> Option<()> {
+    let mut i = 0;
+    while i < s.len() {
+        let k = s[i]; i += 1;
+        match k {
+            '|' | ':' => *v.last_mut()? = true,
+            'l' | 'c' | 'r' | 'L' | 'C' | 'R' | 'X' | 'J' | 'S' | 'p' | 'm' | 'b' => {
+                if "pmb".contains(k) { ruot_tham(s, &mut i)?; }
+                let a = match k { 'l' | 'c' | 'r' => k, 'L' => 'l', 'C' | 'S' => 'c', 'R' => 'r', _ => 'l' };
+                c.push(if *giua { 'c' } else { a }); *giua = false; v.push(false);
+                if c.len() > 63 { return None; }
+            }
+            '@' | '!' | '<' => { ruot_tham(s, &mut i)?; }
+            '>' => *giua = ruot_tham(s, &mut i)?.iter().collect::<String>().contains("\\centering"),
+            '*' => {
+                let n: usize = ruot_tham(s, &mut i)?.iter().collect::<String>().trim().parse().ok()?;
+                let r = ruot_tham(s, &mut i)?.to_vec();
+                if n > 63 || sau > 3 { return None; }
+                for _ in 0..n { cot_di(&r, c, v, giua, sau + 1)?; }
+            }
+            _ if k.is_whitespace() => {}
+            _ => return None,
+        }
+    }
+    Some(())
+}
 /// Khai bao cot "|c|l|p{3cm}|": (canh tung cot, duong ke doc truoc cot i)
 fn cot(s: &str) -> Result<(Vec<char>, Vec<bool>), String> {
-    fn di(s: &[char], c: &mut Vec<char>, v: &mut Vec<bool>, giua: &mut bool, sau: usize) -> Option<()> {
-        let ruot = |i: &mut usize| { while s.get(*i).is_some_and(|x| x.is_whitespace()) { *i += 1 } if s.get(*i) != Some(&'{') { return None; } let (a, mut n) = (*i + 1, 0); while let Some(x) = s.get(*i) { *i += 1; match x { '{' => n += 1, '}' => { n -= 1; if n == 0 { return Some(&s[a..*i - 1]); } } _ => {} } } None };
-        let mut i = 0;
-        while i < s.len() { let k = s[i]; i += 1; match k {
-            '|' | ':' => *v.last_mut()? = true,
-            'l' | 'c' | 'r' | 'L' | 'C' | 'R' | 'X' | 'J' | 'S' | 'p' | 'm' | 'b' => { if "pmb".contains(k) { ruot(&mut i)?; } let a = match k { 'l' | 'c' | 'r' => k, 'L' => 'l', 'C' | 'S' => 'c', 'R' => 'r', _ => 'l' }; c.push(if *giua { 'c' } else { a }); *giua = false; v.push(false); if c.len() > 63 { return None; } }
-            '@' | '!' | '<' => { ruot(&mut i)?; } '>' => *giua = ruot(&mut i)?.iter().collect::<String>().contains("\\centering"),
-            '*' => { let n: usize = ruot(&mut i)?.iter().collect::<String>().trim().parse().ok()?; let r = ruot(&mut i)?.to_vec(); if n > 63 || sau > 3 { return None; } for _ in 0..n { di(&r, c, v, giua, sau + 1)? } }
-            _ if k.is_whitespace() => {} _ => return None } }
-        Some(())
-    }
-    let (mut c, mut v) = (vec![], vec![false]); di(&s.chars().collect::<Vec<_>>(), &mut c, &mut v, &mut false, 0).filter(|_| !c.is_empty()).ok_or_else(|| format!("khai báo cột {{{s}}} không đọc được"))?; Ok((c, v))
+    let (mut c, mut v) = (vec![], vec![false]); cot_di(&s.chars().collect::<Vec<_>>(), &mut c, &mut v, &mut false, 0).filter(|_| !c.is_empty()).ok_or_else(|| format!("khai báo cột {{{s}}} không đọc được"))?; Ok((c, v))
 }
 impl Bang {
     /// O trong nam duoi \multirow thi nhap vao o tren. Co chu thi thoi, khong duoc nuot chu

@@ -25,12 +25,12 @@ fn nen(d: &[u8]) -> B {
 }
 /// Ma hoa truong bao ve cua PROJECT (2.4.3.2), o day la "khong khoa"
 fn ma(id: &str, d: &[u8]) -> String {
-    let (hat, k) = (0x4eu8, id.bytes().fold(0u8, |a, b| a.wrapping_add(b))); let mut o = vec![hat, hat ^ 2, hat ^ k]; let (mut u1, mut e1, mut e2) = (k, o[2], o[1]);
+    let (hat, k) = (0x4eu8, id.bytes().fold(0u8, u8::wrapping_add)); let mut o = vec![hat, hat ^ 2, hat ^ k]; let (mut u1, mut e1, mut e2) = (k, o[2], o[1]);
     let mut day = vec![7u8; ((hat & 6) / 2) as usize]; day.extend((d.len() as u32).to_le_bytes()); day.extend(d);
     for x in day { let y = x ^ e2.wrapping_add(u1); o.push(y); e2 = e1; e1 = y; u1 = x }
     o.iter().map(|x| format!("{x:02X}")).collect()
 }
-fn u16s(s: &str) -> B { s.encode_utf16().flat_map(|x| x.to_le_bytes()).collect() }
+fn u16s(s: &str) -> B { s.encode_utf16().flat_map(u16::to_le_bytes).collect() }
 
 fn du_an(exe: &str) -> Result<B, String> {
     // ma nguon chi giu ASCII: chu co dau trong ngoac kep doi thanh U("\uXXXX")

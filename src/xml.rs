@@ -18,6 +18,21 @@ pub struct Cay<'a> {
 fn hong(s: impl Into<String>) -> Loi { Loi::moi(Ma::FileHong, s) }
 /// Tran so nut: file XML la khong lam can bo nho
 const TOI_DA_NUT: usize = if cfg!(test) { 100_000 } else { 1_000_000 };
+fn bo_qua_dac(s: &str, a: usize) -> Result<Option<usize>, Loi> {
+    let het = |m: &str| s[a..].find(m).map(|x| a + x + m.len()).ok_or_else(|| hong("XML cụt"));
+    for (mo, dong) in [("<!--", "-->"), ("<![CDATA[", "]]>"), ("<?", "?>"), ("<!", ">")] {
+        if s[a..].starts_with(mo) { return het(dong).map(Some); }
+    }
+    Ok(None)
+}
+fn cuoi_the(s: &str, a: usize) -> Option<usize> {
+    let b = s.as_bytes(); let (mut j, mut nhay) = (a + 1, 0u8);
+    while j < b.len() && (nhay != 0 || b[j] != b'>') {
+        if nhay != 0 { if b[j] == nhay { nhay = 0 } } else if b[j] == b'"' || b[j] == b'\'' { nhay = b[j] }
+        j += 1;
+    }
+    (j < b.len()).then_some(j)
+}
 impl<'a> Cay<'a> {
     pub fn doc(s: &'a str) -> Result<Self, Loi> {
         let b = s.as_bytes();
@@ -25,17 +40,8 @@ impl<'a> Cay<'a> {
         let (mut i, mut nay) = (0, 0);
         while let Some(k) = s[i..].find('<') {
             let a = i + k;
-            let het = |m: &str| s[a..].find(m).map(|x| a + x + m.len()).ok_or_else(|| hong("XML cụt"));
-            if s[a..].starts_with("<!--") { i = het("-->")?; continue; }
-            if s[a..].starts_with("<![CDATA[") { i = het("]]>")?; continue; }
-            if s[a..].starts_with("<?") { i = het("?>")?; continue; }
-            if s[a..].starts_with("<!") { i = het(">")?; continue; }
-            let (mut j, mut nhay) = (a + 1, 0u8);
-            while j < b.len() && (nhay != 0 || b[j] != b'>') {
-                if nhay != 0 { if b[j] == nhay { nhay = 0 } } else if b[j] == b'"' || b[j] == b'\'' { nhay = b[j] }
-                j += 1;
-            }
-            if j >= b.len() { return Err(hong("XML cụt")); }
+            if let Some(j) = bo_qua_dac(s, a)? { i = j; continue; }
+            let j = cuoi_the(s, a).ok_or_else(|| hong("XML cụt"))?;
             i = j + 1;
             if b[a + 1] == b'/' {
                 if nay == 0 { return Err(hong("XML thừa thẻ đóng")); }

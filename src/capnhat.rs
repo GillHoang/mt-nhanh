@@ -38,40 +38,46 @@ fn dia_chi_tiep(goc: &str, vi_tri: &str) -> Option<String> {
     let base = format!("/{duong}"); let thu_muc = base.rsplit_once('/').map_or("/", |(a, _)| a);
     let d = format!("{thu_muc}/{v}"); tach(&format!("https://{may}{d}")).map(|_| format!("https://{may}{d}"))
 }
+/// Mot lan tai: Ok(Ok(noi dung)) khi 200, Ok(Err(dia chi tiep)) khi redirect, Err khi loi
+fn tai_lan(may: &str, duong: &str, tien: &impl Fn(usize, usize)) -> Result<Result<Vec<u8>, String>, ()> {
+    unsafe {
+        let s = H(WinHttpOpen(w("TDE-Tools").as_ptr(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, null(), null(), 0)); if s.0.is_null() { return Err(()); }
+        WinHttpSetTimeouts(s.0, 8000, 8000, 15000, 30000);
+        let pol: u32 = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+        if WinHttpSetOption(s.0, WINHTTP_OPTION_REDIRECT_POLICY, &pol as *const _ as _, std::mem::size_of::<u32>() as u32) == 0 { return Err(()); }
+        let c = H(WinHttpConnect(s.0, w(may).as_ptr(), INTERNET_DEFAULT_HTTPS_PORT, 0)); if c.0.is_null() { return Err(()); }
+        let r = H(WinHttpOpenRequest(c.0, w("GET").as_ptr(), w(&format!("/{duong}")).as_ptr(), null(), null(), null(), WINHTTP_FLAG_SECURE)); if r.0.is_null() { return Err(()); }
+        if WinHttpSendRequest(r.0, null(), 0, null(), 0, 0, 0) == 0 || WinHttpReceiveResponse(r.0, null_mut()) == 0 { return Err(()); }
+        let hoi = |k: u32| { let (mut v, mut n) = (0u32, 4u32); (WinHttpQueryHeaders(r.0, k | WINHTTP_QUERY_FLAG_NUMBER, null(), &mut v as *mut _ as _, &mut n, null_mut()) != 0).then_some(v) };
+        let ma = hoi(WINHTTP_QUERY_STATUS_CODE);
+        if matches!(ma, Some(301 | 302 | 303 | 307 | 308)) {
+            let (mut n, mut b) = (0u32, Vec::new());
+            WinHttpQueryHeaders(r.0, WINHTTP_QUERY_LOCATION, null(), null_mut(), &mut n, null_mut());
+            if n > 0 { b = vec![0u16; n as usize / 2 + 1]; if WinHttpQueryHeaders(r.0, WINHTTP_QUERY_LOCATION, null(), b.as_mut_ptr() as _, &mut n, null_mut()) == 0 { b.clear(); } }
+            return Ok(Err(String::from_utf16_lossy(&b).trim_end_matches('\0').to_string()));
+        }
+        if ma != Some(200) { return Err(()); }
+        let tong = hoi(WINHTTP_QUERY_CONTENT_LENGTH).unwrap_or(0) as usize; let (mut o, mut b) = (vec![], vec![0u8; 65536]);
+        loop {
+            let mut n = 0; if WinHttpReadData(r.0, b.as_mut_ptr() as _, b.len() as u32, &mut n) == 0 { return Err(()); }
+            if n == 0 { break; }
+            o.extend(&b[..n as usize]); if o.len() > TOI_DA { return Err(()); }
+            tien(o.len(), tong);
+        }
+        if tong > 0 && o.len() != tong { return Err(()); }
+        Ok(Ok(o))
+    }
+}
 /// Tai mot dia chi https thuoc allowlist; tien(da tai, tong) de bao tien do. Tu xu ly redirect de kiem tra allowlist tung buoc
 fn tai(url: &str, tien: impl Fn(usize, usize)) -> Result<Vec<u8>, String> {
     let loi = || { crate::nhatky::ghi(&format!("tải {}: mã {}", url.split('/').nth(2).unwrap_or(""), unsafe { windows_sys::Win32::Foundation::GetLastError() })); "Không tải được. Hãy kiểm tra mạng rồi thử lại.".to_string() };
     let mut dia = url.to_string();
     for _ in 0..6 {
         let (may, duong) = tach(&dia).ok_or_else(loi)?;
-        let tiep = unsafe {
-            let s = H(WinHttpOpen(w("TDE-Tools").as_ptr(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, null(), null(), 0)); if s.0.is_null() { return Err(loi()); }
-            WinHttpSetTimeouts(s.0, 8000, 8000, 15000, 30000);
-            let pol: u32 = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
-            if WinHttpSetOption(s.0, WINHTTP_OPTION_REDIRECT_POLICY, &pol as *const _ as _, std::mem::size_of::<u32>() as u32) == 0 { return Err(loi()); }
-            let c = H(WinHttpConnect(s.0, w(may).as_ptr(), INTERNET_DEFAULT_HTTPS_PORT, 0)); if c.0.is_null() { return Err(loi()); }
-            let r = H(WinHttpOpenRequest(c.0, w("GET").as_ptr(), w(&format!("/{duong}")).as_ptr(), null(), null(), null(), WINHTTP_FLAG_SECURE)); if r.0.is_null() { return Err(loi()); }
-            if WinHttpSendRequest(r.0, null(), 0, null(), 0, 0, 0) == 0 || WinHttpReceiveResponse(r.0, null_mut()) == 0 { return Err(loi()); }
-            let hoi = |k: u32| { let (mut v, mut n) = (0u32, 4u32); (WinHttpQueryHeaders(r.0, k | WINHTTP_QUERY_FLAG_NUMBER, null(), &mut v as *mut _ as _, &mut n, null_mut()) != 0).then_some(v) };
-            let ma = hoi(WINHTTP_QUERY_STATUS_CODE);
-            if matches!(ma, Some(301 | 302 | 303 | 307 | 308)) {
-                let (mut n, mut b) = (0u32, Vec::new());
-                WinHttpQueryHeaders(r.0, WINHTTP_QUERY_LOCATION, null(), null_mut(), &mut n, null_mut());
-                if n > 0 { b = vec![0u16; n as usize / 2 + 1]; if WinHttpQueryHeaders(r.0, WINHTTP_QUERY_LOCATION, null(), b.as_mut_ptr() as _, &mut n, null_mut()) == 0 { b.clear(); } }
-                Some(String::from_utf16_lossy(&b).trim_end_matches('\0').to_string())
-            } else {
-                if ma != Some(200) { return Err(loi()); }
-                let tong = hoi(WINHTTP_QUERY_CONTENT_LENGTH).unwrap_or(0) as usize; let (mut o, mut b) = (vec![], vec![0u8; 65536]);
-                loop {
-                    let mut n = 0; if WinHttpReadData(r.0, b.as_mut_ptr() as _, b.len() as u32, &mut n) == 0 { return Err(loi()); }
-                    if n == 0 { break; } o.extend(&b[..n as usize]); if o.len() > TOI_DA { return Err(loi()); } tien(o.len(), tong);
-                }
-                if tong > 0 && o.len() != tong { return Err(loi()); }
-                return Ok(o);
-            }
-        };
-        let loc = tiep.filter(|x| !x.is_empty()).ok_or_else(loi)?;
-        dia = dia_chi_tiep(&dia, &loc).ok_or_else(loi)?;
+        match tai_lan(may, duong, &tien).map_err(|_| loi())? {
+            Ok(b) => return Ok(b),
+            Err(loc) => { if loc.is_empty() { return Err(loi()); } dia = dia_chi_tiep(&dia, &loc).ok_or_else(loi)?; }
+        }
     }
     Err(loi())
 }
@@ -142,7 +148,7 @@ pub fn don() { if let Some(g) = cho() { for f in fs::read_dir(g).into_iter().fla
 /// Ba dong dau giu nguyen thu tu cua ban truoc 2026.12.15
 #[derive(Default, Debug, PartialEq)]
 struct So { luc: u64, ban: String, nhac: String, cach: usize, thu: String, tt: Vec<String> }
-fn doc_chu(t: &str) -> So { let mut l = t.lines().map(|x| x.to_string()); let mut k = || l.next().unwrap_or_default(); So { luc: k().parse().unwrap_or(0), ban: k(), nhac: k(), cach: k().parse().unwrap_or(0), thu: k(), tt: l.collect() } }
+fn doc_chu(t: &str) -> So { let mut l = t.lines().map(ToString::to_string); let mut k = || l.next().unwrap_or_default(); So { luc: k().parse().unwrap_or(0), ban: k(), nhac: k(), cach: k().parse().unwrap_or(0), thu: k(), tt: l.collect() } }
 fn viet_chu(s: &So) -> String { format!("{}\n{}\n{}\n{}\n{}\n{}", s.luc, s.ban, s.nhac, s.cach, s.thu, s.tt.iter().map(|x| format!("{x}\n")).collect::<String>()) }
 /// Khoa doc-sua-ghi capnhat.txt giua luong nen va UI
 static SO_KHOA: Mutex<()> = Mutex::new(());

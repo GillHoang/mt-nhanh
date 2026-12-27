@@ -52,9 +52,18 @@ impl Tin {
         Some(match self { Tin::Tien(s) | Tin::Chinh(s) | Tin::KhongGi(s) | Tin::Dong(s) | Tin::Xem(s) | Tin::Nguon(_, s) => s.clone(), Tin::Loi(s) => format!("LỖI: {s}"), Tin::SaoLuu(s) => format!("Sao lưu: {s}"), Tin::Form(s) => format!("Đã format {s}."), Tin::Ra(s) => format!("File mới: {s}"), Tin::Pdf(n, s) => format!("PDF {n} trang: {s}"), Tin::Can(_) | Tin::Tong(_) | Tin::Sua(_) | Tin::KyTu(_) => return None })
     }
 }
-pub fn noi(t: Tin) { if !matches!(t, Tin::Tien(_)) { crate::giu(&NGHE).push(t.clone()) } if la_json() { return; } if *MA { println!("{}", t.viet()) } else if let Some(s) = t.chu() { println!("  {}{s}", if ["- ", "* ", "... "].iter().any(|k| s.starts_with(k)) { "  " } else { "" }) } }
+pub fn noi(t: Tin) {
+    if !matches!(t, Tin::Tien(_)) { crate::giu(&NGHE).push(t.clone()) }
+    if la_json() { return; }
+    if *MA { println!("{}", t.viet()) }
+    else if let Some(s) = t.chu() { println!("  {}{s}", if ["- ", "* ", "... "].iter().any(|k| s.starts_with(k)) { "  " } else { "" }) }
+}
 /// Phan tram dang chay: go lenh tay thi viet de len dong cu, xong goi het_tien_do
-pub fn tien_do(s: String) { if la_json() { return; } if *MA { noi(Tin::Tien(s)) } else { use std::io::Write; print!("\r  {s}   "); let _ = std::io::stdout().flush(); } }
+pub fn tien_do(s: String) {
+    if la_json() { return; }
+    if *MA { noi(Tin::Tien(s)) }
+    else { use std::io::Write; print!("\r  {s}   "); let _ = std::io::stdout().flush(); }
+}
 pub fn het_tien_do() { if !*MA && !la_json() { println!() } }
 
 /// Moi dieu da nghe ve mot file
@@ -64,7 +73,7 @@ impl KetQua {
     pub fn viet(&self) -> String { self.0.iter().map(|t| t.viet() + "\n").collect() }
     pub fn doc(s: &str) -> Self { KetQua(s.lines().filter(|l| !l.trim().is_empty()).map(Tin::doc).collect()) }
     /// Noi dung hien trong o chi tiet
-    pub fn chu(&self) -> String { self.0.iter().filter(|t| !matches!(t, Tin::Tien(_) | Tin::SaoLuu(_))).filter_map(|t| t.chu()).map(|s| s + "\n").collect() }
+    pub fn chu(&self) -> String { self.0.iter().filter(|t| !matches!(t, Tin::Tien(_) | Tin::SaoLuu(_))).filter_map(Tin::chu).map(|s| s + "\n").collect() }
     pub fn xem(&self) -> Vec<&str> { self.0.iter().filter_map(|t| if let Tin::Xem(s) = t { Some(s.as_str()) } else { None }).collect() }
     pub fn nguon(&self) -> Vec<(Viec, &str)> { self.0.iter().filter_map(|t| if let Tin::Nguon(v, s) = t { Some((*v, s.trim_end_matches('.'))) } else { None }).collect() }
     /// Da dung toi nguon trong file chua

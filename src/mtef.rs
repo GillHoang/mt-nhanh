@@ -62,14 +62,14 @@ fn ngoac(c: char) -> Option<Muc> {
     if "([{⟨⌊⌈".contains(c) { Some(Muc::Mo(c)) } else if ")]}⟩⌋⌉".contains(c) { Some(Muc::Dong(c)) } else { None }
 }
 
+fn le(c: char) -> B { ch(0x82, c as u16, c as u8, 0, &[]) }
+// dung le: ⟨ ‖ co khuon mot ben; ⌊ ⌈ khong co (MathType sap), lay hinh goc ngoac vuong cua Euclid Symbol
+fn goc(c: char) -> Option<B> { match c { '⌊' => Some(ch(0x86, 0xf8f0, 0xeb, 0, &[])), '⌋' => Some(ch(0x86, 0xf8fb, 0xfb, 0, &[])), '⌈' => Some(ch(0x86, 0xf8ee, 0xe9, 0, &[])), '⌉' => Some(ch(0x86, 0xf8f9, 0xf9, 0, &[])), _ => None } }
+fn mo_le(o: char, b: B) -> B { if let Some(k) = goc(o) { [k, b].concat() } else { match NGOAC.iter().find(|x| x.0 == o) { Some(x) => tm(x.2, 1, &[dong(&b), fc(x.3)].concat()), None => [le(o), b].concat() } } }
+fn dong_le(b: B, c: char) -> B { if let Some(k) = goc(c) { [b, k].concat() } else { match NGOAC.iter().find(|x| x.1 == c) { Some(x) => tm(x.2, 2, &[dong(&b), fc(x.4)].concat()), None => [b, le(c)].concat() } } }
 /// Cap ngoac khop thanh khuon ngoac tu co gian; ngoac le giu thanh ky tu
 fn ghep(v: Vec<Muc>) -> B {
     let mut st: Vec<(Option<char>, B)> = vec![(None, vec![])];
-    let le = |c: char| ch(0x82, c as u16, c as u8, 0, &[]);
-    // dung le: ⟨ ‖ co khuon mot ben; ⌊ ⌈ khong co (MathType sap), lay hinh goc ngoac vuong cua Euclid Symbol
-    let goc = |c: char| match c { '⌊' => Some(ch(0x86, 0xf8f0, 0xeb, 0, &[])), '⌋' => Some(ch(0x86, 0xf8fb, 0xfb, 0, &[])), '⌈' => Some(ch(0x86, 0xf8ee, 0xe9, 0, &[])), '⌉' => Some(ch(0x86, 0xf8f9, 0xf9, 0, &[])), _ => None };
-    let mo_le = |o: char, b: B| if let Some(k) = goc(o) { [k, b].concat() } else { match NGOAC.iter().find(|x| x.0 == o) { Some(x) => tm(x.2, 1, &[dong(&b), fc(x.3)].concat()), None => [le(o), b].concat() } };
-    let dong_le = |b: B, c: char| if let Some(k) = goc(c) { [b, k].concat() } else { match NGOAC.iter().find(|x| x.1 == c) { Some(x) => tm(x.2, 2, &[dong(&b), fc(x.4)].concat()), None => [b, le(c)].concat() } };
     for m in v {
         match m {
             Muc::B(b) => st.last_mut().unwrap().1.extend(b),
@@ -207,7 +207,7 @@ pub fn tieng_viet(c: char) -> bool { matches!(c, '\u{100}'..='\u{24f}' | '\u{1e0
 fn bang(h: &[Vec<B>]) -> B { bang_ke(h, &[], &[]) }
 /// ngang, doc: duong ke nam truoc hang / cot thu may
 fn bang_ke(h: &[Vec<B>], ngang: &[usize], doc: &[usize]) -> B {
-    let (n, m) = (h.len(), h.iter().map(|r| r.len()).max().unwrap_or(1));
+    let (n, m) = (h.len(), h.iter().map(Vec::len).max().unwrap_or(1));
     let vien = |k: usize, v: &[usize]| { let mut o = vec![0u8; (2 * (k + 1) + 7) / 8]; for &x in v { if x <= k { o[x / 4] |= 1 << (2 * (x % 4)) } } o };
     let mut b = [vec![5, 0, 1, 0, 1, n as u8, m as u8], vien(n, ngang), vien(m, doc)].concat();
     for r in h { for j in 0..m { match r.get(j) { Some(x) => b.extend(dong(x)), None => b.extend(NUL) } } }
@@ -240,7 +240,7 @@ fn do_dai(t: &str) -> String {
     let cap = v.len() % 2 == 0 && v.chunks(2).all(|c| {
         let trong = &t[c[0] + 1..c[1]]; let mut sau = 0; let phay = trong.chars().any(|x| { match x { '(' | '{' | '[' => sau += 1, ')' | '}' | ']' => sau -= 1, _ => {} } sau == 0 && matches!(x, ',' | ';') });
         let (truoc, sau) = (t[..c[0]].trim_end().chars().last(), t[c[1] + 1..].trim_start().chars().next());
-        !trong.trim().is_empty() && !phay && !(truoc.is_some_and(|x| x.is_alphanumeric()) && sau.is_some_and(|x| x.is_alphanumeric()))
+        !trong.trim().is_empty() && !phay && !(truoc.is_some_and(char::is_alphanumeric) && sau.is_some_and(char::is_alphanumeric))
     });
     if cap { for (k, &i) in v.iter().enumerate() { t.replace_range(i..i + 1, if k % 2 == 0 { "\u{2}" } else { "\u{3}" }) } } else { t = t.replace(RIENG, "\\parallel ") }
     if t.matches(MO).count() == t.matches(DONG).count() { t.replace(MO, "\\chuan{").replace(DONG, "}") } else { t.replace([MO, DONG], "\\parallel ") }
@@ -255,8 +255,8 @@ fn moi_truong(t: &str) -> R<String> {
         let mut th = t[b..e].trim().to_string(); if th.ends_with("\\\\") { th.truncate(th.len() - 2) }
         if ten.starts_with("align") || ten.starts_with("gather") || ten.starts_with("eqn") || ten == "split" || ten.starts_with("multline") { th = th.replace('&', "") }
         let (truoc, sau) = (&t[..a], &t[e + dongs.len()..]);
-        let sr = sau.trim_start().strip_prefix("\\right").map(|x| x.trim_start());
-        let bo = |m: &str| truoc.trim_end().strip_suffix(m).map(|x| x.trim_end()).and_then(|x| x.strip_suffix("\\left")).map(|x| x.to_string());
+        let sr = sau.trim_start().strip_prefix("\\right").map(str::trim_start);
+        let bo = |m: &str| truoc.trim_end().strip_suffix(m).map(str::trim_end).and_then(|x| x.strip_suffix("\\left")).map(ToString::to_string);
         if ten.starts_with("equation") && !xuong_dong(&th) { t = format!("{truoc}{th}{sau}"); continue; }
         t = match (sr.and_then(|x| x.strip_prefix('.')), bo("\\{"), bo("[")) {
             (Some(s), Some(p), _) => format!("{p}\\he{{{th}}}{s}"),
@@ -342,7 +342,7 @@ const QUA_SAU: &str = "công thức lồng nhau quá nhiều tầng";
 fn mot(cu: &mut Option<B>, moi: B, ten: &str) -> R<()> { if cu.is_some() { return Err(format!("hai {ten} liền nhau")); } *cu = Some(moi); Ok(()) }
 struct Tex { k: Vec<String>, i: usize, b: Bo, sau: usize }
 impl Tex {
-    fn peek(&self) -> Option<&str> { self.k.get(self.i).map(|x| x.as_str()) }
+    fn peek(&self) -> Option<&str> { self.k.get(self.i).map(String::as_str) }
     fn la(&self, x: &str) -> bool { self.peek() == Some(x) }
     fn trong(&mut self) { while self.peek().is_some_and(|x| x.trim().is_empty()) { self.i += 1 } }
     fn lay(&mut self) -> R<String> { self.i += 1; self.k.get(self.i - 1).cloned().ok_or("thiếu phần cuối".into()) }
@@ -356,7 +356,7 @@ impl Tex {
         let m = self.atom()?; Ok(ghep(vec![m]))
     }
     /// Doi so khong ngoac cua \\frac, \\binom chi la mot chu so: \\frac12
-    fn doi_so(&mut self) -> R<B> { self.trong(); if let Some(x) = self.peek().filter(|x| x.len() > 1 && x.as_bytes()[0].is_ascii_digit()).map(|x| x.to_string()) { self.k[self.i] = x[..1].into(); self.k.insert(self.i + 1, x[1..].into()) } self.grp() }
+    fn doi_so(&mut self) -> R<B> { self.trong(); if let Some(x) = self.peek().filter(|x| x.len() > 1 && x.as_bytes()[0].is_ascii_digit()).map(ToString::to_string) { self.k[self.i] = x[..1].into(); self.k.insert(self.i + 1, x[1..].into()) } self.grp() }
     /// Chu tho cua {ABC} hay cua mot chu dung ngay sau lenh
     fn mot_ten(&mut self) -> R<String> { self.trong(); if self.la("{") { self.tho() } else { self.lay() } }
     /// Ten ham co dieu kien viet ngay duoi: lim, max, sup
@@ -366,7 +366,12 @@ impl Tex {
         self.trong();
         if self.lay()? != "{" { return Err("thiếu {".into()); }
         let (mut o, mut sau) = (String::new(), 0);
-        loop { let x = self.lay()?; if x == "{" { sau += 1; continue; } if x == "}" { if sau == 0 { return Ok(o); } sau -= 1; continue; } o += &x; }
+        loop {
+            let x = self.lay()?;
+            if x == "{" { sau += 1; continue; }
+            if x == "}" { if sau == 0 { return Ok(o); } sau -= 1; continue; }
+            o += &x;
+        }
     }
     fn rows(&mut self) -> R<Vec<Vec<B>>> { Ok(self.rows_ke()?.0) }
     /// Cac hang, va cac duong ke ngang \hline
@@ -377,12 +382,12 @@ impl Tex {
         loop {
             if h.last().unwrap().is_empty() { loop { let s = self.i; self.trong(); if self.la("\\hline") { self.i += 1; ke.push(h.len() - 1) } else { self.i = s; break } } }
             let c = self.seq(&["\\\\", "}", "&"])?; h.last_mut().unwrap().push(c);
-            match self.lay()?.as_str() { "}" => { if h.len() > 1 && ke.contains(&(h.len() - 1)) && h.last().unwrap().iter().all(|x| x.is_empty()) { h.pop(); } return Ok((h, ke)) } "&" => {} _ => h.push(vec![]) }
+            match self.lay()?.as_str() { "}" => { if h.len() > 1 && ke.contains(&(h.len() - 1)) && h.last().unwrap().iter().all(Vec::is_empty) { h.pop(); } return Ok((h, ke)) } "&" => {} _ => h.push(vec![]) }
         }
     }
     fn seq(&mut self, het: &[&str]) -> R<B> {
         let mut o = vec![]; let mau = self.b.dang;
-        while let Some(truoc) = self.peek().map(|x| x.to_string()) {
+        while let Some(truoc) = self.peek().map(ToString::to_string) {
             if het.contains(&truoc.as_str()) { break; }
             let mut a = self.atom()?; let mut n = 0u8;
             while self.la("'") || self.la("’") { self.i += 1; n += 1 }

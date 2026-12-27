@@ -81,51 +81,67 @@ fn net(k: usize, ng: bool, o: u8) -> Option<Vec<Vec<(i32, i32)>>> {
 }
 /// Doi chu font rieng trong anh. Palatino Linotype, bang ma Viet 1258, cho chu trong $...$; duong net cho chu go thang (font manh, may khac khong co)
 pub fn sua_anh(b: Vec<u8>) -> Vec<u8> { if con_font(&b) { doi(&b).unwrap_or(b) } else { b } }
+fn u2(d: &[u8], i: usize) -> Option<u16> { d.get(i..i + 2).map(|x| u16::from_le_bytes([x[0], x[1]])) }
+type Vat = Option<Option<(usize, i32, bool)>>;        // None trong, Some(Some(font rieng nao, co, nghieng)) la font
+struct DoiCtx { ob: Vec<Option<Vat>>, dang: Option<(usize, i32, bool)>, cho: (i32, i32), mau: [u8; 4], can: u16, o: Vec<Vec<u8>>, them_vat: u16 }
+fn doi_font(d: &mut Vec<u8>) -> Option<Vat> {
+    let v = la_font(d);
+    if let Some(k) = v { d.truncate(18); if k < MONG { d[13] = 163; d.extend(b"Palatino Linotype\0") } else { d.extend(b"Euclid\0") } d.resize(50, 0) }
+    let co = -(u2(d, 0)? as i16 as i32);
+    Some(Some(v.map(|k| (k, co, d[10] != 0))))
+}
+impl DoiCtx {
+    fn ghi(&mut self, f: u16, d: &[u16]) { let mut r = (d.len() as u32 + 3).to_le_bytes().to_vec(); r.extend(f.to_le_bytes()); for x in d { r.extend(x.to_le_bytes()) } self.o.push(r); }
+    fn chu_mong(&mut self, d: &[u8]) -> Option<()> {
+        let (k, co, ng) = self.dang?; let (n, c6) = (u2(d, 4)? as usize, u2(d, 6)?); let p = if c6 & 6 != 0 { 16 } else { 8 }; let q = p + n + n % 2;
+        if self.can != 0x19 || co <= 0 { return None; }       // MathType luon viet tai cho dang dung, theo chan chu
+        let trong = |ob: &Vec<Option<Vat>>, bo: Option<usize>| (0..).find(|i| Some(*i) != bo && ob.get(*i).is_none_or(Option::is_none)).unwrap();
+        let but = trong(&self.ob, None); let son = trong(&self.ob, Some(but));
+        self.ghi(0x1e, &[]); self.ghi(0x2fa, &[5, 0, 0, 0, 0]); self.ghi(0x2fc, &[0, u16::from_le_bytes([self.mau[0], self.mau[1]]), self.mau[2] as u16, 0]); self.ghi(0x12d, &[but as u16]); self.ghi(0x12d, &[son as u16]); self.ghi(0x106, &[2]);
+        for i in 0..n {
+            let tl = |x: i32| (x * co + 1024).div_euclid(2048);
+            let mut v: Vec<Vec<(i32, i32)>> = net(k, ng, *d.get(p + i)?)?.iter().map(|v| v.iter().map(|&(x, y)| (self.cho.0 + tl(x), self.cho.1 - tl(y))).collect()).collect();
+            for x in &mut v { x.dedup(); if x.len() > 1 && x.first() == x.last() { x.pop(); } }
+            v.retain(|x| x.len() > 2);
+            let mut m = vec![v.len() as u16]; m.extend(v.iter().map(|x| x.len() as u16)); m.extend(v.iter().flatten().flat_map(|&(x, y)| [x as i16 as u16, y as i16 as u16])); self.ghi(0x538, &m);
+            self.cho.0 += u2(d, q + 2 * i)? as i16 as i32;
+        }
+        self.ghi(0x127, &[u16::MAX]); self.ghi(0x1f0, &[but as u16]); self.ghi(0x1f0, &[son as u16]); self.ghi(0x214, &[self.cho.1 as i16 as u16, self.cho.0 as i16 as u16]); self.them_vat = 2;
+        Some(())
+    }
+    fn chu_thuong(&mut self, d: &mut Vec<u8>) -> Option<()> {
+        let (n, co) = (u2(d, 4)? as usize, u2(d, 6)?); let p = if co & 6 != 0 { 16 } else { 8 }; let q = p + n + n % 2;
+        let (mut s, mut dx) = (vec![], vec![]);
+        for i in 0..n {
+            let c = *d.get(p + i)?; let m = BANG.iter().find(|x| Some(x.1) == self.dang.map(|x| x.0) && x.2 == c).map_or(vec![c], |x| x.3.to_vec());
+            dx.extend(d.get(q + 2 * i..q + 2 * i + 2)?); dx.extend(vec![0; 2 * (m.len() - 1)]); s.extend(m);
+        }
+        let mut m = d[..4].to_vec(); m.extend((s.len() as u16).to_le_bytes()); m.extend(&d[6..p]); if s.len() % 2 == 1 { s.push(0) } m.extend(s); m.extend(dx); *d = m;
+        Some(())
+    }
+}
 fn doi(b: &[u8]) -> Option<Vec<u8>> {
-    let u = |d: &[u8], i: usize| d.get(i..i + 2).map(|x| u16::from_le_bytes([x[0], x[1]]));
-    let mut ob: Vec<Option<Option<Option<(usize, i32, bool)>>>> = vec![]; let mut dang = None; let (mut cho, mut mau, mut can) = ((0i32, 0i32), [0u8; 4], 0u16); let mut o: Vec<Vec<u8>> = vec![]; let mut them_vat = 0;       // o vat the: None trong, Some(Some(font rieng nao, co, nghieng)) la font
+    let mut c = DoiCtx { ob: vec![], dang: None, cho: (0, 0), mau: [0; 4], can: 0, o: vec![], them_vat: 0 };
     for (f, d) in lenh(b)? {
-        let mut d = d.to_vec(); let mut them = None;
+        let mut d = d.to_vec(); let mut them: Option<Vat> = None;
         match f {
-            0x2fb => { let v = la_font(&d);
-                if let Some(k) = v { d.truncate(18); if k < MONG { d[13] = 163; d.extend(b"Palatino Linotype\0") } else { d.extend(b"Euclid\0") } d.resize(50, 0) }
-                let co = -(u(&d, 0)? as i16 as i32); them = Some(Some(v.map(|k| (k, co, d[10] != 0)))) }
+            0x2fb => them = Some(doi_font(&mut d)?),
             0x2fa | 0x2fc | 0xf7 | 0x1f9 | 0x142 | 0x6ff => them = Some(None),
-            0x12d => if let Some(Some(v)) = ob.get(u(&d, 0)? as usize)? { dang = *v },
-            0x1f0 => *ob.get_mut(u(&d, 0)? as usize)? = None,
-            0x12e => can = u(&d, 0)?,
-            0x209 => mau.copy_from_slice(d.get(..4)?),
-            0x214 => cho = (u(&d, 2)? as i16 as i32, u(&d, 0)? as i16 as i32),
-            0x521 if dang.is_some() => return None,
-            0xa32 if dang.is_some_and(|(k, ..)| k >= MONG) => {
-                let (k, co, ng) = dang?; let (n, c6) = (u(&d, 4)? as usize, u(&d, 6)?); let p = if c6 & 6 != 0 { 16 } else { 8 }; let q = p + n + n % 2; if can != 0x19 || co <= 0 { return None; }       // MathType luon viet tai cho dang dung, theo chan chu
-                let mut ghi = |f: u16, d: &[u16]| { let mut r = (d.len() as u32 + 3).to_le_bytes().to_vec(); r.extend(f.to_le_bytes()); for x in d { r.extend(x.to_le_bytes()) } o.push(r) };
-                let trong = |ob: &Vec<Option<_>>, bo: Option<usize>| (0..).find(|i| Some(*i) != bo && ob.get(*i).is_none_or(Option::is_none)).unwrap(); let but = trong(&ob, None); let son = trong(&ob, Some(but));
-                ghi(0x1e, &[]); ghi(0x2fa, &[5, 0, 0, 0, 0]); ghi(0x2fc, &[0, u16::from_le_bytes([mau[0], mau[1]]), mau[2] as u16, 0]); ghi(0x12d, &[but as u16]); ghi(0x12d, &[son as u16]); ghi(0x106, &[2]);
-                for i in 0..n {
-                    let tl = |x: i32| (x * co + 1024).div_euclid(2048); let mut v: Vec<Vec<(i32, i32)>> = net(k, ng, *d.get(p + i)?)?.iter().map(|v| v.iter().map(|&(x, y)| (cho.0 + tl(x), cho.1 - tl(y))).collect()).collect();
-                    for x in &mut v { x.dedup(); if x.len() > 1 && x.first() == x.last() { x.pop(); } } v.retain(|x| x.len() > 2);
-                    let mut m = vec![v.len() as u16]; m.extend(v.iter().map(|x| x.len() as u16)); m.extend(v.iter().flatten().flat_map(|&(x, y)| [x as i16 as u16, y as i16 as u16])); ghi(0x538, &m);
-                    cho.0 += u(&d, q + 2 * i)? as i16 as i32;
-                }
-                ghi(0x127, &[u16::MAX]); ghi(0x1f0, &[but as u16]); ghi(0x1f0, &[son as u16]); ghi(0x214, &[cho.1 as i16 as u16, cho.0 as i16 as u16]); them_vat = 2; continue;
-            }
-            0xa32 if dang.is_some() => {
-                let (n, co) = (u(&d, 4)? as usize, u(&d, 6)?); let p = if co & 6 != 0 { 16 } else { 8 }; let q = p + n + n % 2;
-                let (mut s, mut dx) = (vec![], vec![]);
-                for i in 0..n {
-                    let c = *d.get(p + i)?; let m = BANG.iter().find(|x| Some(x.1) == dang.map(|x| x.0) && x.2 == c).map_or(vec![c], |x| x.3.to_vec());
-                    dx.extend(d.get(q + 2 * i..q + 2 * i + 2)?); dx.extend(vec![0; 2 * (m.len() - 1)]); s.extend(m);
-                }
-                let mut m = d[..4].to_vec(); m.extend((s.len() as u16).to_le_bytes()); m.extend(&d[6..p]); if s.len() % 2 == 1 { s.push(0) } m.extend(s); m.extend(dx); d = m;
-            }
+            0x12d => if let Some(Some(v)) = c.ob.get(u2(&d, 0)? as usize)? { c.dang = *v },
+            0x1f0 => *c.ob.get_mut(u2(&d, 0)? as usize)? = None,
+            0x12e => c.can = u2(&d, 0)?,
+            0x209 => c.mau.copy_from_slice(d.get(..4)?),
+            0x214 => c.cho = (u2(&d, 2)? as i16 as i32, u2(&d, 0)? as i16 as i32),
+            0x521 if c.dang.is_some() => return None,
+            0xa32 if c.dang.is_some_and(|(k, ..)| k >= MONG) => { c.chu_mong(&d)?; continue; }
+            0xa32 if c.dang.is_some() => { c.chu_thuong(&mut d)?; }
             _ => {}
         }
-        if let Some(t) = them { match ob.iter().position(|x| x.is_none()) { Some(i) => ob[i] = Some(t), None => ob.push(Some(t)) } }
-        let mut r = ((d.len() / 2 + 3) as u32).to_le_bytes().to_vec(); r.extend(f.to_le_bytes()); r.extend(d); o.push(r);
+        if let Some(t) = them { match c.ob.iter().position(Option::is_none) { Some(i) => c.ob[i] = Some(t), None => c.ob.push(Some(t)) } }
+        let mut r = ((d.len() / 2 + 3) as u32).to_le_bytes().to_vec(); r.extend(f.to_le_bytes()); r.extend(d); c.o.push(r);
     }
-    let mut h = b[..40].to_vec(); let vat = u(b, 32)? + them_vat; h[32..34].copy_from_slice(&vat.to_le_bytes()); let tong = o.iter().map(|x| x.len()).sum::<usize>() / 2 + 9; let lon = o.iter().map(|x| x.len() / 2).max()?;
-    h[28..32].copy_from_slice(&(tong as u32).to_le_bytes()); h[34..38].copy_from_slice(&(lon as u32).to_le_bytes()); h.extend(o.concat()); Some(h)
+    let mut h = b[..40].to_vec(); let vat = u2(b, 32)? + c.them_vat; h[32..34].copy_from_slice(&vat.to_le_bytes()); let tong = c.o.iter().map(Vec::len).sum::<usize>() / 2 + 9; let lon = c.o.iter().map(|x| x.len() / 2).max()?;
+    h[28..32].copy_from_slice(&(tong as u32).to_le_bytes()); h[34..38].copy_from_slice(&(lon as u32).to_le_bytes()); h.extend(c.o.concat()); Some(h)
 }
 
 // ---------------------------------------------------------------- cai font cho rieng nguoi dung

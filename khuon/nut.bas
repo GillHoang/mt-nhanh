@@ -1,4 +1,4 @@
-Attribute VB_Name = "MTNhanh"
+Attribute VB_Name = "MTNhanh" ' NOSONAR
 Option Explicit
 #If VBA7 Then
 Private Declare PtrSafe Sub Sleep Lib "kernel32" (ByVal ms As Long)

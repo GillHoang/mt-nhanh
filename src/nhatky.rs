@@ -6,7 +6,10 @@ pub const TEN: &str = "nhatky.txt"; pub const TEN_CU: &str = "nhatky-cu.txt";
 const TOI_DA: u64 = 256 << 10;
 
 /// Ghi them mot dong. Hong thi thoi: nhat ky khong duoc lam hong viec chinh
-pub fn ghi(s: &str) { if cfg!(test) { return; } if let Some(g) = crate::capnhat::cho() { let _ = ghi_vao(&g, TOI_DA, s); } }
+pub fn ghi(s: &str) {
+    if cfg!(test) { return; }
+    if let Some(g) = crate::capnhat::cho() { let _ = ghi_vao(&g, TOI_DA, s); }
+}
 fn ghi_vao(g: &Path, toi_da: u64, s: &str) -> std::io::Result<()> {
     fs::create_dir_all(g)?; let f = g.join(TEN); if fs::metadata(&f).is_ok_and(|m| m.len() > toi_da) { fs::rename(&f, g.join(TEN_CU))?; }
     let mut t: SYSTEMTIME = unsafe { std::mem::zeroed() }; unsafe { GetLocalTime(&mut t) }

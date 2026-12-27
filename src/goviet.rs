@@ -107,7 +107,11 @@ unsafe extern "system" fn xu_ly(h: HWND, m: u32, a: WPARAM, b: LPARAM) -> LRESUL
         }
         // MathType doc toi day moi dua chu: biet chac no da xu ly het phim lui dung truoc
         // Luc nay no dung doi, chua dan: doc kieu chu o day moi dung. Doc som hon thi vuong phim lui, menu bao Math thoang qua
-        WM_RENDERFORMAT => { if let Some(k) = kieu(GetMenu(GetForegroundWindow())) { KIEU.store(k, SeqCst); } if let Some(d) = can_dan(CHU.load(SeqCst)).and_then(|c| cong_thuc(c, nghieng(KIEU.load(SeqCst)))) { SetClipboardData(a as u32, khoi(&d)); } SetEvent(DA_LAY.load(SeqCst) as HANDLE); 0 }
+        WM_RENDERFORMAT => {
+            if let Some(k) = kieu(GetMenu(GetForegroundWindow())) { KIEU.store(k, SeqCst); }
+            if let Some(d) = can_dan(CHU.load(SeqCst)).and_then(|c| cong_thuc(c, nghieng(KIEU.load(SeqCst)))) { SetClipboardData(a as u32, khoi(&d)); }
+            SetEvent(DA_LAY.load(SeqCst) as HANDLE); 0
+        }
         // nguoi dung chep thu khac trong MathType: do moi la thu can giu
         WM_CLIPBOARDUPDATE => { if GetClipboardOwner() != h { DA_THAY.store(false, SeqCst); if DANG_MT.load(SeqCst) { cat(h); } } 0 }
         M_XONG => { if !DANG_DAN.load(SeqCst) { doi_cua_so(GetForegroundWindow()) } 0 }
@@ -147,7 +151,14 @@ impl Han {
     /// Duoc cho toi da n ms, nhung khong qua han chung
     fn con(&self, n: u32) -> u32 { n.min(self.ms.saturating_sub(self.dau.elapsed().as_millis() as u32)) }
     /// Cho toi khi f dung. Dem theo dong ho: Sleep(1) co may ngu toi 16 ms
-    fn doi(&self, n: u32, f: impl Fn() -> bool) -> bool { let t = Han::moi(self.con(n)); loop { if f() { return true; } if t.con(1) == 0 { return false; } unsafe { Sleep(1) } } }
+    fn doi(&self, n: u32, f: impl Fn() -> bool) -> bool {
+        let t = Han::moi(self.con(n));
+        loop {
+            if f() { return true; }
+            if t.con(1) == 0 { return false; }
+            unsafe { Sleep(1) }
+        }
+    }
 }
 /// Dan mot chu, cho MathType lay xong moi ve. Dang trong moc phim nen phim go tiep phai doi, thu tu khong the dao
 unsafe fn dan(mt: HWND, c: char, k0: u32) -> bool {
@@ -174,28 +185,38 @@ unsafe fn dan(mt: HWND, c: char, k0: u32) -> bool {
     else { CUA_MT.store(mt as isize, SeqCst); LUC_CHO.store(GetTickCount(), SeqCst); CHO_KIEU.store(k, SeqCst); PostMessageW(h, M_KIEU, 0, 0); }       // het gio, hay MathType dang ban va se dan sau: cua so an cho tiep, ngoai moc phim
     true
 }
+unsafe fn xu_ly_phim(k: &KBDLLHOOKSTRUCT, a: WPARAM) -> LRESULT {
+    // Phim do minh gui thi khong chuyen tiep cho Unikey: thay Ctrl+V la no quen tu dang go, "lo6c5" ra "loc5" (chu o mu) vi khong bo dau nguoc lai duoc
+    if k.dwExtraInfo == DAU { return 0; }
+    let xuong = a as u32 == WM_KEYDOWN || a as u32 == WM_SYSKEYDOWN;
+    if !la_mt(GetForegroundWindow()) { return -1; }
+    // Unikey xoa chu cu bang phim lui roi moi gui chu moi. MathType dang xoa thi menu bao Math thoang qua, nen phai nho kieu tu truoc phim lui dau tien
+    let (doc, luc) = (|| match CHO_KIEU.load(SeqCst) { 0 => kieu(GetMenu(GetForegroundWindow())).unwrap_or(0), k => k }, LUC_LUI.load(SeqCst)); let lui = luc != 0 && k.time.wrapping_sub(luc) < 300;
+    if xuong && k.vkCode == VK_BACK as u32 { if !lui { KIEU_LUI.store(doc(), SeqCst); } LUC_LUI.store(k.time.max(1), SeqCst); }
+    else if xuong { LUC_LUI.store(0, SeqCst); }
+    if k.vkCode != VK_PACKET as u32 { return -1; }
+    let Some(c) = can_dan(k.scanCode) else { return -1 };
+    if !xuong { return 1; }
+    DANG_DAN.store(true, SeqCst); let x = dan(GetForegroundWindow(), c, if lui { KIEU_LUI.load(SeqCst) } else { doc() }); DANG_DAN.store(false, SeqCst); PostMessageW(CUA.load(SeqCst) as HWND, M_XONG, 0, 0); if x { 1 } else { -1 }
+}
 unsafe extern "system" fn moc(n: i32, a: WPARAM, b: LPARAM) -> LRESULT {
     if n == HC_ACTION as i32 {
         let k = &*(b as *const KBDLLHOOKSTRUCT);
-        // Phim do minh gui thi khong chuyen tiep cho Unikey: thay Ctrl+V la no quen tu dang go, "lo6c5" ra "loc5" (chu o mu) vi khong bo dau nguoc lai duoc
-        if k.dwExtraInfo == DAU { return 0; }
-        let xuong = a as u32 == WM_KEYDOWN || a as u32 == WM_SYSKEYDOWN;
-        if la_mt(GetForegroundWindow()) {
-            // Unikey xoa chu cu bang phim lui roi moi gui chu moi. MathType dang xoa thi menu bao Math thoang qua, nen phai nho kieu tu truoc phim lui dau tien
-            let (doc, luc) = (|| match CHO_KIEU.load(SeqCst) { 0 => kieu(GetMenu(GetForegroundWindow())).unwrap_or(0), k => k }, LUC_LUI.load(SeqCst)); let lui = luc != 0 && k.time.wrapping_sub(luc) < 300;
-            if xuong && k.vkCode == VK_BACK as u32 { if !lui { KIEU_LUI.store(doc(), SeqCst); } LUC_LUI.store(k.time.max(1), SeqCst); }
-            else if xuong { LUC_LUI.store(0, SeqCst); }
-            if k.vkCode == VK_PACKET as u32 { if let Some(c) = can_dan(k.scanCode) {
-                if !xuong { return 1; }
-                DANG_DAN.store(true, SeqCst); let x = dan(GetForegroundWindow(), c, if lui { KIEU_LUI.load(SeqCst) } else { doc() }); DANG_DAN.store(false, SeqCst); PostMessageW(CUA.load(SeqCst) as HWND, M_XONG, 0, 0); if x { return 1; }
-            } }
-        }
+        let r = xu_ly_phim(k, a);
+        if r != -1 { return r; }
     }
     CallNextHookEx(null_mut(), n, a, b)
 }
 unsafe fn luong_moc() {
     let mut m: MSG = std::mem::zeroed(); PeekMessageW(&mut m, null_mut(), 0, 0, PM_NOREMOVE); LUONG.store(GetCurrentThreadId(), SeqCst); let mut k: HHOOK = null_mut();
-    while GetMessageW(&mut m, null_mut(), 0, 0) > 0 { if m.message == M_MOC { if !k.is_null() { UnhookWindowsHookEx(k); k = null_mut() } if m.wParam != 0 { k = SetWindowsHookExW(WH_KEYBOARD_LL, Some(moc), GetModuleHandleW(null()), 0); if k.is_null() { crate::nhatky::ghi(&format!("gõ Việt: không đặt được móc phím, mã {}", GetLastError())) } } } }
+    while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
+        if m.message != M_MOC { continue; }
+        if !k.is_null() { UnhookWindowsHookEx(k); k = null_mut() }
+        if m.wParam != 0 {
+            k = SetWindowsHookExW(WH_KEYBOARD_LL, Some(moc), GetModuleHandleW(null()), 0);
+            if k.is_null() { crate::nhatky::ghi(&format!("gõ Việt: không đặt được móc phím, mã {}", GetLastError())) }
+        }
+    }
 }
 
 pub fn chay() -> i32 {

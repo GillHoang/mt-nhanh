@@ -6,7 +6,11 @@ use windows_sys::Win32::{Foundation::*, Graphics::{Gdi::*, GdiPlus::*}, UI::{Acc
 /// Ban debug: TDE_DPI=144 de xem thu cua so o 150% ma khong phai doi man hinh
 fn dpi() -> i32 {
     static D: OnceLock<i32> = OnceLock::new();
-    *D.get_or_init(|| { #[cfg(debug_assertions)] if let Some(d) = std::env::var("TDE_DPI").ok().and_then(|x| x.parse().ok()) { return d; } unsafe { GetDpiForSystem() as i32 } })
+    *D.get_or_init(|| {
+        #[cfg(debug_assertions)]
+        if let Some(d) = std::env::var("TDE_DPI").ok().and_then(|x| x.parse().ok()) { return d; }
+        unsafe { GetDpiForSystem() as i32 }
+    })
 }
 pub fn px(x: i32) -> i32 { x * dpi() / 96 }
 /// Nguoc lai cua px
@@ -69,11 +73,20 @@ impl But {
         for (a, b, g) in [(x, y, 180.0), (x2 - d, y, 270.0), (x2 - d, y2 - d, 0.0), (x, y2 - d, 90.0)] { GdipAddPathArc(p, a, b, d, d, g, 90.0); } GdipClosePathFigure(p); p
     }
     /// Hinh chu nhat bo goc, to dac
-    pub fn the(&self, r: &RECT, bk: i32, c: COLORREF) { if self.0.is_null() { return; } unsafe { let p = Self::duong(r, bk, 0.0); let mut b = std::ptr::null_mut(); GdipCreateSolidFill(argb(c), &mut b); GdipFillPath(self.0, b as _, p); GdipDeleteBrush(b as _); GdipDeletePath(p); } }
+    pub fn the(&self, r: &RECT, bk: i32, c: COLORREF) {
+        if self.0.is_null() { return; }
+        unsafe { let p = Self::duong(r, bk, 0.0); let mut b = std::ptr::null_mut(); GdipCreateSolidFill(argb(c), &mut b); GdipFillPath(self.0, b as _, p); GdipDeleteBrush(b as _); GdipDeletePath(p); }
+    }
     /// Vien bo goc, nam gon trong r
-    pub fn vien(&self, r: &RECT, bk: i32, c: COLORREF, day: i32) { if self.0.is_null() { return; } unsafe { let p = Self::duong(r, bk, day as f32 / 2.0); let mut b = std::ptr::null_mut(); GdipCreatePen1(argb(c), day as f32, UnitPixel, &mut b); GdipDrawPath(self.0, b, p); GdipDeletePen(b); GdipDeletePath(p); } }
+    pub fn vien(&self, r: &RECT, bk: i32, c: COLORREF, day: i32) {
+        if self.0.is_null() { return; }
+        unsafe { let p = Self::duong(r, bk, day as f32 / 2.0); let mut b = std::ptr::null_mut(); GdipCreatePen1(argb(c), day as f32, UnitPixel, &mut b); GdipDrawPath(self.0, b, p); GdipDeletePen(b); GdipDeletePath(p); }
+    }
     /// Net gay khuc qua cac diem
-    pub fn net(&self, v: &[(f32, f32)], c: COLORREF, day: f32) { if self.0.is_null() { return; } unsafe { let mut b = std::ptr::null_mut(); GdipCreatePen1(argb(c), day, UnitPixel, &mut b); GdipSetPenLineCap197819(b, LineCapRound, LineCapRound, DashCapRound); for k in v.windows(2) { GdipDrawLine(self.0, b, k[0].0, k[0].1, k[1].0, k[1].1); } GdipDeletePen(b); } }
+    pub fn net(&self, v: &[(f32, f32)], c: COLORREF, day: f32) {
+        if self.0.is_null() { return; }
+        unsafe { let mut b = std::ptr::null_mut(); GdipCreatePen1(argb(c), day, UnitPixel, &mut b); GdipSetPenLineCap197819(b, LineCapRound, LineCapRound, DashCapRound); for k in v.windows(2) { GdipDrawLine(self.0, b, k[0].0, k[0].1, k[1].0, k[1].1); } GdipDeletePen(b); }
+    }
     /// Dau trong vong tron: 0 xong, 1 can xem, 2 loi
     pub fn dau(&self, x: i32, y: i32, co: i32, loai: u8, c: COLORREF) {
         let r = RECT { left: x, top: y, right: x + co, bottom: y + co }; self.the(&r, co, c); let t = mau(M::TrenChinh); let k = co as f32; let d = |a: f32, b: f32| (x as f32 + a * k, y as f32 + b * k); let day = k * 0.12;
@@ -117,6 +130,22 @@ pub struct BoCuc { /// hinh luc giac canh ten; ca logo khi chua co file
     pub ds: V, pub keo: V, pub ct: V, /// the tuy chon: hai cong tac, roi phan go nguon
     pub tuy: V, pub fm: V, pub mau: [V; 3], pub nc: V, pub nl: V, pub ng: V, pub th: V, pub chan: V, pub sua: V }
 pub const DONG: i32 = 64; pub const NUT_CAO: i32 = 40;
+fn xep_tuy(b: &mut BoCuc, k: &Co, r: i32, l: i32, d: i32, thap: bool) -> i32 {
+    let dc = if !thap { 58 } else if k.form && k.nguon { 36 } else { 42 };
+    let ng = if !k.nguon { 0 } else if thap { 64 } else { 72 };
+    let ch = if !k.form { 0 } else if thap { 34 } else { 42 };
+    let le = if thap { 4 } else { 6 };
+    let t = 2 * dc + ch + ng + 2 * le;
+    b.tuy = v(l, d - t, r, t); b.fm = v(l + 6, d - t + le, r - 12, dc); b.nc = v(l + 6, d - t + le + dc + ch, r - 12, dc);
+    if k.form { let o = (r - 36 - 2 * 8) / 3; b.mau = [0, 1, 2].map(|i| v(l + 18 + i * (o + 8), d - t + le + dc + if thap { 2 } else { 4 }, o, if thap { 30 } else { 34 })) }
+    if k.nguon { let y = d - t + le + 2 * dc + ch; let x = if thap { 22 } else { 26 }; let rong = r + 2 * l; b.nl = v(l + 18, y + 2, r - 36, 20); b.ng = v(l + 18, y + x, r - 36 - 124, 38); b.th = v(rong - l - 18 - 114, y + x + 1, 114, 36); }
+    t
+}
+fn xep_trong(b: &mut BoCuc, k: &Co, rong: i32, y: i32, con: i32, l: i32) {
+    if k.file != 0 { return; }
+    let y = if con >= 230 { let y = y + (con - 190) / 2; b.logo_to = v((rong - logo_rong(88, true)) / 2, y, logo_rong(88, true), 88); y + 88 + 30 } else { y + (con - 72).max(0) / 2 };
+    let hep = con < 72; b.keo = v(l + 10, y, rong - 2 * l - 20, if hep { 20 } else { 24 }); b.them = v(rong / 2 - 70, y + if hep { 20 } else { 32 }, 140, NUT_CAO);
+}
 /// Xep cho. Man hinh thap thi moi phan mong di, danh sach nhan phan con lai
 pub fn bo_cuc(rong: i32, cao: i32, k: &Co) -> BoCuc {
     let mut b = BoCuc::default(); const L: i32 = 20; const HO: i32 = 10; let r = rong - 2 * L; let thap = cao < 540; let mut y = if thap { 8 } else { 14 };
@@ -124,30 +153,37 @@ pub fn bo_cuc(rong: i32, cao: i32, k: &Co) -> BoCuc {
     if k.moi { b.moi = v(L, y, r, 48); b.moi_chu = v(L + 18, y + 14, r - 210, 20); b.cn = v(rong - L - 8 - 170, y + 6, 170, 36); y += 48 + HO }
     let sc = if thap { 46 } else { 52 }; let mut d = cao - if thap { 8 } else { 14 }; b.sua = v(rong - L - 190, d - sc, 190, sc); b.chan = v(L + 4, d - sc / 2 - 10, r - 206, 20); d -= sc + if thap { 8 } else { 14 };
     // man hinh thap ma dang xem chi tiet: the tuy chon tam nhuong cho
-    let tuy = !k.word && !(thap && k.chi_tiet > 0); if tuy {
-        let dc = if !thap { 58 } else if k.form && k.nguon { 36 } else { 42 }; let ng = if !k.nguon { 0 } else if thap { 64 } else { 72 }; let ch = if !k.form { 0 } else if thap { 34 } else { 42 }; let le = if thap { 4 } else { 6 }; let t = 2 * dc + ch + ng + 2 * le; b.tuy = v(L, d - t, r, t); b.fm = v(L + 6, d - t + le, r - 12, dc); b.nc = v(L + 6, d - t + le + dc + ch, r - 12, dc);
-        if k.form { let o = (r - 36 - 2 * 8) / 3; b.mau = [0, 1, 2].map(|i| v(L + 18 + i * (o + 8), d - t + le + dc + if thap { 2 } else { 4 }, o, if thap { 30 } else { 34 })) }
-        if k.nguon { let y = d - t + le + 2 * dc + ch; let x = if thap { 22 } else { 26 }; b.nl = v(L + 18, y + 2, r - 36, 20); b.ng = v(L + 18, y + x, r - 36 - 124, 38); b.th = v(rong - L - 18 - 114, y + x + 1, 114, 36); }
-        d -= t + HO;
-    }
+    let tuy = !k.word && !(thap && k.chi_tiet > 0);
+    if tuy { d -= xep_tuy(&mut b, k, r, L, d, thap) + HO; }
     if k.chi_tiet > 0 { let c = (k.chi_tiet * 18 + 24).min((d - y) * 45 / 100).max(56); b.ct = v(L, d - c, r, c); d -= c + HO }
     // the danh sach chi cao vua du; con du cho thi hien cau moi keo them file
     let can = k.file as i32 * DONG + 12; let con = d - y; let c = if k.file == 0 { con } else { can.min(con) }; b.ds = v(L, y, r, c); if k.file > 0 && !k.word && con - c >= 28 { b.keo = v(L, y + c + 6, r, 20) }
-    if k.file == 0 { let y = if con >= 230 { let y = y + (con - 190) / 2; b.logo_to = v((rong - logo_rong(88, true)) / 2, y, logo_rong(88, true), 88); y + 88 + 30 } else { y + (con - 72).max(0) / 2 }; let hep = con < 72; b.keo = v(L + 10, y, r - 20, if hep { 20 } else { 24 }); b.them = v(rong / 2 - 70, y + if hep { 20 } else { 32 }, 140, NUT_CAO) }
+    xep_trong(&mut b, k, rong, y, con, L);
     b
 }
 
 #[cfg(test)]
 mod thu {
     use super::*;
+    fn kiem_bo_cuc(w: i32, h: i32, k: Co) {
+        let b = bo_cuc(w, h, &k); let ten = format!("{w}x{h} {k:?} {b:?}");
+        let to: Vec<V> = [b.moi, b.ds, b.ct, b.tuy, b.sua].into_iter().filter(V::co).collect();
+        for x in to.windows(2) { assert!(x[0].y + x[0].c <= x[1].y, "{ten}") }
+        assert!(b.tom.y + b.tom.c <= to[0].y, "{ten}"); assert!(b.ds.c >= 60, "{ten}");
+        for x in [b.logo, b.logo_to, b.tua, b.tom, b.them, b.ba, b.moi, b.moi_chu, b.cn, b.ds, b.keo, b.ct, b.tuy, b.fm, b.mau[0], b.mau[1], b.mau[2], b.nc, b.nl, b.ng, b.th, b.chan, b.sua] { assert!(x.x >= 0 && x.y >= 0 && x.c >= 0 && x.x + x.r <= w && x.y + x.c <= h, "{x:?} {ten}") }
+        for (a, c) in [(b.ng, b.th), (b.chan, b.sua), (b.moi_chu, b.cn), (b.them, b.ba)] { if a.co() && c.co() && a.y < c.y + c.c && c.y < a.y + a.c { assert!(a.x + a.r <= c.x, "{a:?} {c:?} {ten}") } }
+        let tuy = !k.word && !(h < 540 && k.chi_tiet > 0); assert_eq!(b.tuy.co(), tuy);
+        for m in b.mau { assert_eq!(m.co(), k.form && tuy); if m.co() { assert!(m.y >= b.fm.y + b.fm.c && m.y + m.c <= b.nc.y && m.r >= 150, "{ten}") } }
+        if b.ng.co() { assert!(b.ng.y >= b.nl.y + b.nl.c && b.ng.y + b.ng.c <= b.tuy.y + b.tuy.c, "{ten}") }
+        assert_eq!(b.ng.co(), k.nguon && tuy); assert!(b.logo.x + b.logo.r <= b.tua.x && b.logo.y + b.logo.c <= to[0].y && b.tua.x + b.tua.r <= if k.file > 0 { b.them.x } else { b.ba.x }, "{ten}");
+        assert_eq!(b.logo_to.co(), k.file == 0 && b.ds.c >= 230);
+        if k.file == 0 { assert!(!b.logo_to.co() || b.logo_to.y >= b.ds.y && b.logo_to.y + b.logo_to.c <= b.keo.y, "{ten}"); assert!(b.keo.y >= b.ds.y && b.keo.y + b.keo.c <= b.them.y && b.them.y + b.them.c <= b.ds.y + b.ds.c, "{ten}") }
+        assert_eq!(b.ct.co(), k.chi_tiet > 0);
+    }
     /// Man hinh thap nhat (640 x 480 tru vien) toi co mo dau: khong gi de len nhau, khong gi ra ngoai, danh sach con it nhat gan mot dong
     #[test] fn bo_cuc_du_cho() {
         for (w, h) in [(624, 441), (704, 601), (1300, 900)] { for i in 0..64 { for file in [0, 1, 3, 30] {
-            let k = Co { file, moi: i & 1 > 0, nguon: i & 2 > 0, chi_tiet: if i & 4 > 0 && file > 0 { [1, 40][i / 16 % 2] } else { 0 }, word: i & 8 > 0, form: i & 32 > 0 }; let b = bo_cuc(w, h, &k); let ten = format!("{w}x{h} {k:?} {b:?}");
-            let to: Vec<V> = [b.moi, b.ds, b.ct, b.tuy, b.sua].into_iter().filter(V::co).collect(); for x in to.windows(2) { assert!(x[0].y + x[0].c <= x[1].y, "{ten}") } assert!(b.tom.y + b.tom.c <= to[0].y, "{ten}"); assert!(b.ds.c >= 60, "{ten}");
-            for x in [b.logo, b.logo_to, b.tua, b.tom, b.them, b.ba, b.moi, b.moi_chu, b.cn, b.ds, b.keo, b.ct, b.tuy, b.fm, b.mau[0], b.mau[1], b.mau[2], b.nc, b.nl, b.ng, b.th, b.chan, b.sua] { assert!(x.x >= 0 && x.y >= 0 && x.c >= 0 && x.x + x.r <= w && x.y + x.c <= h, "{x:?} {ten}") }
-            for (a, c) in [(b.ng, b.th), (b.chan, b.sua), (b.moi_chu, b.cn), (b.them, b.ba)] { if a.co() && c.co() && a.y < c.y + c.c && c.y < a.y + a.c { assert!(a.x + a.r <= c.x, "{a:?} {c:?} {ten}") } }
-            let tuy = !k.word && !(h < 540 && k.chi_tiet > 0); assert_eq!(b.tuy.co(), tuy); for m in b.mau { assert_eq!(m.co(), k.form && tuy); if m.co() { assert!(m.y >= b.fm.y + b.fm.c && m.y + m.c <= b.nc.y && m.r >= 150, "{ten}") } } if b.ng.co() { assert!(b.ng.y >= b.nl.y + b.nl.c && b.ng.y + b.ng.c <= b.tuy.y + b.tuy.c, "{ten}") } assert_eq!(b.ng.co(), k.nguon && tuy); assert!(b.logo.x + b.logo.r <= b.tua.x && b.logo.y + b.logo.c <= to[0].y && b.tua.x + b.tua.r <= if file > 0 { b.them.x } else { b.ba.x }, "{ten}"); assert_eq!(b.logo_to.co(), file == 0 && b.ds.c >= 230); if file == 0 { assert!(!b.logo_to.co() || b.logo_to.y >= b.ds.y && b.logo_to.y + b.logo_to.c <= b.keo.y, "{ten}"); assert!(b.keo.y >= b.ds.y && b.keo.y + b.keo.c <= b.them.y && b.them.y + b.them.c <= b.ds.y + b.ds.c, "{ten}") } assert_eq!(b.ct.co(), k.chi_tiet > 0);
+            kiem_bo_cuc(w, h, Co { file, moi: i & 1 > 0, nguon: i & 2 > 0, chi_tiet: if i & 4 > 0 && file > 0 { [1, 40][i / 16 % 2] } else { 0 }, word: i & 8 > 0, form: i & 32 > 0 });
         } } }
     }
     /// Logo va font nhung dung co: file hong thi cua so mat logo hoac roi ve Segoe UI ma khong ai bao

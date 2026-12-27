@@ -6,30 +6,32 @@ fn hop(t: &str) -> bool { t.starts_with("Euclid") || t == "Cambria" || t == "Win
 /// Tra ve (ma da sua hoac None neu khong phai sua, cac ky tu van con font la)
 pub fn sua(m: &[u8]) -> (Option<Vec<u8>>, Vec<char>) { duyet(m).unwrap_or((None, vec![])) }
 
+type SuaFont = Vec<(usize, usize, Vec<u8>)>;
+fn sua_ky(m: &[u8], dau: usize, i: usize, kieu: &[(usize, u8, usize)], font: &[(String, usize, usize)], sua: &mut SuaFont, la: &mut Vec<char>, doi_ten: &mut Vec<(usize, usize, usize)>) -> Option<()> {
+    let o = m[dau + 1]; let vtf = dau + 2 + day(m, dau + 2, o)?; let tf = m[vtf];
+    if tf >= 0x80 { return Some(()); }
+    let ma = if o & 0x20 == 0 { u16_(m, vtf + 1)? as u32 } else { 0 }; let c = char::from_u32(ma).unwrap_or('?');
+    let (f, k, vk) = *kieu.get(0x7f - tf as usize)?; let ten = font.get(f.checked_sub(1)?)?;
+    if hop(&ten.0) { return Some(()); }
+    if c.is_ascii_alphabetic() { sua.push((vtf, vtf + 1, vec![if k & 2 != 0 { 0x83 } else { 0x81 }])) }
+    else if c.is_ascii_digit() { sua.push((vtf, vtf + 1, vec![0x88])) }
+    else if c == ' ' || "()[]{};,.%/!?'".contains(c) { sua.push((vtf, vtf + 1, vec![if c == ' ' { 0x81 } else { 0x82 }])) }
+    else if (c == '∥' || c == '‖') && o & 1 == 0 && ten.1 > 0 { sua.push((dau, i, [2, 0, tf, 0x7c, 0].repeat(2))); doi_ten.push((ten.1, ten.2, vk)) }
+    else { la.push(c) }
+    Some(())
+}
 fn duyet(m: &[u8]) -> Option<(Option<Vec<u8>>, Vec<char>)> {
     if !chuan(m) { return None; }
     let mut font: Vec<(String, usize, usize)> = ["Euclid", "Euclid Symbol", "Courier New", "Times New Roman", "Euclid Extra"].iter().map(|x| (x.to_string(), 0, 0)).collect();
     let mut kieu: Vec<(usize, u8, usize)> = vec![];                        // (font, dam/nghieng, vi tri byte kieu)
-    let mut sua: Vec<(usize, usize, Vec<u8>)> = vec![]; let (mut la, mut doi_ten) = (vec![], vec![]);
+    let mut sua: SuaFont = vec![]; let (mut la, mut doi_ten) = (vec![], vec![]);
     let mut i = PHAN_DAU.len();
     while i < m.len() {
-        let dau = i; let t = m[i]; if t == 0 { i += 1; continue; } if t == 18 { return None; }
+        let dau = i; let t = m[i]; if t == 0 { i += 1; continue; }
+        if t == 18 { return None; }
         i = ban_ghi(m, i)?.0;
         match t {
-            2 => {
-                let o = m[dau + 1]; let vtf = dau + 2 + day(m, dau + 2, o)?; let tf = m[vtf];
-                if tf < 0x80 {
-                    let ma = if o & 0x20 == 0 { u16_(m, vtf + 1)? as u32 } else { 0 }; let c = char::from_u32(ma).unwrap_or('?');
-                    let (f, k, vk) = *kieu.get(0x7f - tf as usize)?; let ten = font.get(f.checked_sub(1)?)?;
-                    if !hop(&ten.0) {
-                        if c.is_ascii_alphabetic() { sua.push((vtf, vtf + 1, vec![if k & 2 != 0 { 0x83 } else { 0x81 }])) }
-                        else if c.is_ascii_digit() { sua.push((vtf, vtf + 1, vec![0x88])) }
-                        else if c == ' ' || "()[]{};,.%/!?'".contains(c) { sua.push((vtf, vtf + 1, vec![if c == ' ' { 0x81 } else { 0x82 }])) }
-                        else if (c == '∥' || c == '‖') && o & 1 == 0 && ten.1 > 0 { sua.push((dau, i, [2, 0, tf, 0x7c, 0].repeat(2))); doi_ten.push((ten.1, ten.2, vk)) }
-                        else { la.push(c) }
-                    }
-                }
-            }
+            2 => sua_ky(m, dau, i, &kieu, &font, &mut sua, &mut la, &mut doi_ten)?,
             8 => kieu.push((so(m, dau + 1)?.0, m[i - 1], i - 1)),
             9 => sua.push((dau, i, vec![])),
             17 => { let a = so(m, dau + 1)?.1; font.push((String::from_utf8_lossy(&m[a..i - 1]).into_owned(), a, i - 1)) }
@@ -39,7 +41,10 @@ fn duyet(m: &[u8]) -> Option<(Option<Vec<u8>>, Vec<char>)> {
     doi_ten.sort(); doi_ten.dedup();
     // font bi doi ten chi duoc phuc vu dau song song, neu con ky tu la khac thi de nguyen va bao
     if !la.is_empty() { return Some((None, la)); }
-    for (a, b, k) in doi_ten { if !sua.iter().any(|x| x.0 == a) { sua.push((a, b, b"Cambria".to_vec())) } if !sua.iter().any(|x| x.0 == k) { sua.push((k, k + 1, vec![2])) } }
+    for (a, b, k) in doi_ten {
+        if !sua.iter().any(|x| x.0 == a) { sua.push((a, b, b"Cambria".to_vec())) }
+        if !sua.iter().any(|x| x.0 == k) { sua.push((k, k + 1, vec![2])) }
+    }
     if sua.is_empty() { return Some((None, la)); }
     sua.sort(); let (mut o, mut j) = (vec![], 0);
     for (a, b, t) in sua { o.extend(&m[j..a]); o.extend(t); j = b; }
