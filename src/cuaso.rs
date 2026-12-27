@@ -82,7 +82,7 @@ unsafe fn chon(h: HWND) -> Option<usize> { let i = SendMessageW(con(h, BANG), LV
 /// File cua nut "Mở trong Word": dong dang chon, danh sach co mot file thi khoi phai chon. File dang sua thi khong
 unsafe fn file_mo(h: HWND, i: Option<usize>) -> Option<PathBuf> { let c = i.or(chon(h)); let d = giu(&DS); c.or((d.len() == 1).then_some(0)).and_then(|i| d.get(i)).filter(|m| m.tt != Tt::Dang).map(|m| m.f.clone()) }
 unsafe fn mo_word(h: HWND, i: Option<usize>) {
-    if XT_DAY_DU.load(SeqCst) { return; }
+    if XT_DANG.load(SeqCst) { hoi(h, "Đang xem trước file. Hãy đợi xong hoặc chọn Dừng xem trước rồi mở file.", MB_ICONINFORMATION); return; }
     let Some(f) = file_mo(h, i) else { return }; if !f.exists() { hoi(h, &format!("Không thấy file này nữa, có thể đã bị xoá hoặc đổi tên:\n{}", f.display()), MB_ICONWARNING); return; }
     let mo = w("open"); let p = f.to_string_lossy(); let ok = |x| x as isize > 32;
     // khong tim thay Word thi mo bang chuong trinh mac dinh
@@ -210,7 +210,7 @@ unsafe fn ve_nen(h: HWND) {
 /// Menu ba cham (dong: None) va menu chuot phai tren mot file
 unsafe fn menu(h: HWND, dong: Option<usize>, x: i32, y: i32, k: u32) {
     let m = CreatePopupMenu(); let them = |i: usize, s: &str, duoc: bool| { AppendMenuW(m, MF_STRING | if duoc { 0 } else { MF_GRAYED }, i, w(s).as_ptr()); }; let ke = || { AppendMenuW(m, MF_SEPARATOR, 0, null()); };
-    let mo_duoc = file_mo(h, None).is_some() && !XT_DAY_DU.load(SeqCst); let xt_duoc = !CHAY.load(SeqCst) && !XT_DANG.load(SeqCst); let form_bat = FORM.load(SeqCst);
+    let mo_duoc = file_mo(h, None).is_some() && !XT_DANG.load(SeqCst) && !XT_DAY_DU.load(SeqCst); let xt_duoc = !CHAY.load(SeqCst) && !XT_DANG.load(SeqCst); let form_bat = FORM.load(SeqCst);
     let (sl, co, ht, tm, xt_row) = { let d = giu(&DS); let muc = dong.and_then(|i| d.get(i));
         let ht = muc.is_some_and(|m| !CHAY.load(SeqCst) && !XT_DANG.load(SeqCst) && m.tt != Tt::Dang && !crate::taicho::ds_sao_luu(&m.f).is_empty());
         let tm = muc.is_some_and(|m| crate::taicho::thu_muc(&m.f).is_dir());
@@ -281,18 +281,23 @@ fn them(h: HWND, v: Vec<PathBuf>) {
 }
 
 /// bat: cong tac "Ghi nguồn đề", tat thi khong dung toi nguon trong file; nguon: go trong cua so chinh; da: nguon chinh app da ghi vao file lan truoc, go khac di thi doi dung nguon do
-fn nguon_lenh(bat: bool, nguon: &str, da: Option<&str>) -> Vec<String> {
-    let s = |x: &str| x.to_string(); if let Some((t, cu)) = &*giu(&NGUON_WORD) { let mut v = vec![s("--chi-nguon"), s("--nguon"), t.clone()]; if !cu.is_empty() { v.push(s("--doi-nguon")); v.push(cu.clone()) } return v; }
+fn nguon_lenh_voi(bat: bool, nguon: &str, da: Option<&str>, chi: bool) -> Vec<String> {
+    let s = |x: &str| x.to_string(); if let Some((t, cu)) = &*giu(&NGUON_WORD) {
+        let mut v = vec![]; if chi { v.push(s("--chi-nguon")); } v.push(s("--nguon")); v.push(t.clone());
+        if !cu.is_empty() { v.push(s("--doi-nguon")); v.push(cu.clone()) } return v;
+    }
     if !bat { return vec![]; }
     match da { Some(x) if x != nguon => vec![s("--nguon"), s(nguon), s("--doi-nguon"), s(x)], _ if nguon.is_empty() => vec![], _ => vec![s("--nguon"), s(nguon)] }
 }
+fn nguon_lenh(bat: bool, nguon: &str, da: Option<&str>) -> Vec<String> { nguon_lenh_voi(bat, nguon, da, true) }
+fn nguon_xem_lenh(bat: bool, nguon: &str, da: Option<&str>) -> Vec<String> { nguon_lenh_voi(bat, nguon, da, false) }
 /// Dong dang chon, hoac dong duy nhat
 unsafe fn dong_chon(h: HWND) -> Option<usize> { chon(h).or_else(|| (giu(&DS).len() == 1).then_some(0)) }
 fn tham_xem_truoc(day_du: bool, mau: Option<Mau>, nguon: &str, da: Option<&str>) -> Vec<String> {
     let mut v = vec!["--xem-truoc".to_string(), "--json".to_string()];
     if day_du { if let Some(m) = mau { v.push("--format".into()); v.push(m.ma().into()); } }
     else if THEO.load(SeqCst) { v.push("--theo".into()); }
-    v.extend(nguon_lenh(NGUON_BAT.load(SeqCst), nguon, da)); v
+    v.extend(nguon_xem_lenh(NGUON_BAT.load(SeqCst), nguon, da)); v
 }
 /// Xoa file tam cua tien trinh xem truoc bi dung (ten theo pid, khong dong den tien trinh khac)
 fn don_tam_xem_truoc(pid: u32) {
@@ -511,10 +516,10 @@ unsafe fn hoan_tac_gan(h: HWND) {
     let Some(i) = dong_chon(h) else { return };
     let (f, duoc) = { let d = giu(&DS); match d.get(i) { Some(m) => (m.f.clone(), !CHAY.load(SeqCst) && !XT_DANG.load(SeqCst) && m.tt != Tt::Dang), None => return } };
     if !duoc { return; }
-    huy_xem_truoc();
     let ten = f.file_name().unwrap_or_default().to_string_lossy().to_string();
     match crate::taicho::hoan_tac(&f, None) {
         Ok(ban) => {
+            huy_xem_truoc();
             { let mut d = giu(&DS); if let Some(m) = d.get_mut(i) { m.tt = Tt::Cho; m.chu = format!("Đã hoàn tác bản sao lưu {}", ban.file_name().unwrap_or_default().to_string_lossy()); m.kq = KetQua::default(); m.sl = None; m.da = None; } }
             crate::nhatky::ghi(&format!("hoàn tác {ten}: xong (bản {})", ban.file_name().unwrap_or_default().to_string_lossy()));
             ve(h);
@@ -840,6 +845,16 @@ mod thu {
         assert_eq!(nguon_lenh(true, "A", None), ["--nguon", "A"]); assert_eq!(nguon_lenh(true, "", Some("A")), ["--nguon", "", "--doi-nguon", "A"]); assert!(nguon_lenh(true, "", None).is_empty());
         let m = |tt, ng: &str, da: Option<&str>| Muc { f: "a".into(), tt, chu: String::new(), kq: KetQua::default(), sl: None, ng: ng.into(), tich: true, da: da.map(Into::into) }; let mut d = [m(Tt::Xong, "A", None), m(Tt::Xong, "A", Some("A")), m(Tt::Xong, "", None), m(Tt::Loi, "A", None), m(Tt::Xong, "", Some("A"))];
         cho_ghi_nguon(&mut d); assert!(d[0].tt == Tt::Cho && d[1].tt == Tt::Xong && d[2].tt == Tt::Xong && d[3].tt == Tt::Loi && d[4].tt == Tt::Xong);
+        *giu(&NGUON_WORD) = Some(("T".to_string(), "C".to_string()));
+        assert_eq!(nguon_lenh(true, "A", None), ["--chi-nguon", "--nguon", "T", "--doi-nguon", "C"]);
+        assert_eq!(nguon_xem_lenh(true, "A", None), ["--nguon", "T", "--doi-nguon", "C"]);
+        *giu(&NGUON_WORD) = Some(("T".to_string(), String::new())); assert_eq!(nguon_xem_lenh(false, "", None), ["--nguon", "T"]); *giu(&NGUON_WORD) = None;
+    }
+    #[test] fn don_tam_xem_truoc_theo_pid() {
+        let pid = u32::MAX; let t = std::env::temp_dir(); let (f1, f2, khac) = (t.join(format!("mtn_form_{pid}.docx")), t.join(format!("mtn_dot_{pid}.txt")), t.join(format!("mtn_form_{}.docx", pid - 1)));
+        let _ = std::fs::write(&f1, b"x"); let _ = std::fs::write(&f2, b"x"); let _ = std::fs::write(&khac, b"x");
+        don_tam_xem_truoc(pid); assert!(!f1.exists() && !f2.exists() && khac.exists());
+        let _ = std::fs::remove_file(&khac);
     }
     #[test] fn bam_trung_vung() { assert_eq!([vung(20, 660, true), vung(20, 660, false), vung(44, 660, true), vung(525, 660, true), vung(526, 660, true), vung(649, 660, false), vung(650, 660, false)], [Vung::Tich, Vung::Dong, Vung::Dong, Vung::Dong, Vung::Nut, Vung::Nut, Vung::Dong]) }
     #[test] fn tom_tat_cho_chan_doan() {

@@ -158,7 +158,7 @@ pub fn noi_dung(env: &Env, log: &str, ten_file: Option<&str>) -> String {
     let sach = |x: &str| lam_sach(x, &env.thay, ten_file);
     let hang = { let h = sach(&env.hang_doi); if h.is_empty() { "không có".into() } else { h } };
     let co = |b: bool| if b { "có" } else { "không" };
-    let sap = if env.sap.is_empty() { "không có" } else { env.sap.as_str() };
+    let sap = if env.sap.is_empty() { "không có".into() } else { sach(&env.sap) };
     format!(
         "TDE Tools v{} — chẩn đoán lỗi\nTạo lúc: {}\nMáy: {}\nWord: {}\nMathType: {}\nFont tiếng Việt cho MathType: chữ thường {}, chữ mạnh {}\nBộ nhớ đệm: {}\nThư mục dữ liệu: {}\nHàng đợi: {}\nLần sập gần nhất: {}\n\n--- Nhật ký ({} dòng cuối, đã lọc {} dòng) ---\n{}\n--- Hết ---\nGhi chú: file này không chứa nội dung đề hay công thức; đường dẫn tài khoản đã được thay bằng tên chung.\n",
         crate::caidat::BAN, env.thoi_gian, sach(&env.windows), sach(&env.word), sach(&env.mathtype), co(env.co_font), co(env.co_mong), sach(&env.cache), sach(&env.du_lieu), hang, sap, nhat_ky.lines().count(), bo, nhat_ky

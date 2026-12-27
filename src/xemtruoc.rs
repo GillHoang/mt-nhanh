@@ -54,7 +54,8 @@ fn canh_nguon(f: &Path, ng: &Option<(String, nguon::Che)>, ten: Option<&str>, ro
 }
 fn nguon_tu_bao(f: &Path, ng: &Option<(String, nguon::Che)>, ten: Option<&str>, ro: bool, k: &nguon::Bao) -> (Option<NguonKq>, Vec<String>) {
     let co = ng.is_some() || k.moi + k.thay > 0;
-    let xoa = ng.is_some() && ten == Some(""); let doi = ng.is_some() && matches!(che(ng), nguon::Che::Cu(_)) && !xoa;
+    let xoa = ng.is_some() && ten == Some("") && k.thay > 0;
+    let doi = ng.is_some() && matches!(che(ng), nguon::Che::Cu(_)) && !xoa && k.thay > 0;
     let se = co.then_some(LamNguonKq { moi: k.moi, giu: k.giu, thay: k.thay, the: k.the, xoa, doi });
     let canh = if ng.is_some() { canh_nguon(f, ng, ten, ro, k) } else { vec![] };
     (Some(NguonKq { chua: k.chua, ke: k.ke.clone(), se_lam: se }), canh)
@@ -115,7 +116,8 @@ fn them_nguon(s: &mut String, v: &Value) {
     let Some(ng) = v["nguon"].as_object() else { return };
     if let Some(se) = ng["se_lam"].as_object() {
         let (moi, thay, giu, chua) = (so(&se["moi"]), so(&se["thay"]), so(&se["giu"]), so(&ng["chua"]));
-        if se["xoa"].as_bool().unwrap_or(false) { s.push_str(&format!("  Nguồn: sẽ xoá nguồn ở {thay} câu, giữ {giu} câu; {chua} câu chưa có nguồn.\n")); }
+        if moi + thay == 0 { s.push_str(&format!("  Nguồn: không thay đổi (giữ {giu} câu; {chua} câu chưa có nguồn).\n")); }
+        else if se["xoa"].as_bool().unwrap_or(false) { s.push_str(&format!("  Nguồn: sẽ xoá nguồn ở {thay} câu, giữ {giu} câu; {chua} câu chưa có nguồn.\n")); }
         else if se["doi"].as_bool().unwrap_or(false) { s.push_str(&format!("  Nguồn: sẽ đổi nguồn ở {thay} câu, giữ {giu} câu; {chua} câu chưa có nguồn.\n")); }
         else { s.push_str(&format!("  Nguồn: sẽ ghi mới {moi} câu, thay/xoá {thay} câu, giữ {giu} câu; {chua} câu chưa có nguồn.\n")); }
     } else if so(&ng["chua"]) > 0 || ng["ke"].as_array().is_some_and(|a| !a.is_empty()) {
@@ -127,11 +129,15 @@ fn them_thay_doi(s: &mut String, v: &Value) {
     let d = &v["dem"]; let sd = so(&v["se_doi"]); let mat = so(&d["mat_ngoac"]);
     let mut phan: Vec<String> = [("tex", "TeX"), ("eq", "Equation Word"), ("cu", "công thức cũ"), ("mt", "MathType khác font")].into_iter().filter_map(|(k, ten)| { let n = so(&d[k]); (n > 0).then(|| format!("{n} {ten}")) }).collect();
     if mat > 0 { phan.push(format!("{mat} ảnh công thức cũ sẽ vẽ lại")); }
-    let chuan = so(&d["san"]).saturating_sub(mat); if chuan > 0 { phan.push(format!("{chuan} đã đúng chuẩn")); }
     if sd > 0 { s.push_str(&format!("  Sẽ đổi {sd} công thức: {}.\n", phan.join(", "))); }
+    let chuan = so(&d["san"]).saturating_sub(mat); if chuan > 0 { s.push_str(&format!("  Số công thức đã đúng chuẩn: {chuan}.\n")); }
     let bang = so(&d["bang"]); if bang > 0 { s.push_str(&format!("  Sẽ đổi {bang} bảng TeX thành bảng Word.\n")); }
     let se_so = so(&d["so"]); if se_so > 0 { s.push_str(&format!("  Sẽ đổi số ở {se_so} tiêu đề phần thành chữ thường.\n")); }
-    if sd == 0 && bang == 0 && se_so == 0 { s.push_str("  Không có gì phải đổi.\n"); }
+    if sd == 0 && bang == 0 && se_so == 0 {
+        let co_nguon = v["nguon"]["se_lam"].as_object().is_some_and(|se| so(&se["moi"]) + so(&se["thay"]) > 0);
+        if v["kieu"].as_str() == Some(KIEU_DAY_DU) { s.push_str("  Không có công thức, bảng TeX hay tiêu đề nào cần đổi.\n"); }
+        else if !co_nguon { s.push_str("  Không có gì phải đổi.\n"); }
+    }
 }
 /// Chuyển kết quả JSON thành chữ để hiện cho người dùng (CLI và ô chi tiết)
 pub fn chu_json(v: &Value) -> String {
@@ -197,7 +203,18 @@ mod thu {
         let truoc = ds(f.parent().unwrap()); let k = xem(&f, false, Some(form::Mau::Sach), &None);
         assert_eq!(k.kieu, KIEU_DAY_DU); assert!(k.loi.is_none(), "{:?}", k.loi); assert_eq!(k.ma, 0, "{:?}", k.canh);
         let ff = k.format.as_ref().unwrap(); assert_eq!((ff.ma.as_str(), ff.dem), ("sach", [0, 0, 0, 1])); assert_eq!(fs::read(&f).unwrap(), goc); assert_eq!(ds(f.parent().unwrap()), truoc);
-        let v = k.json(); assert!(v["format"].is_object()); assert!(chu_json(&v).contains("Format Soạn sách: 1 câu: 0 TN, 0 ĐS, 0 TLN, 1 TL"));
+        let v = k.json(); assert!(v["format"].is_object()); let t = chu_json(&v);
+        assert!(t.contains("Format Soạn sách: 1 câu: 0 TN, 0 ĐS, 0 TLN, 1 TL") && t.contains("Không có công thức, bảng TeX hay tiêu đề nào cần đổi.") && !t.contains("Không có gì phải đổi."), "{t}");
         fs::remove_dir_all(f.parent().unwrap()).unwrap();
+    }
+    #[test] fn tom_tat_khong_mau_thuan_voi_nguon() {
+        let f = file_mau("chi_nguon", "Câu 1: Hỏi"); let ng = Some(("GK2 25-26 A".to_string(), nguon::Che::Moi));
+        let k = xem_nhanh(&f, false, &ng); let t = chu_json(&k.json());
+        assert!(t.contains("sẽ ghi mới 1 câu") && !t.contains("Không có gì phải đổi."), "{t}");
+        let f2 = file_mau("xoa_khong", "Câu 1: (GK2 25-26 A) Hỏi"); let ng2 = Some((String::new(), nguon::Che::Moi));
+        let k = xem_nhanh(&f2, false, &ng2); let se = k.nguon.as_ref().unwrap().se_lam.as_ref().unwrap();
+        assert!(!se.xoa && !se.doi && se.thay == 0); let t = chu_json(&k.json());
+        assert!(t.contains("Nguồn: không thay đổi") && !t.contains("sẽ xoá nguồn"), "{t}");
+        for p in [&f, &f2] { fs::remove_dir_all(p.parent().unwrap()).unwrap(); }
     }
 }
