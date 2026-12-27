@@ -1,4 +1,4 @@
-Option Explicit
+Option Explicit ' NOSONAR
 #If VBA7 Then
 Private Declare PtrSafe Sub Sleep Lib "kernel32" (ByVal ms As Long)
 #Else

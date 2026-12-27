@@ -607,39 +607,43 @@ impl<'a> Om<'a> {
         if let Some(r) = self.nut_ngoac1(i, o, k)? { return Ok(Some(r)); }
         self.nut_ngoac2(i, o, k)
     }
+    fn nut_d(&mut self, i: usize) -> R<B> {
+        let (mo, dg) = (self.pr(i, "m:dPr", "m:begChr"), self.pr(i, "m:dPr", "m:endChr"));
+        let co = |k: &str| self.c.con(i, "m:dPr").and_then(|p| self.c.con(p, k)).is_some_and(|x| self.c.tt(x, "m:val").is_none());
+        let mo = if co("m:begChr") { String::new() } else { mo.unwrap_or("(".into()) }; let dg = if co("m:endChr") { String::new() } else { dg.unwrap_or(")".into()) };
+        let sep = self.pr(i, "m:dPr", "m:sepChr").unwrap_or("|".into());
+        let mut th = vec![];
+        for (n, x) in self.c.n[i].con.clone().into_iter().filter(|&x| self.c.ten(x) == "m:e").enumerate() {
+            if n > 0 { for c in sep.chars() { th.extend(self.b.ky(c).ok_or("dấu ngăn lạ")?) } }
+            th.extend(self.day(x)?);
+        }
+        let b = match (mo.as_str(), dg.as_str()) {
+            ("{", "") => mot_ben('{', &th), ("[", "") => mot_ben('[', &th),
+            ("|", "|") | ("∣", "∣") => tm(4, 3, &[dong(&th), fc(0xec07), fc(0xec08)].concat()),
+            ("|", "") | ("∣", "") => tm(4, 1, &[dong(&th), fc(0xec07)].concat()), ("", "|") | ("", "∣") => tm(4, 2, &[dong(&th), fc(0xec08)].concat()), ("", "}") => tm(2, 2, &[dong(&th), fc(0x7d)].concat()),
+            ("", "") => th,
+            ("‖" | "∥", "‖" | "∥") => tm(5, 3, &[dong(&th), fc(NGOAC[1].3), fc(NGOAC[1].4)].concat()),
+            (a, z) if a.chars().count() <= 1 && z.chars().count() <= 1 => {
+                let kt = |s: &str| s.chars().next(); let mut v = vec![];
+                let dat = |b: &mut Bo, c: Option<char>, v: &mut Vec<Muc>| -> R<()> { if let Some(c) = c { v.push(match ngoac(c) { Some(m) => m, None => Muc::B(b.ky(c).ok_or(format!("ngoặc lạ {c}"))?) }) } Ok(()) };
+                dat(&mut self.b, kt(a), &mut v)?; v.push(Muc::B(th)); dat(&mut self.b, kt(z), &mut v)?;
+                ghep(v)
+            }
+            _ => return Err("ngoặc lạ".into()),
+        };
+        Ok(b)
+    }
+    fn nut_nary(&mut self, i: usize) -> R<B> {
+        let k = self.pr(i, "m:naryPr", "m:chr").and_then(|x| x.chars().next()).unwrap_or('∫');
+        let lo = if self.bat(i, "m:naryPr", "m:subHide") { None } else { Some(self.nho(i, "m:sub")?).filter(|x| !x.is_empty()) };
+        let up = if self.bat(i, "m:naryPr", "m:supHide") { None } else { Some(self.nho(i, "m:sup")?).filter(|x| !x.is_empty()) };
+        let e = self.t(i, "m:e")?;
+        Ok(if matches!(k, '⋃' | '⋂' | '∐') && lo.is_none() && up.is_none() { [self.b.ky(match k { '⋃' => '∪', '⋂' => '∩', _ => k }).unwrap_or_default(), e].concat() } else { self.b.lon(k, lo, up, &e)? })
+    }
     fn nut_ngoac1(&mut self, i: usize, _o: &mut Vec<Muc>, k: &str) -> R<Option<Option<B>>> {
         let b = match k {
-            "m:d" => {
-                let (mo, dg) = (self.pr(i, "m:dPr", "m:begChr"), self.pr(i, "m:dPr", "m:endChr"));
-                let co = |k: &str| self.c.con(i, "m:dPr").and_then(|p| self.c.con(p, k)).is_some_and(|x| self.c.tt(x, "m:val").is_none());
-                let mo = if co("m:begChr") { String::new() } else { mo.unwrap_or("(".into()) }; let dg = if co("m:endChr") { String::new() } else { dg.unwrap_or(")".into()) };
-                let sep = self.pr(i, "m:dPr", "m:sepChr").unwrap_or("|".into());
-                let mut th = vec![];
-                for (n, x) in self.c.n[i].con.clone().into_iter().filter(|&x| self.c.ten(x) == "m:e").enumerate() {
-                    if n > 0 { for c in sep.chars() { th.extend(self.b.ky(c).ok_or("dấu ngăn lạ")?) } }
-                    th.extend(self.day(x)?);
-                }
-                match (mo.as_str(), dg.as_str()) {
-                    ("{", "") => mot_ben('{', &th), ("[", "") => mot_ben('[', &th),
-                    ("|", "|") | ("∣", "∣") => tm(4, 3, &[dong(&th), fc(0xec07), fc(0xec08)].concat()),
-                    ("|", "") | ("∣", "") => tm(4, 1, &[dong(&th), fc(0xec07)].concat()), ("", "|") | ("", "∣") => tm(4, 2, &[dong(&th), fc(0xec08)].concat()), ("", "}") => tm(2, 2, &[dong(&th), fc(0x7d)].concat()),
-                    ("", "") => th,
-                    ("‖" | "∥", "‖" | "∥") => tm(5, 3, &[dong(&th), fc(NGOAC[1].3), fc(NGOAC[1].4)].concat()),
-                    (a, z) if a.chars().count() <= 1 && z.chars().count() <= 1 => {
-                        let kt = |s: &str| s.chars().next(); let mut v = vec![];
-                        let dat = |b: &mut Bo, c: Option<char>, v: &mut Vec<Muc>| -> R<()> { if let Some(c) = c { v.push(match ngoac(c) { Some(m) => m, None => Muc::B(b.ky(c).ok_or(format!("ngoặc lạ {c}"))?) }) } Ok(()) };
-                        dat(&mut self.b, kt(a), &mut v)?; v.push(Muc::B(th)); dat(&mut self.b, kt(z), &mut v)?;
-                        ghep(v)
-                    }
-                    _ => return Err("ngoặc lạ".into()),
-                }
-            }
-            "m:nary" => {
-                let k = self.pr(i, "m:naryPr", "m:chr").and_then(|x| x.chars().next()).unwrap_or('∫');
-                let lo = if self.bat(i, "m:naryPr", "m:subHide") { None } else { Some(self.nho(i, "m:sub")?).filter(|x| !x.is_empty()) };
-                let up = if self.bat(i, "m:naryPr", "m:supHide") { None } else { Some(self.nho(i, "m:sup")?).filter(|x| !x.is_empty()) };
-                let e = self.t(i, "m:e")?; if matches!(k, '⋃' | '⋂' | '∐') && lo.is_none() && up.is_none() { [self.b.ky(match k { '⋃' => '∪', '⋂' => '∩', _ => k }).unwrap_or_default(), e].concat() } else { self.b.lon(k, lo, up, &e)? }
-            }
+            "m:d" => self.nut_d(i)?,
+            "m:nary" => self.nut_nary(i)?,
             "m:func" => {
                 let f = self.c.con(i, "m:fName").map(|x| self.chu(x)).unwrap_or_default();
                 let f = if la_ham(f.trim()) && self.c.con(i, "m:fName").is_some_and(|x| self.c.n[x].con.iter().all(|&y| ["m:r", "m:ctrlPr"].contains(&self.c.ten(y)))) { ham(f.trim()) } else { self.t(i, "m:fName")? };
