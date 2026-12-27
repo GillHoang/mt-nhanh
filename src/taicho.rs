@@ -120,7 +120,7 @@ pub fn hoan_tac(f: &Path, ban: Option<&Path>) -> Result<PathBuf, Loi> {
         Some(p) => {
             if !p.is_file() { return Err(Loi::moi(Ma::Khac, "không thấy bản sao lưu này")); }
             let (Ok(g), Ok(pc)) = (fs::canonicalize(thu_muc(f)), fs::canonicalize(p)) else { return Err("không kiểm được đường dẫn bản sao lưu".into()); };
-            let goc = f.file_stem().unwrap_or_default().to_string_lossy().to_string(); let ten = pc.file_name().and_then(|x| x.to_str()).unwrap_or("");
+            let goc = f.file_stem().unwrap_or_default().to_string_lossy().to_string(); let ten = pc.file_name().and_then(std::ffi::OsStr::to_str).unwrap_or("");
             if pc.parent() != Some(g.as_path()) || luc(&goc, ten).is_none() { return Err("bản sao lưu phải nằm trong thư mục \"Sao lưu MathType\" cạnh file và đúng tên bản sao lưu của file này".into()); }
             p.to_path_buf()
         }
