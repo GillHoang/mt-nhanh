@@ -1,6 +1,6 @@
 //! Cua so nho: them hoac keo file vao, bam Sua. Viec sua chay o tien trinh rieng (chinh file exe nay voi --sua).
 use crate::{form::Mau, giu, gom, ketqua::{KetQua, Tin, Viec}, taicho::w, ve::{self, px, bo_cuc, chu, mau, BoCuc, But, Co, F, M, V}};
-use std::{collections::HashSet, io::{BufRead, BufReader, Read}, os::windows::process::CommandExt, path::{Path, PathBuf}, process::{Child, Command, Stdio}, ptr::null, sync::{atomic::{AtomicBool, AtomicIsize, AtomicU64, AtomicUsize, Ordering::SeqCst}, Mutex}};
+use std::{collections::HashSet, io::{BufRead, BufReader, Read}, os::windows::process::CommandExt, path::{Path, PathBuf}, process::{Child, Command, Stdio}, ptr::null, sync::{atomic::{AtomicBool, AtomicIsize, AtomicU64, AtomicUsize, Ordering::SeqCst}, Condvar, Mutex}, time::{Duration, Instant}};
 use windows_sys::Win32::{Foundation::*, Graphics::{Dwm::{DwmSetWindowAttribute, DWMWA_CAPTION_COLOR}, Gdi::*}, System::LibraryLoader::GetModuleHandleW, UI::{Controls::{Dialogs::*, *}, Input::KeyboardAndMouse::{EnableWindow, GetFocus, IsWindowEnabled, SetFocus, VK_SPACE}, Shell::*, WindowsAndMessaging::*}};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -12,6 +12,12 @@ static CON: Mutex<Option<Child>> = Mutex::new(None);
 static CHAY: AtomicBool = AtomicBool::new(false);
 static DUNG: AtomicBool = AtomicBool::new(false);
 static DONG: AtomicBool = AtomicBool::new(false);
+static TAM_DUNG: AtomicBool = AtomicBool::new(false);
+static WAKE_KHOA: Mutex<()> = Mutex::new(());
+static WAKE: Condvar = Condvar::new();
+static ME_BAT_DAU: Mutex<Option<Instant>> = Mutex::new(None);
+static ME_NGHI_BAT_DAU: Mutex<Option<Instant>> = Mutex::new(None);
+static ME_NGHI_TONG: Mutex<Duration> = Mutex::new(Duration::ZERO);
 static TU_WORD: AtomicBool = AtomicBool::new(false);       // Word goi: tu chay roi tu dong
 /// Word se tu goi --ket-qua sau khi mo lai file, nen dung hien bang ket qua o day
 static SAU: AtomicBool = AtomicBool::new(false);
@@ -43,6 +49,8 @@ const BA: usize = 15; const NC: usize = 16; const TUA: usize = 17; const CHAN: u
 const M1: usize = 40; const M3: usize = 42;
 /// Mục menu không trùng mã điều khiển nào: hoàn tác, mở thư mục sao lưu, xuất chẩn đoán, xem trước
 const HOAN_TAC: usize = 50; const MO_TM: usize = 51; const XUAT_CD: usize = 52; const XT_NHANH: usize = 53; const XT_FULL: usize = 54; const XT_DUNG: usize = 55;
+/// Mục menu cho hàng đợi đang chạy: tạm dừng/tiếp tục và dừng hẳn
+const TAM_DUNG_M: usize = 56; const DUNG_HAN_M: usize = 57;
 const M_VE: u32 = WM_APP + 1; const M_XONG: u32 = WM_APP + 2; const M_MOI: u32 = WM_APP + 3; const M_TAI: u32 = WM_APP + 4; const M_CAI: u32 = WM_APP + 5; const M_THEO: u32 = WM_APP + 6; const M_XT: u32 = WM_APP + 7;
 /// Xem truoc trong tien trinh con: ket qua gan nhat va tien trinh dang chay
 struct XtKq { f: PathBuf, chu: String }
@@ -101,13 +109,31 @@ unsafe fn go_nguon(h: HWND) {
 /// Nut "Chọn tất cả" / "Bỏ chọn"
 unsafe fn tich_het(h: HWND) { { let mut d = giu(&DS); let v = !d.iter().all(|m| m.tich); for m in d.iter_mut() { m.tich = v } } ve(h); if IsWindowEnabled(con(h, NG)) != 0 { SetFocus(con(h, NG)); } }
 
-/// Chu tren nut chinh. n: so file se lam
-fn ten_nut_sua(chay: bool, n: usize) -> String { if chay { "Dừng".into() } else if n > 0 { format!("Sửa {n} file") } else { "Sửa".into() } }
-/// Dong duoi ten chuong trinh. dem: xong, can xem lai, bi loi, dang cho
-fn tom_tat(dem: &[usize; 4], ca: usize, chay: bool, dung: bool) -> String {
+/// Chu tren nut chinh. n: so file se lam; tam_dung: dang chay ma nguoi dung bat tam dung
+fn ten_nut_sua(chay: bool, n: usize, tam_dung: bool) -> String {
+    if chay { if tam_dung { "Tiếp tục".into() } else { "Dừng".into() } } else if n > 0 { format!("Sửa {n} file") } else { "Sửa".into() }
+}
+/// Dong duoi ten chuong trinh. dem: xong, can xem lai, bi loi, dang cho; dang: so file dang chay (0 hoac 1)
+fn tom_tat(dem: &[usize; 4], dang: usize, ca: usize, chay: bool, dung: bool, tam_dung: bool) -> String {
     if ca == 0 { return "Chuẩn hoá công thức về MathType Euclid 12".into() }
+    let done = dem[0] + dem[1] + dem[2];
     if chay && dung { return "Sẽ dừng sau file đang sửa...".into() }
-    let mut s: Vec<String> = if chay { vec!["Đang sửa".into()] } else { vec![] }; for (n, t) in dem.iter().zip(["xong", "cần xem lại", "bị lỗi", "đang chờ sửa"]) { if *n > 0 { s.push(format!("{n} file {t}")) } } s.join(", ")
+    if chay && tam_dung { return if dang > 0 { "Sẽ tạm dừng sau file đang sửa...".into() } else { format!("Đã tạm dừng — xong {done}/{ca} file, còn {} file chờ sửa", dem[3]) } }
+    if !chay && dung && dem[3] > 0 { return format!("Đã dừng — còn {} file chờ sửa", dem[3]) }
+    let mut s: Vec<String> = vec![];
+    if chay { s.push(format!("Đang sửa file {}/{}", (done + usize::from(dang > 0)).min(ca), ca)) }
+    for (n, t) in dem.iter().zip(["xong", "cần xem lại", "bị lỗi", "đang chờ sửa"]) { if *n > 0 { s.push(format!("{n} file {t}")) } }
+    s.join(", ")
+}
+fn danh_thuc() { let _g = giu(&WAKE_KHOA); WAKE.notify_all(); }
+fn cho_phep_chay() {
+    let mut g = giu(&WAKE_KHOA);
+    while TAM_DUNG.load(SeqCst) && !DUNG.load(SeqCst) { g = WAKE.wait(g).unwrap_or_else(std::sync::PoisonError::into_inner); }
+}
+fn thoi_gian_chay() -> Duration {
+    let bat = giu(&ME_BAT_DAU).map_or(Duration::ZERO, |t| t.elapsed());
+    let nghi = *giu(&ME_NGHI_TONG) + giu(&ME_NGHI_BAT_DAU).map_or(Duration::ZERO, |t| t.elapsed());
+    bat.saturating_sub(nghi)
 }
 /// Bat lai cong tac nguon: file da lam xong ma nguon go vao chua duoc ghi thi cho lam lai
 fn cho_ghi_nguon(d: &mut [Muc]) { for m in d.iter_mut().filter(|m| matches!(m.tt, Tt::Xong | Tt::Luu) && !m.ng.is_empty() && crate::nguon::sach(&m.ng) != m.da.as_deref().unwrap_or("")) { m.tt = Tt::Cho; m.chu = "Chờ sửa".into() } }
@@ -218,6 +244,11 @@ unsafe fn menu(h: HWND, dong: Option<usize>, x: i32, y: i32, k: u32) {
         (d.iter().any(|m| m.sl.is_some()), !d.is_empty(), ht, tm, xt) };
     them(MO, "Mở trong Word", mo_duoc);
     if XT_DANG.load(SeqCst) { them(XT_DUNG, "Dừng xem trước", true); }
+    if CHAY.load(SeqCst) && !TU_WORD.load(SeqCst) {
+        let tam = TAM_DUNG.load(SeqCst); let cho = !DUNG.load(SeqCst);
+        them(TAM_DUNG_M, if tam { "Tiếp tục" } else { "Tạm dừng sau file này" }, cho);
+        them(DUNG_HAN_M, "Dừng hẳn", cho); ke();
+    }
     if let Some(i) = dong {
         them(XCT, if CT_DONG.load(SeqCst) == i as isize { "Ẩn chi tiết" } else { "Xem chi tiết" }, true);
         them(SL, "Mở bản sao lưu", sl);
@@ -252,10 +283,11 @@ unsafe fn ve(h: HWND) {
     if doc_o(h, NG) != ng { dat(h, NG, &ng) }
     SendMessageW(con(h, NG), EM_SETCUEBANNER, 1, w(goi).as_ptr() as isize); EnableWindow(con(h, NG), (!chay && n > 0) as i32);
     dat_moi(h, TH, if ca > 0 && n == ca { "Bỏ chọn" } else { "Chọn tất cả" }); EnableWindow(con(h, NC), !chay as i32); EnableWindow(con(h, TH), (!chay && ca > 0) as i32);
-    let (dong, ct, dem) = { let d = giu(&DS); (
+    let (dong, ct, dem, dang) = { let d = giu(&DS); (
         d.iter().map(|m| (m.f.file_name().unwrap_or_default().to_string_lossy().to_string(), crate::nguon::sach(&m.ng), m.chu.clone(), m.tich)).collect::<Vec<_>>(),
         c.and_then(|i| d.get(i)).map(chu_chi_tiet),
-        [Tt::Xong, Tt::Luu, Tt::Loi, Tt::Cho].map(|t| d.iter().filter(|m| m.tt == t).count())) };
+        [Tt::Xong, Tt::Luu, Tt::Loi, Tt::Cho].map(|t| d.iter().filter(|m| m.tt == t).count()),
+        d.iter().filter(|m| m.tt == Tt::Dang).count()) };
     while SendMessageW(b, LVM_GETITEMCOUNT, 0, 0) as usize > dong.len() { SendMessageW(b, LVM_DELETEITEM, dong.len(), 0); }
     for (i, (a, g, t, tich)) in dong.iter().enumerate() { if i >= SendMessageW(b, LVM_GETITEMCOUNT, 0, 0) as usize { o_chu(b, i, 0, a, true) } o_chu(b, i, 0, a, false); o_chu(b, i, 1, if g.is_empty() { "" } else { g }, false); o_chu(b, i, 2, t, false);
         let (moi, cu) = ((*tich as u32 + 1) << 12, SendMessageW(b, LVM_GETITEMSTATE, i, LVIS_STATEIMAGEMASK as isize) as u32); if moi != cu { let mut k: LVITEMW = std::mem::zeroed(); k.stateMask = LVIS_STATEIMAGEMASK; k.state = moi; SendMessageW(b, LVM_SETITEMSTATE, i, &k as *const _ as isize); } }
@@ -263,7 +295,9 @@ unsafe fn ve(h: HWND) {
     InvalidateRect(b, null(), 0);
     let ct = ct.unwrap_or_default().replace("\r\n", "\n").replace('\n', "\r\n");
     let mut cu = vec![0u16; 1 << 16]; let n = GetWindowTextW(con(h, CT), cu.as_mut_ptr(), cu.len() as i32) as usize; if String::from_utf16_lossy(&cu[..n]) != ct { dat(h, CT, &ct); cuon_ct(h) }
-    dat_moi(h, TT, &tom_tat(&dem, dong.len(), chay, DUNG.load(SeqCst))); dat_moi(h, SUA, &ten_nut_sua(chay, dem[2] + dem[3])); dat_moi(h, KEO, if dong.is_empty() { "Kéo file Word (.docx) hoặc thư mục vào đây" } else { "Kéo thêm file Word hoặc cả thư mục vào đây" });
+    let tam = TAM_DUNG.load(SeqCst);
+    dat_moi(h, TT, &tom_tat(&dem, dang, dong.len(), chay, DUNG.load(SeqCst), tam)); dat_moi(h, SUA, &ten_nut_sua(chay, dem[2] + dem[3], tam)); dat_moi(h, KEO, if dong.is_empty() { "Kéo file Word (.docx) hoặc thư mục vào đây" } else { "Kéo thêm file Word hoặc cả thư mục vào đây" });
+    EnableWindow(con(h, FM), !chay as i32); for i in M1..=M3 { EnableWindow(con(h, i), !chay as i32); }
     EnableWindow(con(h, SUA), if chay { !DUNG.load(SeqCst) } else { dem[2] + dem[3] > 0 && !XT_DAY_DU.load(SeqCst) } as i32); xep(h, false);
 }
 
@@ -383,25 +417,45 @@ fn chay_mot(h: isize, k: usize, f: &Path) -> Result<i32, String> {
     for l in BufReader::new(o).split(b'\n') {
         let Ok(l) = l else { break }; let l = String::from_utf8_lossy(&l); if l.trim().is_empty() { continue; } let t = Tin::doc(&l);
         { let mut d = giu(&DS); let m = &mut d[k]; match &t {
-            Tin::Tien(s) => m.chu = s.clone(),
+            Tin::Tien(s) => m.chu = s.clone(), Tin::TienDo { xong, tong } => m.chu = format!("Đang sửa: {xong}/{tong} công thức"),
             Tin::SaoLuu(p) => { m.sl.get_or_insert(p.into()); }
             Tin::Nguon(Viec::Ghi | Viec::Doi, s) => { m.da = Some(nguon.clone()); m.chu = s.clone() } Tin::Nguon(Viec::Xoa, s) => { m.da = None; m.chu = s.clone() }
             Tin::Chinh(s) | Tin::KhongGi(s) => m.chu = s.clone(), _ => {} }
-            if !matches!(t, Tin::Tien(_)) { m.kq.0.push(t) } }
+            if !matches!(t, Tin::Tien(_) | Tin::TienDo { .. }) { m.kq.0.push(t) } }
         unsafe { PostMessageW(h as HWND, M_VE, 0, 0); }
     }
     let mut c = giu(&CON).take().ok_or("đã dừng")?; Ok(c.wait().map_err(|e| e.to_string())?.code().unwrap_or(-1))
 }
+unsafe fn tam_dung_gan(h: HWND) {
+    if CHAY.load(SeqCst) && !TAM_DUNG.swap(true, SeqCst) { *giu(&ME_NGHI_BAT_DAU) = Some(Instant::now()); ve(h); }
+}
+unsafe fn tiep_tuc(h: HWND) {
+    if CHAY.load(SeqCst) && TAM_DUNG.swap(false, SeqCst) {
+        if let Some(t) = giu(&ME_NGHI_BAT_DAU).take() { let mut g = giu(&ME_NGHI_TONG); *g += t.elapsed(); }
+        danh_thuc(); ve(h);
+    }
+}
+unsafe fn dung_han(h: HWND) {
+    if CHAY.load(SeqCst) {
+        TAM_DUNG.store(false, SeqCst); DUNG.store(true, SeqCst);
+        if let Some(t) = giu(&ME_NGHI_BAT_DAU).take() { let mut g = giu(&ME_NGHI_TONG); *g += t.elapsed(); }
+        danh_thuc(); ve(h);
+    }
+}
 fn bat_dau(h: HWND) {
     if CHAY.swap(true, SeqCst) { return; }
     unsafe { huy_xem_truoc(); }
-    DUNG.store(false, SeqCst); for m in giu(&DS).iter_mut().filter(|m| m.tt == Tt::Loi) { m.tt = Tt::Cho; m.chu = "Chờ sửa".into() }
+    DUNG.store(false, SeqCst); TAM_DUNG.store(false, SeqCst); DONG.store(false, SeqCst);
+    *giu(&ME_BAT_DAU) = Some(Instant::now()); *giu(&ME_NGHI_BAT_DAU) = None; *giu(&ME_NGHI_TONG) = Duration::ZERO;
+    for m in giu(&DS).iter_mut().filter(|m| m.tt == Tt::Loi) { m.tt = Tt::Cho; m.chu = "Chờ sửa".into() }
     unsafe { ve(h) } let h = h as isize;
     std::thread::spawn(move || { lam_het(h, chay_mot); CHAY.store(false, SeqCst); unsafe { PostMessageW(h as HWND, M_XONG, 0, 0); } });
 }
-/// Lam lan luot tung file dang cho
+/// Lam lan luot tung file dang cho; tam dung chi co hieu luc giua cac file
 fn lam_het(h: isize, chay: impl Fn(isize, usize, &Path) -> Result<i32, String>) {
-    while !DUNG.load(SeqCst) {
+    loop {
+        cho_phep_chay();
+        if DUNG.load(SeqCst) { break; }
         let Some((k, f)) = ({ let mut d = giu(&DS); d.iter_mut().enumerate().find(|(_, m)| m.tt == Tt::Cho).map(|(k, m)| { m.tt = Tt::Dang; m.chu = "Đang đọc file...".into(); m.kq = KetQua::default(); m.sl = None; (k, m.f.clone()) }) }) else { break };
         unsafe { PostMessageW(h as HWND, M_VE, 0, 0); }
         let r = crate::an_toan(|| chay(h, k, &f)); if r.is_err() { if let Some(mut c) = giu(&CON).take() { let _ = c.kill(); let _ = c.wait(); } }
@@ -484,6 +538,7 @@ unsafe fn tao_cua_so(h: HWND) -> LRESULT {
     SendMessageW(con(h, FM), BM_SETCHECK, FORM.load(SeqCst) as usize, 0); SendMessageW(con(h, M1 + MAU.load(SeqCst)), BM_SETCHECK, 1, 0); DragAcceptFiles(h, 1); ve(h); 0
 }
 unsafe fn chon_mau(h: HWND, i: usize) {
+    if CHAY.load(SeqCst) { return; }
     if MAU.swap(i - M1, SeqCst) != i - M1 {
         for m in giu(&DS).iter_mut().filter(|m| matches!(m.tt, Tt::Xong | Tt::Luu)) { m.tt = Tt::Cho; m.chu = "Chờ sửa".into() }
         huy_xem_truoc(); ve(h)
@@ -565,8 +620,8 @@ unsafe fn bao_chan_doan(h: HWND, mo_fb_sau: bool) {
 }
 unsafe fn lenh(h: HWND, a: WPARAM) -> LRESULT {
     match a & 0xffff {
-        FM => { FORM.store(SendMessageW(con(h, FM), BM_GETCHECK, 0, 0) == 1, SeqCst); huy_xem_truoc(); xep(h, false); ve(h) }
-        i @ M1..=M3 if SendMessageW(con(h, i), BM_GETCHECK, 0, 0) == 1 => chon_mau(h, i),
+        FM if !CHAY.load(SeqCst) => { FORM.store(SendMessageW(con(h, FM), BM_GETCHECK, 0, 0) == 1, SeqCst); huy_xem_truoc(); xep(h, false); ve(h) }
+        i @ M1..=M3 if !CHAY.load(SeqCst) && SendMessageW(con(h, i), BM_GETCHECK, 0, 0) == 1 => chon_mau(h, i),
         NC => bat_nguon(h),
         NG => lenh_ng(h, a),
         THEM => mo_file(h), MO => mo_word(h, None), TH => tich_het(h), CN => tai_moi(h), BL => bao_chan_doan(h, true), XCT => if let Some(i) = chon(h) { doi_chi_tiet(h, i as isize) },
@@ -582,9 +637,12 @@ unsafe fn lenh(h: HWND, a: WPARAM) -> LRESULT {
         XT_NHANH => { if let Some(i) = dong_chon(h) { bat_xem_truoc(h, i, false, false); } }
         XT_FULL => { if let Some(i) = dong_chon(h) { bat_xem_truoc(h, i, true, false); } }
         XT_DUNG => { huy_xem_truoc(); ve(h); }
+        TAM_DUNG_M if CHAY.load(SeqCst) => if TAM_DUNG.load(SeqCst) { tiep_tuc(h) } else { tam_dung_gan(h); },
+        DUNG_HAN_M => dung_han(h),
         SUA if DANG_TAI.load(SeqCst) || XT_DAY_DU.load(SeqCst) => {}
-        SUA if !CHAY.load(SeqCst) && phai_moi() => hoi_moi(h),
-        SUA => if CHAY.load(SeqCst) { DUNG.store(true, SeqCst); ve(h) } else { bat_dau(h) },
+        SUA if CHAY.load(SeqCst) => if TAM_DUNG.load(SeqCst) { tiep_tuc(h) } else { DUNG.store(true, SeqCst); ve(h); },
+        SUA if phai_moi() => hoi_moi(h),
+        SUA => bat_dau(h),
         _ => {}
     }
     0
@@ -652,9 +710,24 @@ unsafe fn khi_cai(h: HWND) -> LRESULT {
         None => {}
     } 0
 }
+/// Tổng kết mẻ từ DS tại lúc xong: (tiêu đề, nội dung, có file cần xem/lỗi, có lỗi)
+fn ket_thuc_me(d: &[Muc], giay: f64) -> (String, String, bool, bool) {
+    let dem = |t: Tt| d.iter().filter(|m| m.tt == t).count();
+    let xong: Vec<&Muc> = d.iter().filter(|m| m.tt == Tt::Xong).collect();
+    let khong_gi = xong.iter().filter(|m| m.kq.khong_gi()).count(); let xong_co = xong.len().saturating_sub(khong_gi);
+    let (can_xem, loi) = (dem(Tt::Luu), dem(Tt::Loi));
+    let da_sua: usize = d.iter().filter_map(|m| m.kq.sua()).sum();
+    let mut than = format!("Xong {} file trong {:.1} giây.", d.len(), giay);
+    let mut dong = vec![];
+    for (n, t) in [(xong_co, "file sửa xong"), (khong_gi, "file không có gì phải sửa"), (can_xem, "file cần xem lại"), (loi, "file bị lỗi")] { if n > 0 { dong.push(format!("•  {n} {t}")); } }
+    if da_sua > 0 { dong.push(format!("•  Đã sửa {da_sua} công thức")); }
+    if !dong.is_empty() { than.push_str("\n\n"); than.push_str(&dong.join("\n")); }
+    let loi_ten: Vec<String> = d.iter().filter(|m| m.tt == Tt::Loi).map(|m| format!("•  {}\n   {}", m.f.file_name().unwrap_or_default().to_string_lossy(), m.chu)).collect();
+    if !loi_ten.is_empty() { than.push_str(&format!("\n\n{} file chưa sửa được:\n{}", loi_ten.len(), loi_ten.iter().take(8).cloned().collect::<Vec<_>>().join("\n"))); if loi_ten.len() > 8 { than.push_str("\n..."); } }
+    let tua = if loi > 0 { "Có file chưa sửa được" } else if can_xem > 0 { "Đã sửa xong, có chỗ cần xem lại" } else if khong_gi == d.len() { "Không có gì phải sửa" } else { "Đã sửa xong" };
+    (tua.to_string(), than, can_xem + loi > 0, loi > 0)
+}
 unsafe fn khi_xong(h: HWND) -> LRESULT {
-    let i = { let d = giu(&DS); d.iter().position(|m| m.tt == Tt::Loi).or_else(|| d.iter().position(|m| m.tt == Tt::Luu)) };
-    if let Some(i) = i { CT_DONG.store(i as isize, SeqCst); ve(h); let mut s: LVITEMW = std::mem::zeroed(); s.stateMask = LVIS_SELECTED | LVIS_FOCUSED; s.state = s.stateMask; SendMessageW(con(h, BANG), LVM_SETITEMSTATE, i, &s as *const _ as isize); SendMessageW(con(h, BANG), LVM_ENSUREVISIBLE, i, 0); }
     ve(h); if DONG.load(SeqCst) { DestroyWindow(h); return 0; }
     if TU_WORD.load(SeqCst) {
         if SAU.load(SeqCst) && de_lai() { DestroyWindow(h); return 0; }
@@ -663,15 +736,23 @@ unsafe fn khi_xong(h: HWND) -> LRESULT {
         nhac_word(h);
         DestroyWindow(h); return 0;
     }
-    let l = { let d = giu(&DS); d.iter().filter(|m| m.tt == Tt::Loi).map(|m| format!("• {}\n   {}", m.f.file_name().unwrap_or_default().to_string_lossy(), m.chu)).collect::<Vec<_>>() };
-    if !l.is_empty() { hoi(h, &format!("{} file CHƯA sửa được:\n\n{}", l.len(), l.iter().take(8).cloned().collect::<Vec<_>>().join("\n")), MB_ICONERROR); }
+    let cho = { let d = giu(&DS); d.iter().filter(|m| m.tt == Tt::Cho).count() };
+    if cho > 0 { if CHUA_HOI.load(SeqCst) { hoi_moi(h) } return 0; }     // da dung giua hang doi: con file cho, chua tong ket
+    let (tua, than, co_xem, co_loi) = { let d = giu(&DS); ket_thuc_me(&d, thoi_gian_chay().as_secs_f64()) };
+    let xem = if co_xem { hop(h, &tua, &than, &["Xem file cần xem lại", "Đóng"], if co_loi { TD_WARNING_ICON } else { TD_INFORMATION_ICON }, "") == 0 }
+        else { hop(h, &tua, &than, &["Đóng"], TD_INFORMATION_ICON, ""); false };
+    if xem {
+        let i = { let d = giu(&DS); d.iter().position(|m| m.tt == Tt::Loi).or_else(|| d.iter().position(|m| m.tt == Tt::Luu)) };
+        if let Some(i) = i { CT_DONG.store(i as isize, SeqCst); ve(h); let mut s: LVITEMW = std::mem::zeroed(); s.stateMask = LVIS_SELECTED | LVIS_FOCUSED; s.state = s.stateMask; SendMessageW(con(h, BANG), LVM_SETITEMSTATE, i, &s as *const _ as isize); SendMessageW(con(h, BANG), LVM_ENSUREVISIBLE, i, 0); }
+    }
     if CHUA_HOI.load(SeqCst) { hoi_moi(h) } 0
 }
 unsafe fn dong_cua_so(h: HWND) -> LRESULT {
     if CHAY.load(SeqCst) {
-        if !DONG.swap(true, SeqCst) { DUNG.store(true, SeqCst); ve(h); return 0; }
-        if hoi(h, "Đang sửa dở một file. Cửa sổ sẽ tự đóng khi xong file đó.\n\nVẫn muốn đóng ngay? (bản gốc không mất)", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES { return 0; }
+        if !DONG.swap(true, SeqCst) { DUNG.store(true, SeqCst); danh_thuc(); ve(h); return 0; }
+        if hoi(h, "Đang sửa dở một file. Cửa sổ sẽ tự đóng khi xong file đó.\n\nVẫn muốn đóng ngay? (bản gốc không mất)", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES { DONG.store(false, SeqCst); return 0; }
         if let Some(c) = giu(&CON).as_mut() { let _ = c.kill(); }
+        TAM_DUNG.store(false, SeqCst); DUNG.store(true, SeqCst); danh_thuc();
     }
     huy_xem_truoc();
     DestroyWindow(h); 0
@@ -834,10 +915,26 @@ mod thu {
         m.cach = 10; let (a, b, n) = loi_moi(&m, false); assert!(a.starts_with("Cần cập nhật") && b.contains("đã cũ 10 bản") && n == "Thoát"); assert_eq!(loi_moi(&m, true).2, "Dùng tạm bản cũ");
         m.tt.clear(); assert!(!loi_moi(&m, false).1.contains("Có gì mới"));
     }
+    /// Cac test dung DS/co trang thai chung chay lan luot de khong gianh nhau
+    static THU_DS: Mutex<()> = Mutex::new(());
     /// Mot file lam sap nhan chay ngam: file do thanh loi, file sau van chay, cua so van dung duoc
     #[test] fn sap_giua_chung() {
+        let _g = giu(&THU_DS);
         *giu(&DS) = ["a", "b"].map(|t| Muc { f: t.into(), tt: Tt::Cho, chu: String::new(), kq: KetQua::default(), sl: None, ng: String::new(), tich: false, da: None }).into();
         lam_het(0, |_, k, _| { let _g = giu(&DS); if k == 0 { panic!("co y") } Ok(0) }); let d = giu(&DS); assert!(d[0].tt == Tt::Loi && d[0].chu.starts_with("LỖI") && d[1].tt == Tt::Xong, "{} / {}", d[0].chu, d[1].chu);
+    }
+    #[test] fn tam_dung_giua_file() {
+        let _g = giu(&THU_DS);
+        let mk = |t: &str| Muc { f: t.into(), tt: Tt::Cho, chu: String::new(), kq: KetQua::default(), sl: None, ng: String::new(), tich: false, da: None };
+        *giu(&DS) = vec![mk("a"), mk("b")]; TAM_DUNG.store(false, SeqCst); DUNG.store(false, SeqCst);
+        let (bat_tx, bat_rx) = std::sync::mpsc::channel::<()>(); let (tha_tx, tha_rx) = std::sync::mpsc::channel::<()>(); let (xong_tx, xong_rx) = std::sync::mpsc::channel::<()>();
+        let t = std::thread::spawn(move || { lam_het(0, |_, k, _| { if k == 0 { let _ = bat_tx.send(()); let _ = tha_rx.recv_timeout(Duration::from_secs(5)); } Ok(0) }); let _ = xong_tx.send(()); });
+        bat_rx.recv_timeout(Duration::from_secs(5)).unwrap(); TAM_DUNG.store(true, SeqCst); tha_tx.send(()).unwrap();
+        for _ in 0..100 { if giu(&DS)[0].tt == Tt::Xong { break; } std::thread::sleep(Duration::from_millis(10)); }
+        assert!(giu(&DS)[0].tt == Tt::Xong); std::thread::sleep(Duration::from_millis(100));
+        assert!(giu(&DS)[1].tt == Tt::Cho, "tam dung phai co hieu luc giua cac file");
+        TAM_DUNG.store(false, SeqCst); danh_thuc(); xong_rx.recv_timeout(Duration::from_secs(5)).unwrap(); t.join().unwrap();
+        assert!(giu(&DS)[1].tt == Tt::Xong); giu(&DS).clear(); TAM_DUNG.store(false, SeqCst); DUNG.store(false, SeqCst);
     }
     /// Cong tac nguon tat: file da ghi nguon tu truoc cung khong bi dung toi
     #[test] fn nguon_tat() {
@@ -864,8 +961,23 @@ mod thu {
         let s = tom_tat_hang_doi(&d); assert!(s.contains("3 file: 1 chờ") && s.contains("1 lỗi") && s.ends_with("lỗi gần nhất: File Word này bị lỗi."), "{s}");
     }
     #[test] fn nhan_va_tom_tat() {
-        assert_eq!([ten_nut_sua(false, 3), ten_nut_sua(false, 0), ten_nut_sua(true, 3)], ["Sửa 3 file", "Sửa", "Dừng"]); assert_eq!(tom_tat(&[0, 0, 0, 3], 3, false, false), "3 file đang chờ sửa"); assert_eq!(tom_tat(&[1, 1, 1, 0], 3, false, false), "1 file xong, 1 file cần xem lại, 1 file bị lỗi");
-        assert_eq!(tom_tat(&[1, 0, 0, 1], 3, true, false), "Đang sửa, 1 file xong, 1 file đang chờ sửa"); assert_eq!(tom_tat(&[1, 0, 0, 1], 3, true, true), "Sẽ dừng sau file đang sửa..."); assert!(tom_tat(&[0; 4], 0, false, false).starts_with("Chuẩn hoá"));
+        assert_eq!([ten_nut_sua(false, 3, false), ten_nut_sua(false, 0, false), ten_nut_sua(true, 3, false), ten_nut_sua(true, 3, true)], ["Sửa 3 file", "Sửa", "Dừng", "Tiếp tục"]);
+        assert_eq!(tom_tat(&[0, 0, 0, 3], 0, 3, false, false, false), "3 file đang chờ sửa"); assert_eq!(tom_tat(&[1, 1, 1, 0], 0, 3, false, false, false), "1 file xong, 1 file cần xem lại, 1 file bị lỗi");
+        assert_eq!(tom_tat(&[1, 0, 0, 1], 1, 3, true, false, false), "Đang sửa file 2/3, 1 file xong, 1 file đang chờ sửa");
+        assert_eq!(tom_tat(&[1, 0, 0, 1], 1, 3, true, true, false), "Sẽ dừng sau file đang sửa...");
+        assert_eq!(tom_tat(&[1, 0, 0, 1], 1, 3, true, false, true), "Sẽ tạm dừng sau file đang sửa...");
+        assert_eq!(tom_tat(&[1, 0, 0, 1], 0, 2, true, false, true), "Đã tạm dừng — xong 1/2 file, còn 1 file chờ sửa");
+        assert_eq!(tom_tat(&[1, 0, 0, 1], 0, 2, false, true, false), "Đã dừng — còn 1 file chờ sửa");
+        assert!(tom_tat(&[0; 4], 0, 0, false, false, false).starts_with("Chuẩn hoá"));
+    }
+    #[test] fn tong_ket_me() {
+        let m = |tt, kq| Muc { f: "a.docx".into(), tt, chu: "x".into(), kq: KetQua(kq), sl: None, ng: String::new(), tich: false, da: None };
+        let d = [m(Tt::Xong, vec![Tin::Tong(5), Tin::Sua(4), Tin::Chinh("Đã sửa".into())]), m(Tt::Xong, vec![Tin::KhongGi("Không có gì phải sửa".into()), Tin::Tong(0)]), m(Tt::Luu, vec![Tin::Can(Can::Form)]), m(Tt::Loi, vec![Tin::Loi("File Word này bị lỗi.".into())])];
+        let (tua, than, co_xem, co_loi) = ket_thuc_me(&d, 2.34);
+        assert_eq!((tua.as_str(), co_xem, co_loi), ("Có file chưa sửa được", true, true));
+        assert!(than.contains("Xong 4 file trong 2.3 giây") && than.contains("1 file sửa xong") && than.contains("1 file không có gì phải sửa") && than.contains("1 file cần xem lại") && than.contains("1 file bị lỗi") && than.contains("Đã sửa 4 công thức") && than.contains("chưa sửa được") && than.contains("a.docx"), "{than}");
+        let (tua, _, co_xem, co_loi) = ket_thuc_me(&d[..2], 0.5); assert_eq!((tua.as_str(), co_xem, co_loi), ("Đã sửa xong", false, false));
+        assert_eq!(ket_thuc_me(&[m(Tt::Xong, vec![Tin::KhongGi("x".into())])], 0.1).0, "Không có gì phải sửa");
     }
     #[test] fn bang_ket_qua() {
         let k = |v: &[Tin], g: u64| loi_ket_qua(Path::new("C:\\a\\Bài 4.docx"), &KetQua(v.to_vec()), g); let ng = |v: Viec| Tin::Nguon(v, "Nguồn 3 câu.".into());
