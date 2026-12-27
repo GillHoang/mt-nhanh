@@ -1,5 +1,4 @@
 Option Explicit
-Attribute VB_Name = "MTNhanh"
 #If VBA7 Then
 Private Declare PtrSafe Sub Sleep Lib "kernel32" (ByVal ms As Long)
 #Else

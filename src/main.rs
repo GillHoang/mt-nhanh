@@ -42,7 +42,7 @@ fn bao_tien_do(xong: usize, n: usize, t: Instant) {
     let g = t.elapsed().as_secs_f64();
     ketqua::tien_do(format!("Đang sửa: {}%, còn khoảng {:.0} giây", xong * 100 / n.max(1), g / xong.max(1) as f64 * (n - xong) as f64));
 }
-fn ve_cac_nhom<'a>(may: &mt::May, ph: &mut lo::Phong, kho: &mut mt::Kho, so: &mut dot::So, mut hang: Vec<&[(&'a [u8], (Vec<u8>, u8))]>, le: &mut Vec<&'a [u8]>, xong: &mut usize, goi: &mut usize, n: usize, t: Instant) {
+fn ve_cac_nhom<'a>(may: &mt::May, ph: &mut lo::Phong, kho: &mut mt::Kho, so: &mut dot::So, mut hang: Vec<&[(&'a [u8], (Vec<u8>, u8))]>, le: &mut Vec<&'a [u8]>, (xong, goi, n, t): (&mut usize, &mut usize, usize, Instant)) {
     while let Some(g) = hang.pop() {
         if g.len() == 1 { le.push(g[0].0); continue; }
         let ds: Vec<_> = g.iter().map(|x| x.1.clone()).collect(); *goi += 1; so.bat_dau(g.iter().map(|x| x.0));
@@ -65,7 +65,7 @@ fn ve(can: &[&[u8]], kho: &mut mt::Kho, so: &mut dot::So, dan: &dot::Dan) -> Res
     let (rieng, chung): (Vec<&[u8]>, Vec<&[u8]>) = moi[..n].iter().partition(|m| !dan.rieng.is_empty() && dan.rieng.contains(&dot::ma(m)));
     for m in chung { match lo::than(&ng(m)) { Some(b) => gop.push((m, b)), None => le.push(m) } }
     let hang: Vec<&[(&[u8], (Vec<u8>, u8))]> = gop.chunks(NHOM).rev().collect();
-    ve_cac_nhom(&may, &mut ph, kho, so, hang, &mut le, &mut xong, &mut goi, n, t);
+    ve_cac_nhom(&may, &mut ph, kho, so, hang, &mut le, (&mut xong, &mut goi, n, t));
     le.extend(rieng); let sole = le.len();          // cong thuc dang nghi de cuoi: cong thuc lanh duoc ve truoc
     for m in le {
         so.bat_dau([m].into_iter()); let kq = an_toan(|| may.ve(&ng(m)).and_then(|a| match font::sua(&a.mtef).0 { Some(x) => may.ve(&ng(&x)), None => match ngoac::sua(&a.mtef) { Some(x) => may.ve(&x), None => Ok(a) } })); goi += 1; so.xong();

@@ -604,6 +604,10 @@ impl<'a> Om<'a> {
         Ok(Some(Some(b)))
     }
     fn nut_ngoac(&mut self, i: usize, o: &mut Vec<Muc>, k: &str) -> R<Option<Option<B>>> {
+        if let Some(r) = self.nut_ngoac1(i, o, k)? { return Ok(Some(r)); }
+        self.nut_ngoac2(i, o, k)
+    }
+    fn nut_ngoac1(&mut self, i: usize, _o: &mut Vec<Muc>, k: &str) -> R<Option<Option<B>>> {
         let b = match k {
             "m:d" => {
                 let (mo, dg) = (self.pr(i, "m:dPr", "m:begChr"), self.pr(i, "m:dPr", "m:endChr"));
@@ -643,6 +647,12 @@ impl<'a> Om<'a> {
             }
             "m:limLow" => { let e = self.t(i, "m:e")?; let l = self.nho(i, "m:lim")?; self.b.duoi(&e, &l) }
             "m:limUpp" => { let e = self.t(i, "m:e")?; let l = self.nho(i, "m:lim")?; self.b.tren(&e, &l) }
+            _ => return Ok(None),
+        };
+        Ok(Some(Some(b)))
+    }
+    fn nut_ngoac2(&mut self, i: usize, o: &mut Vec<Muc>, k: &str) -> R<Option<Option<B>>> {
+        let b = match k {
             "m:bar" => { let e = self.t(i, "m:e")?; tm(if self.pr(i, "m:barPr", "m:pos").as_deref() == Some("top") { 13 } else { 12 }, 0, &dong(&e)) }
             "m:acc" => {
                 let e = self.t(i, "m:e")?;
