@@ -105,8 +105,11 @@ fn doc_ole(c: &Cay, i: usize, muc: &[usize], ctx: &mut OleCtx) -> R<()> {
     }
     Ok(())
 }
-fn doc_phan(ten: &str, z: &mut goi::Zip, ki: &Kieu, theo: Option<&Kieu>, re: &Regex, dem: &mut Dem) -> R<Phan> {
-    let xml = String::from_utf8(lay(z, ten).ok_or_else(hong)?).map_err(|_| Loi::moi(Ma::FileHong, format!("{ten} không phải UTF-8")))?;
+fn doc_phan(ten: &str, z: &mut goi::Zip, ki: &Kieu, theo: Option<&Kieu>, re: &Regex, dem: &mut Dem, ngan: &mut u64) -> R<Phan> {
+    let bytes = lay(z, ten).ok_or_else(hong)?;
+    if bytes.len() as u64 > *ngan { return Err(Loi::moi(Ma::FileHong, "file Word có quá nhiều dữ liệu XML nên không xử lý được")); }
+    *ngan -= bytes.len() as u64;
+    let xml = String::from_utf8(bytes).map_err(|_| Loi::moi(Ma::FileHong, format!("{ten} không phải UTF-8")))?;
     let (xml, doi) = match crate::bang::doi(&xml)? { Some(k) => { dem.bang += k.so; dem.bang_loi.extend(k.loi); (k.xml, k.so > 0) } None => (xml, false) };
     let (xml, doi) = if ten.starts_with("word/document") {
         let rl = lay(z, &ten_rels(ten)).and_then(|b| ds_rels(&String::from_utf8_lossy(&b)).ok()).unwrap_or_default();
@@ -142,8 +145,8 @@ impl TaiLieu {
         static RE_PHAN: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| Regex::new(r"^word/(document|header\d*|footer\d*|footnotes|endnotes|comments)\d*\.xml$").unwrap()); let ds: Vec<String> = z.file_names().flatten().filter(|n| RE_PHAN.is_match(n)).map(|x| x.into()).collect();
         if !ds.iter().any(|x| x.starts_with("word/document")) { return Err(Loi::moi(Ma::FileHong, "file Word lạ, không có nội dung chính")); }
         let ki = Kieu::doc(&lay(&mut z, "word/styles.xml").map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()); let theo = theo.then_some(&ki);
-        let re = re_tex(); let (mut phan, mut dem) = (vec![], Dem::default());
-        for ten in ds { phan.push(doc_phan(&ten, &mut z, &ki, theo, re, &mut dem)?); }
+        let re = re_tex(); let (mut phan, mut dem) = (vec![], Dem::default()); let mut ngan = goi::TONG_TOI_DA;
+        for ten in ds { phan.push(doc_phan(&ten, &mut z, &ki, theo, re, &mut dem, &mut ngan)?); }
         Ok(TaiLieu { theo: theo.is_some(), goc: goc.to_vec(), phan, dem })
     }
     pub fn can_ve(&self) -> Vec<&[u8]> { let mut s = HashSet::new(); self.phan.iter().flat_map(|p| &p.viec).flat_map(|v| &v.mtef).map(|m| &m[..]).filter(|m| s.insert(*m)).collect() }

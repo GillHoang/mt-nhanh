@@ -254,12 +254,15 @@ fn lam(f: &Path, ra: Option<&Path>, tai_cho: bool, theo: bool) -> Result<bool, L
     Ok(loi.is_empty() && !con_lech && tran.is_empty() && bang)
 }
 
-fn lay_tuy_chon(a: &mut Vec<String>, k: &str) -> Option<String> {
-    let i = a.iter().position(|x| x == k)?; a.remove(i);
-    if i < a.len() { Some(a.remove(i)) } else { None }
+fn lay_tuy_chon(a: &mut Vec<String>, k: &str) -> Result<Option<String>, String> {
+    let Some(i) = a.iter().position(|x| x == k) else { return Ok(None) };
+    a.remove(i);
+    let Some(v) = (i < a.len()).then(|| a.remove(i)) else { return Err(format!("thiếu giá trị sau {k}")); };
+    if v.starts_with("--") { return Err(format!("thiếu giá trị sau {k} (gặp {v})")); }
+    Ok(Some(v))
 }
 fn in_giup() {
-    println!("TDE TOOLS\n  mt-nhanh                          mở cửa sổ\n  mt-nhanh --sua file.docx          sửa thẳng vào file, có sao lưu\n  mt-nhanh --sua --theo file.docx   công thức theo màu và cỡ chữ của Word\n  mt-nhanh --sua --format sach file.docx     xếp cả file theo format Soạn sách\n  mt-nhanh --sua --format tam-duc file.docx  theo Form Tâm Đức\n  mt-nhanh --sua --format de-on file.docx    theo format Đề ôn (đổi qua lại giữa ba loại được)\n  mt-nhanh --sua --chi-nguon --nguon \"GK2 25-26 THPT Duy Tân\" file.docx  ghi nguồn vào đầu mỗi câu (auto: theo tên file; --thay-nguon: thay nguồn cũ; --doi-nguon \"nguồn cũ\": chỉ đổi đúng nguồn đó; tên trống: xoá)\n  mt-nhanh --moi file.docx          ghi thành file_MathType.docx\n  mt-nhanh file.docx --ra moi.docx  ghi thành file khác\n  mt-nhanh --kiem file.docx         chỉ kiểm, không sửa: còn công thức nào chưa đúng chuẩn không\n  mt-nhanh --xem-truoc file.docx    xem trước nhanh, không ghi file (0 sạch, 1 có cảnh báo, 2 lỗi mở file)\n  mt-nhanh --xem-truoc --format sach file.docx  xem trước đầy đủ theo format (có gọi MathType)\n  mt-nhanh --hoan-tac file.docx     khôi phục bản sao lưu gần nhất (--ban file để chọn bản khác)\n  mt-nhanh --chan-doan [file.txt]   xuất thông tin chẩn đoán lỗi (không ghi file thì in ra màn hình)\nThêm vào lệnh nào cũng được:\n  --pdf    xuất luôn PDF cạnh file Word (Word chạy ngầm, bản PDF cũ cùng tên được đổi tên thành ... (cũ).pdf)\n  --json   in kết quả thành một đối tượng JSON cho chương trình khác đọc\nMã thoát: 0 xong, 1 xong nhưng có chỗ cần xem lại, 2 không làm được. Xem số bản: mt-nhanh --ban");
+    println!("TDE TOOLS\n  mt-nhanh                          mở cửa sổ\n  mt-nhanh --sua file.docx          sửa thẳng vào file, có sao lưu\n  mt-nhanh --sua --theo file.docx   công thức theo màu và cỡ chữ của Word\n  mt-nhanh --sua --format sach file.docx     xếp cả file theo format Soạn sách\n  mt-nhanh --sua --format tam-duc file.docx  theo Form Tâm Đức\n  mt-nhanh --sua --format de-on file.docx    theo format Đề ôn (đổi qua lại giữa ba loại được)\n  mt-nhanh --sua --chi-nguon --nguon \"GK2 25-26 THPT Duy Tân\" file.docx  ghi nguồn vào đầu mỗi câu (auto: theo tên file; --thay-nguon: thay nguồn cũ; --doi-nguon \"nguồn cũ\": chỉ đổi đúng nguồn đó; tên trống: xoá)\n  mt-nhanh --moi file.docx          ghi thành file_MathType.docx\n  mt-nhanh file.docx --ra moi.docx  ghi thành file khác\n  mt-nhanh --kiem file.docx         chỉ kiểm, không sửa: còn công thức nào chưa đúng chuẩn không\n  mt-nhanh --xem-truoc file.docx    xem trước nhanh, không ghi file (0 sạch, 1 có cảnh báo, 2 lỗi mở file)\n  mt-nhanh --xem-truoc --format sach file.docx  xem trước đầy đủ theo format (có gọi MathType)\n  mt-nhanh --hoan-tac file.docx     khôi phục bản sao lưu gần nhất (--ban file để chọn bản khác)\n  mt-nhanh --chan-doan [file.txt]   xuất thông tin chẩn đoán lỗi (không ghi file thì in ra màn hình; có file thì ghi đè)\nThêm vào lệnh nào cũng được:\n  --pdf    xuất luôn PDF cạnh file Word (Word chạy ngầm, bản PDF cũ cùng tên được đổi tên thành ... (cũ).pdf)\n  --json   in kết quả thành một đối tượng JSON cho chương trình khác đọc\nMã thoát: 0 xong, 1 xong nhưng có chỗ cần xem lại, 2 không làm được. Xem số bản: mt-nhanh --ban");
 }
 /// Cac lenh he thong chay thang, khong mo file Word
 fn lenh_he_thong(a: &[String]) -> Option<i32> {
@@ -347,14 +350,19 @@ fn lenh_tac_gia(a: &[String]) -> Option<i32> {
 }
 struct ThamSo { form: Option<form::Mau>, giup: bool, sua: bool, theo: bool, json: bool, kiem: bool, pdf: bool, chi: bool, xem_truoc: bool, ng: Option<(String, nguon::Che)>, ra: Option<PathBuf>, ds: Vec<PathBuf> }
 fn tham_so(a: &mut Vec<String>) -> Result<ThamSo, String> {
-    let (form, sai_mau) = match lay_mau(a) { Ok(m) => (m, None), Err(e) => (None, Some(e)) };
+    let (form, mut sai_mau) = match lay_mau(a) { Ok(m) => (m, None), Err(e) => (None, Some(e)) };
+    // Doc cac tuy chon co gia tri truoc khi go co: de bat thieu gia tri nhu "--ra --pdf"
+    let mut tuy_chon = |k: &str| match lay_tuy_chon(a, k) { Ok(x) => x, Err(e) => { if sai_mau.is_none() { sai_mau = Some(e); } None } };
+    let doi = tuy_chon("--doi-nguon");
+    let nguon = tuy_chon("--nguon");
+    let ra = tuy_chon("--ra").map(PathBuf::from);
     let mut co = |k: &str| a.iter().position(|x| x == k).map(|i| a.remove(i)).is_some();
     let giup = co("--giup"); let sua = co("--sua"); let moi = co("--moi"); let theo = co("--theo"); let json = co("--json"); let kiem = co("--kiem"); let pdf = co("--pdf"); let xem_truoc = co("--xem-truoc");
     if json { ketqua::dat_json() }
     let chi = co("--chi-nguon"); let thay = co("--thay-nguon");
     let mut kieu = if thay { nguon::Che::Het } else { nguon::Che::Moi };
-    if let Some(x) = lay_tuy_chon(a, "--doi-nguon") { kieu = if x == "*" { nguon::Che::Co } else { nguon::Che::Cu(nguon::khoa(&x)) }; }
-    let ng = lay_tuy_chon(a, "--nguon").map(|t| (t, kieu.clone())); let ra = lay_tuy_chon(a, "--ra").map(PathBuf::from);
+    if let Some(x) = &doi { kieu = if x.as_str() == "*" { nguon::Che::Co } else { nguon::Che::Cu(nguon::khoa(x)) }; }
+    let ng = nguon.map(|t| (t, kieu));
     let mut ds = vec![]; let mut sai = sai_mau.or(a.iter().find(|x| x.starts_with("--")).map(|x| format!("không có lệnh {x}. Gõ mt-nhanh --giup để xem các lệnh")));
     for x in a.iter().filter(|x| !x.starts_with("--")) { let n = ds.len(); gom(Path::new(x), &mut ds); if ds.len() == n && sai.is_none() { sai = Some(format!("không thấy file .docx nào ở {x}")) } }
     if ds.len() > 1 && ra.is_some() && sai.is_none() { sai = Some("--ra chỉ dùng cho một file".into()) }
@@ -404,11 +412,16 @@ fn chay(mut a: Vec<String>) -> i32 {
     if t.json { let v: Vec<_> = kq.iter().map(|(f, k, m, l)| { let mut o = k.json(&f.display().to_string(), *m); if let Some(l) = l { o["ma_loi"] = l.ten().into() } o }).collect(); println!("{}", serde_json::json!({ "ban": caidat::BAN, "ma": ma, "file": v })) }
     ma
 }
+/// Khong don cache cu trong cac tien trinh con ngan hoac lenh chi doc (dot, xem truoc, go viet, chan doan...): chi GUI va lenh sua moi don
+fn can_don_cache(a: &[String]) -> bool {
+    let nhanh = ["--dot", "--xem-truoc", "--go-viet", "--ban", "--version", "--chan-doan", "--hoan-tac", "--tao-khoa", "--ky", "--thu-mt", "--ket-qua", "--giup"];
+    !a.iter().any(|x| nhanh.contains(&x.as_str()))
+}
 fn main() {
     // chi ghi cho sap: loi nhan di kem co the chua chu cua de
     std::panic::set_hook(Box::new(|i| if let Some(l) = i.location() { let cho = format!("{}:{}", l.file(), l.line()); nhatky::ghi(&format!("sập ở {cho}")); *giu(&SAP) = cho }));
-    mt::Kho::don_cu();
     let a: Vec<String> = std::env::args_os().skip(1).map(|x| x.to_string_lossy().into_owned()).collect();
+    if can_don_cache(&a) { mt::Kho::don_cu(); }
     std::process::exit(chay(a));
 }
 
@@ -432,6 +445,21 @@ mod thu {
         assert_eq!(dich_chan_doan(&s(&[])), Ok(None));
         assert_eq!(dich_chan_doan(&s(&["chan-doan.txt"])), Ok(Some(PathBuf::from("chan-doan.txt"))));
         assert!(dich_chan_doan(&s(&["a", "b"])).is_err()); assert!(dich_chan_doan(&s(&["--json"])).is_err());
+    }
+    #[test] fn khong_don_cache_o_tien_trinh_con() {
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert!(can_don_cache(&s(&[])) && can_don_cache(&s(&["--sua", "a.docx"])) && can_don_cache(&s(&["--word", "a.docx"])));
+        assert!(!can_don_cache(&s(&["--dot", "a.txt", "b.docx"])) && !can_don_cache(&s(&["--xem-truoc", "a.docx"])) && !can_don_cache(&s(&["--go-viet"])) && !can_don_cache(&s(&["--ban"])) && !can_don_cache(&s(&["--chan-doan"])));
+    }
+    #[test] fn thieu_gia_tri_tuy_chon() {
+        let ds: [(&[&str], &str); 5] = [(&["--sua", "a.docx", "--nguon"], "--nguon"), (&["--sua", "--nguon", "--ra", "x", "a.docx"], "--nguon"), (&["--sua", "--doi-nguon", "--nguon", "A", "a.docx"], "--doi-nguon"), (&["--sua", "a.docx", "--ra"], "--ra"), (&["--sua", "--ra", "--pdf", "a.docx"], "--ra")];
+        for (args, ten) in ds {
+            let mut a: Vec<String> = args.iter().map(|x| x.to_string()).collect();
+            let e = match tham_so(&mut a) { Err(e) => e, Ok(_) => panic!("{args:?}: phải báo lỗi") };
+            assert!(e.contains("thiếu giá trị sau") && e.contains(ten), "{args:?}: {e}");
+        }
+        let mut a: Vec<String> = ["--sua", "--nguon", "", "a.docx"].iter().map(|x| x.to_string()).collect();
+        assert_eq!(tham_so(&mut a).unwrap().ng.unwrap().0, "");
     }
     #[test] fn moc_tien_do_cong_don() {
         assert_eq!(moc_tien_do(5000, 5000, 3000), (0, 3000, 5000));

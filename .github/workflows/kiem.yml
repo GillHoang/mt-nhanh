@@ -39,7 +39,9 @@ jobs:
         with:
           persist-credentials: false
       - run: cargo install cargo-audit --locked --version 0.23.0
+      # shell: bash bật -o pipefail: cargo audit lỗi thì đỏ job dù tee vẫn ghi log
       - run: cargo audit | tee cargo-audit.log
+        shell: bash
       # ghim SHA day du: actions/upload-artifact v4.6.2
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()

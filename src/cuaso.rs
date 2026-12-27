@@ -768,12 +768,12 @@ unsafe fn khi_xong(h: HWND) -> LRESULT {
     DUNG.store(false, SeqCst);
     let tep = giu(&ME_TEP).clone();
     let (tua, than, co_xem, co_loi) = { let d = giu(&DS); ket_thuc_me(&d, &tep, thoi_gian_chay().as_secs_f64()) };
-    let xem = if co_xem { hop(h, &tua, &than, &["Xem file cần xem lại", "Đóng"], if co_loi { TD_WARNING_ICON } else { TD_INFORMATION_ICON }, "") == 0 }
-        else { hop(h, &tua, &than, &["Đóng"], TD_INFORMATION_ICON, ""); false };
-    if xem {
+    let chon = if co_xem { hop(h, &tua, &than, &["Xem file cần xem lại", "Xuất file chẩn đoán", "Đóng"], if co_loi { TD_WARNING_ICON } else { TD_INFORMATION_ICON }, "") }
+        else { hop(h, &tua, &than, &["Đóng"], TD_INFORMATION_ICON, ""); 2 };
+    if chon == 0 {
         let i = { let d = giu(&DS); d.iter().position(|m| m.tt == Tt::Loi).or_else(|| d.iter().position(|m| m.tt == Tt::Luu)) };
         if let Some(i) = i { CT_DONG.store(i as isize, SeqCst); ve(h); let mut s: LVITEMW = std::mem::zeroed(); s.stateMask = LVIS_SELECTED | LVIS_FOCUSED; s.state = s.stateMask; SendMessageW(con(h, BANG), LVM_SETITEMSTATE, i, &s as *const _ as isize); SendMessageW(con(h, BANG), LVM_ENSUREVISIBLE, i, 0); }
-    }
+    } else if chon == 1 { bao_chan_doan(h, false); }
     if CHUA_HOI.load(SeqCst) { hoi_moi(h) } 0
 }
 /// Nguoi dung da dong y o hop thoai dong ngay chua; chon Khong thi bo co DONG de tiep tuc

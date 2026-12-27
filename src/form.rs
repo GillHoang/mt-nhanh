@@ -110,17 +110,29 @@ pub fn khong_chu(b: &[u8]) -> bool {
     let u = |i: usize| b.get(i..i + 2).map_or(0, |x| u16::from_le_bytes([x[0], x[1]]) as usize); let mut i = if b.starts_with(&[0xd7, 0xcd, 0xc6, 0x9a]) { 22 } else { 0 }; if u(i) != 1 || u(i + 2) != 9 { return false; } i += 18;
     loop { let n = u(i) | u(i + 2) << 16; match u(i + 4) { _ if n < 3 => return true, 0x0a32 if b.get(i + 14..i + 14 + u(i + 10)).is_none_or(|t| t.iter().any(|&x| x > 32)) => return false, 0x0521 => return false, _ => i += n * 2 } if i >= b.len() { return true; } }
 }
-struct Nhap<'a> { z: Zip<'a>, rels: HashMap<String, Rel>, da: HashMap<String, String>, rid: HashMap<String, String>, moi: Vec<(String, Vec<u8>)>, rel_moi: String, kieu: String, chen_kieu: Vec<(String, String)>, dem: usize, /// anh da co san trong khuon (CRC -> ten): khong chep them ban nua
+fn doc_kieu_ct(xml: &str) -> (HashMap<String, String>, HashMap<String, String>) {
+    let (mut part, mut ext) = (HashMap::new(), HashMap::new());
+    let Ok(c) = Cay::doc(xml) else { return (part, ext) };
+    for i in 1..c.n.len() {
+        let Some(t) = c.tt(i, "ContentType") else { continue };
+        if let Some(p) = c.tt(i, "PartName") { part.insert(p.trim_start_matches('/').to_ascii_lowercase(), t.to_string()); }
+        else if let Some(e) = c.tt(i, "Extension") { ext.insert(e.to_ascii_lowercase(), t.to_string()); }
+    }
+    (part, ext)
+}
+struct Nhap<'a> { z: Zip<'a>, rels: HashMap<String, Rel>, da: HashMap<String, String>, rid: HashMap<String, String>, moi: Vec<(String, Vec<u8>)>, rel_moi: String, part_ct: HashMap<String, String>, ext_ct: HashMap<String, String>, chen_kieu: Vec<(String, String)>, dem: usize, ngan: u64, /// anh da co san trong khuon (CRC -> ten): khong chep them ban nua
     san: HashMap<u32, String> }
 impl<'a> Nhap<'a> {
     fn moi(goc: &'a [u8]) -> R<Self> {
         let mut z = goi::mo(goc)?;
-        let rels = ds_rels(&lay_chu(&mut z, "word/_rels/document.xml.rels").unwrap_or_else(|| "<R/>".into()))?; let kieu = lay_chu(&mut z, "[Content_Types].xml").ok_or_else(|| Loi::moi(Ma::FileHong, "file hỏng"))?;
-        Ok(Nhap { z, rels, da: HashMap::new(), rid: HashMap::new(), moi: vec![], rel_moi: String::new(), kieu, chen_kieu: vec![], dem: 0, san: HashMap::new() })
+        let rels = ds_rels(&lay_chu(&mut z, "word/_rels/document.xml.rels").unwrap_or_else(|| "<R/>".into()))?;
+        let kieu = lay_chu(&mut z, "[Content_Types].xml").ok_or_else(|| Loi::moi(Ma::FileHong, "file hỏng"))?;
+        let (part_ct, ext_ct) = doc_kieu_ct(&kieu);
+        Ok(Nhap { z, rels, da: HashMap::new(), rid: HashMap::new(), moi: vec![], rel_moi: String::new(), part_ct, ext_ct, chen_kieu: vec![], dem: 0, ngan: goi::TONG_TOI_DA, san: HashMap::new() })
     }
     fn kieu_cua(&self, p: &str) -> Option<String> {
-        let c = Cay::doc(&self.kieu).ok()?; let d = p.rsplit('.').next().unwrap_or("");
-        (1..c.n.len()).find(|&i| c.tt(i, "PartName").is_some_and(|x| x.trim_start_matches('/').eq_ignore_ascii_case(p))).or_else(|| (1..c.n.len()).find(|&i| c.tt(i, "Extension").is_some_and(|x| x.eq_ignore_ascii_case(d)))).and_then(|i| c.tt(i, "ContentType"))
+        let d = p.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+        self.part_ct.get(&p.trim_start_matches('/').to_ascii_lowercase()).or_else(|| self.ext_ct.get(&d)).cloned()
     }
     /// Chep mot phan cung moi thu no tro toi. Tra ve ten moi
     fn phan(&mut self, p: &str) -> R<String> { self.phan_sau(p, 0) }
@@ -128,8 +140,12 @@ impl<'a> Nhap<'a> {
         if sau > SAU { return Err(Loi::moi(Ma::FileHong, "quan hệ giữa các phần trong file lồng nhau quá sâu")); }
         if let Some(x) = self.da.get(p) { return Ok(x.clone()); }
         if p.contains("/media/") { if let Some(x) = lay(&mut self.z, p).and_then(|b| self.san.get(&crc32fast::hash(&b)).cloned()) { self.da.insert(p.into(), x.clone()); return Ok(x); } }
+        if self.dem >= goi::SO_PHAN_TOI_DA { return Err(Loi::moi(Ma::FileHong, "file có quá nhiều phần liên quan nên không xử lý được")); }
         self.dem += 1; let duoi = p.rsplit('.').next().unwrap_or("bin").to_lowercase(); let ten = format!("word/{}/f{}.{duoi}", if p.contains("/embeddings/") { "embeddings" } else if p.contains("/media/") { "media" } else { "nhap" }, self.dem);
-        self.da.insert(p.into(), ten.clone()); let mut b = goi::lay_loi(&mut self.z, p).map_err(|e| Loi::moi(Ma::FileHong, e))?; if duoi == "wmf" { crate::viet::sua_bang_ma(&mut b) }
+        self.da.insert(p.into(), ten.clone()); let mut b = goi::lay_loi(&mut self.z, p).map_err(|e| Loi::moi(Ma::FileHong, e))?;
+        if b.len() as u64 > self.ngan { return Err(Loi::moi(Ma::FileHong, "file có quá nhiều dữ liệu phần nhúng nên không xử lý được")); }
+        self.ngan -= b.len() as u64;
+        if duoi == "wmf" { crate::viet::sua_bang_ma(&mut b) }
         if let Some(k) = self.kieu_cua(p) { self.chen_kieu.push((ten.clone(), k)) }
         if let Some(r) = lay_chu(&mut self.z, &ten_rels(p)) {
             let mut o = String::new();
@@ -946,6 +962,17 @@ mod thu {
     #[test] fn quan_he_long_qua_sau() {
         let b = goi(&["Câu 1: [TL] Hỏi"], &[]); let mut n = Nhap::moi(&b).unwrap();
         let e = n.phan_sau("word/nhap1.xml", SAU + 1).unwrap_err(); assert_eq!(e.ma, Ma::FileHong); assert!(e.chu.contains("quá sâu"), "{}", e.chu);
+    }
+    #[test] fn gioi_han_so_phan_va_ngan_sach_nhung() {
+        let b = goi(&["Câu 1: [TL] Hỏi"], &[("word/media/a.png", b"anh")]);
+        let mut n = Nhap::moi(&b).unwrap(); n.dem = goi::SO_PHAN_TOI_DA;
+        let e = n.phan("word/media/a.png").unwrap_err(); assert_eq!(e.ma, Ma::FileHong); assert!(e.chu.contains("quá nhiều phần"), "{}", e.chu);
+        let mut n = Nhap::moi(&b).unwrap(); n.ngan = 2;
+        let e = n.phan("word/media/a.png").unwrap_err(); assert_eq!(e.ma, Ma::FileHong); assert!(e.chu.contains("quá nhiều dữ liệu"), "{}", e.chu);
+    }
+    #[test] fn kieu_ct_tra_cuu_nhanh() {
+        let (p, e) = doc_kieu_ct(r#"<Types><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="text/xml"/></Types>"#);
+        assert_eq!((p.get("word/document.xml").map(String::as_str), e.get("xml").map(String::as_str)), (Some("text/xml"), Some("application/xml")));
     }
     #[test] fn thieu_phuong_an_thi_nhac() { let (b, bao) = dung(&goi(&["Câu 1: [TN] Hỏi", "A. một B. hai C. ba"], &[])).unwrap(); assert_eq!(bao.canh.len(), 1); assert!(bao.canh[0].contains("Câu 1 [TN]")); assert!(chu_ra(&b).concat().contains("ba")); }
     #[test] fn tu_doan_loai() {

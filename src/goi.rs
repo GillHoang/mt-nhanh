@@ -7,15 +7,31 @@ use zip::ZipArchive;
 const TOI_DA: u64 = if cfg!(test) { 1 << 20 } else { 64 << 20 };
 /// Part nhị phân (ảnh, ole, media): giới hạn riêng cao hơn để file hợp lệ có media lớn không bị từ chối oan
 const TOI_DA_NP: u64 = if cfg!(test) { 4 << 20 } else { 256 << 20 };
+/// Tổng dung lượng giải nén khai báo của cả file (XML + media + tệp nhúng): chặn file nhiều phần nhỏ cộng lại thành quá lớn
+pub const TONG_TOI_DA: u64 = if cfg!(test) { 8 << 20 } else { 256 << 20 };
+/// Số phần tối đa trong một file .docx
+pub const SO_PHAN_TOI_DA: usize = if cfg!(test) { 64 } else { 1000 };
 fn gioi_han(t: &str) -> u64 { let t = t.to_lowercase(); if t.ends_with(".xml") || t.ends_with(".rels") { TOI_DA } else { TOI_DA_NP } }
 pub type Zip<'a> = ZipArchive<Cursor<&'a [u8]>>;
 /// Lien ket: vi tri cua the trong file .rels de xoa hay sua
 pub struct Rel { pub kieu: String, pub dich: String, pub ngoai: bool, pub cho: (usize, usize) }
 
+fn kiem_ngan_sach_voi(so_phan: usize, tong: u64, max_phan: usize, max_tong: u64) -> Result<(), Loi> {
+    if so_phan > max_phan { return Err(format!("File có quá nhiều phần ({so_phan} > {max_phan}) nên không mở. Hãy tách làm nhiều file.").into()); }
+    if tong > max_tong { return Err(format!("File này giải nén ra quá lớn ({} MB > {} MB) nên không mở. Hãy tách làm nhiều file.", tong >> 20, max_tong >> 20).into()); }
+    Ok(())
+}
 pub fn mo(goc: &[u8]) -> Result<Zip<'_>, Loi> {
     let mut z = ZipArchive::new(Cursor::new(goc)).map_err(|_| Loi::moi(Ma::KhongPhaiDocx, "không phải file .docx (file .doc cũ: mở bằng Word rồi Lưu thành .docx)"))?;
     // chi xet cac phan phai doc; phim, anh lon chen trong file thi duoc chep nguyen, khong giai nen
-    for i in 0..z.len() { if let Ok(f) = z.by_index_raw(i) { if f.size() > TOI_DA && [".xml", ".rels"].iter().any(|d| ten(&f).to_lowercase().ends_with(d)) { return Err(format!("File này giải nén ra quá lớn ({} MB) nên không mở. Hãy tách làm nhiều file.", f.size() >> 20).into()); } } }
+    let mut tong = 0u64;
+    for i in 0..z.len() {
+        if let Ok(f) = z.by_index_raw(i) {
+            tong = tong.saturating_add(f.size());
+            if f.size() > TOI_DA && [".xml", ".rels"].iter().any(|d| ten(&f).to_lowercase().ends_with(d)) { return Err(format!("File này giải nén ra quá lớn ({} MB) nên không mở. Hãy tách làm nhiều file.", f.size() >> 20).into()); }
+        }
+    }
+    kiem_ngan_sach_voi(z.len(), tong, SO_PHAN_TOI_DA, TONG_TOI_DA)?;
     Ok(z)
 }
 /// Ten mot phan. Ten ghi sai ma chu thi van lay duoc de con chep nguyen
@@ -61,6 +77,19 @@ mod thu {
         let mut z = zip::ZipWriter::new(Cursor::new(vec![])); z.start_file("word/media/big.bin", zip::write::SimpleFileOptions::default()).unwrap(); z.write_all(&vec![0u8; TOI_DA_NP as usize + 1]).unwrap(); let b = z.finish().unwrap().into_inner();
         assert!(lay(&mut mo(&b).unwrap(), "word/media/big.bin").is_none());
         assert!(lay_loi(&mut mo(&b).unwrap(), "word/media/big.bin").unwrap_err().contains("quá lớn"));
+    }
+    /// SEC-2: nhiều phần nhỏ dưới ngưỡng từng phần nhưng vượt tổng hoặc quá số phần thì từ chối
+    #[test] fn ngan_sach_tong_va_so_phan() {
+        assert!(kiem_ngan_sach_voi(10, 100, 10, 100).is_ok());
+        assert!(kiem_ngan_sach_voi(11, 100, 10, 100).unwrap_err().chu.contains("quá nhiều phần"));
+        assert!(kiem_ngan_sach_voi(10, 101, 10, 100).unwrap_err().chu.contains("quá lớn"));
+        let mut z = zip::ZipWriter::new(Cursor::new(vec![]));
+        for i in 0..(SO_PHAN_TOI_DA + 1) { z.start_file(format!("word/f{i}.xml"), zip::write::SimpleFileOptions::default()).unwrap(); z.write_all(b" ").unwrap(); }
+        let b = z.finish().unwrap().into_inner(); assert!(mo(&b).err().is_some_and(|e| e.chu.contains("quá nhiều phần")));
+        let mut z = zip::ZipWriter::new(Cursor::new(vec![]));
+        let n = (SO_PHAN_TOI_DA / 2).max(2); let co = TONG_TOI_DA as usize / n + 1024;
+        for i in 0..n { z.start_file(format!("word/t{i}.xml"), zip::write::SimpleFileOptions::default()).unwrap(); z.write_all(&vec![b' '; co]).unwrap(); }
+        let b = z.finish().unwrap().into_inner(); assert!(mo(&b).err().is_some_and(|e| e.chu.contains("quá lớn")));
     }
     #[test] fn duong_dan() {
         assert_eq!(duong("word/document.xml", "media/a.png"), "word/media/a.png"); assert_eq!(duong("word/document.xml", "../x/a.bin"), "x/a.bin"); assert_eq!(duong("word/document.xml", "/word/./a"), "word/./a"); assert_eq!(ten_rels("word/document.xml"), "word/_rels/document.xml.rels");
