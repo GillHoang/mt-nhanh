@@ -85,7 +85,7 @@ pub fn tao(ra: &Path, exe: &Path) -> Result<(), crate::loi::Loi> {
     ];
     let e = |e: zip::result::ZipError| e.to_string(); let mut z = zip::ZipWriter::new(Cursor::new(vec![]));
     for (t, b) in phan { z.start_file(t, zip::write::SimpleFileOptions::default()).map_err(e)?; z.write_all(&b).map_err(|e| e.to_string())? }
-    std::fs::write(ra, z.finish().map_err(e)?.into_inner()).map_err(|e| if matches!(e.raw_os_error(), Some(32 | 33)) { crate::loi::Loi::moi(crate::loi::Ma::DangMo, "Word đang mở. Hãy đóng hết Word rồi thử lại.\n\nNếu không thấy cửa sổ Word nào thì có Word chạy ngầm: hãy khởi động lại máy rồi cài lại.") } else { format!("không ghi được {}: {e}", ra.display()).into() })
+    crate::taicho::ghi_thay(ra, &z.finish().map_err(e)?.into_inner()).map_err(|e| if matches!(e.raw_os_error(), Some(32 | 33)) { crate::loi::Loi::moi(crate::loi::Ma::DangMo, "Word đang mở. Hãy đóng hết Word rồi thử lại.\n\nNếu không thấy cửa sổ Word nào thì có Word chạy ngầm: hãy khởi động lại máy rồi cài lại.") } else { format!("không ghi được {}: {e}", ra.display()).into() })
 }
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 //! Sua thang vao file: kiem file con mo, sao luu, thay file trong mot buoc.
 use std::{fs, io::{Read, Write}, os::windows::fs::OpenOptionsExt, path::{Path, PathBuf}};
 use crate::{goi, loi::{Loi, Ma}};
-use windows_sys::Win32::{Foundation::SYSTEMTIME, Storage::FileSystem::ReplaceFileW, System::{RestartManager::*, SystemInformation::GetLocalTime}};
+use windows_sys::Win32::{Foundation::SYSTEMTIME, Storage::FileSystem::{MoveFileExW, ReplaceFileW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH}, System::{RestartManager::*, SystemInformation::GetLocalTime}};
 
 pub const THU_MUC: &str = "Sao lưu MathType";
 pub fn w(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
@@ -33,6 +33,14 @@ pub fn doc_rieng(f: &Path) -> Result<Vec<u8>, Loi> {
 
 /// Ghi file va cho Windows ghi han xuong o dia: mat dien ngay sau do van con nguyen
 pub fn ghi_chac(p: &Path, b: &[u8]) -> std::io::Result<()> { let mut f = fs::File::create(p)?; f.write_all(b)?; f.sync_all() }
+/// Ghi qua file tạm cùng thư mục rồi thay nguyên tử: mất điện/AV chặn giữa chừng không để lại file cụt
+pub fn ghi_thay(p: &Path, b: &[u8]) -> std::io::Result<()> {
+    let ten = p.file_name().unwrap_or_default().to_string_lossy();
+    let tam = p.with_file_name(format!("~mtn-{}-{}.tmp", std::process::id(), ten));
+    ghi_chac(&tam, b)?;
+    let r = unsafe { MoveFileExW(wp(&tam).as_ptr(), wp(p).as_ptr(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) };
+    if r == 0 { let e = std::io::Error::last_os_error(); let _ = fs::remove_file(&tam); Err(e) } else { Ok(()) }
+}
 pub fn ra_mo(p: &Path) -> Loi { Loi::moi(Ma::RaDangMo, format!("{} đang mở, hãy đóng rồi chạy lại", p.display())) }
 /// Ghi file ket qua o cho nguoi goi chon. Dang co chuong trinh giu file cu thi bao dung ma
 pub fn ghi_ra(p: &Path, b: &[u8]) -> Result<(), Loi> { ghi_chac(p, b).map_err(|e| if matches!(e.raw_os_error(), Some(5 | 32 | 33)) { ra_mo(p) } else { format!("không ghi được {}: {e}", p.display()).into() }) }
@@ -82,7 +90,8 @@ fn thua(goc: &str, ds: &[String], nay: i64) -> Vec<String> {
 pub fn thung_rac(p: &Path) {
     use windows_sys::Win32::UI::Shell::{SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FO_DELETE, SHFILEOPSTRUCTW};
     let Ok(p) = std::path::absolute(p) else { return }; let mut t = wp(&p); t.push(0);
-    unsafe { let mut o: SHFILEOPSTRUCTW = std::mem::zeroed(); o.wFunc = FO_DELETE; o.pFrom = t.as_ptr(); o.fFlags = (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT) as u16; SHFileOperationW(&mut o); }
+    let r = unsafe { let mut o: SHFILEOPSTRUCTW = std::mem::zeroed(); o.wFunc = FO_DELETE; o.pFrom = t.as_ptr(); o.fFlags = (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT) as u16; SHFileOperationW(&mut o) };
+    if r != 0 { crate::nhatky::ghi(&format!("không chuyển được bản sao lưu cũ vào Thùng rác (mã {r:#x})")); }
 }
 /// Don ban sao luu cu cua dung file f. Hong thi thoi, file da sua xong roi. Khong dong toi ban giu
 fn don_sao_luu_giu(f: &Path, giu: Option<&Path>, bo: impl Fn(&Path)) {

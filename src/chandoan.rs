@@ -23,6 +23,7 @@ pub struct Env {
     pub du_lieu: String,
     pub hang_doi: String,
     pub sap: String,
+    pub thong_ke: String,
     /// (đường dẫn thật, tên thay thế) để lọc đường dẫn tài khoản trong nhật ký
     pub thay: Vec<(String, String)>,
 }
@@ -32,7 +33,7 @@ impl Env {
         Env {
             thoi_gian: gio_hien_tai(), windows: phien_ban_windows(), word: phien_ban_word(), mathtype: phien_ban_mathtype(),
             co_font: crate::viet::co_font(), co_mong: crate::viet::co_mong(), cache: thong_tin_cache(),
-            du_lieu: thong_tin_thu_muc(&crate::mt::duong_kho()), hang_doi, sap, thay: duong_rieng(),
+            du_lieu: thong_tin_thu_muc(&crate::mt::duong_kho()), hang_doi, sap, thong_ke: crate::nhatky::doc_thong_ke(10), thay: duong_rieng(),
         }
     }
 }
@@ -159,9 +160,10 @@ pub fn noi_dung(env: &Env, log: &str, ten_file: Option<&str>) -> String {
     let hang = { let h = sach(&env.hang_doi); if h.is_empty() { "không có".into() } else { h } };
     let co = |b: bool| if b { "có" } else { "không" };
     let sap = if env.sap.is_empty() { "không có".into() } else { sach(&env.sap) };
+    let tk = if env.thong_ke.trim().is_empty() { "chưa có".into() } else { env.thong_ke.lines().map(|l| sach(l)).collect::<Vec<_>>().join("\n") };
     format!(
-        "TDE Tools v{} — chẩn đoán lỗi\nTạo lúc: {}\nMáy: {}\nWord: {}\nMathType: {}\nFont tiếng Việt cho MathType: chữ thường {}, chữ mạnh {}\nBộ nhớ đệm: {}\nThư mục dữ liệu: {}\nHàng đợi: {}\nLần sập gần nhất: {}\n\n--- Nhật ký ({} dòng cuối, đã lọc {} dòng) ---\n{}\n--- Hết ---\nGhi chú: file này không chứa nội dung đề hay công thức; đường dẫn tài khoản đã được thay bằng tên chung.\n",
-        crate::caidat::BAN, env.thoi_gian, sach(&env.windows), sach(&env.word), sach(&env.mathtype), co(env.co_font), co(env.co_mong), sach(&env.cache), sach(&env.du_lieu), hang, sap, nhat_ky.lines().count(), bo, nhat_ky
+        "TDE Tools v{} — chẩn đoán lỗi\nTạo lúc: {}\nMáy: {}\nWord: {}\nMathType: {}\nFont tiếng Việt cho MathType: chữ thường {}, chữ mạnh {}\nBộ nhớ đệm: {}\nThư mục dữ liệu: {}\nHàng đợi: {}\nLần sập gần nhất: {}\n\n--- Thống kê mẻ gần đây ---\n{}\n--- Nhật ký ({} dòng cuối, đã lọc {} dòng) ---\n{}\n--- Hết ---\nGhi chú: file này không chứa nội dung đề hay công thức; đường dẫn tài khoản đã được thay bằng tên chung.\n",
+        crate::caidat::BAN, env.thoi_gian, sach(&env.windows), sach(&env.word), sach(&env.mathtype), co(env.co_font), co(env.co_mong), sach(&env.cache), sach(&env.du_lieu), hang, sap, tk, nhat_ky.lines().count(), bo, nhat_ky
     )
 }
 
@@ -204,7 +206,7 @@ pub fn chep_chu(s: &str) -> bool {
 mod thu {
     use super::*;
     fn env_mau() -> Env {
-        Env { thoi_gian: "2026-12-28 01:02:03".into(), windows: "Windows 11 Pro 24H2 (10.0.26100.1234)".into(), word: "16.0.1.2".into(), mathtype: "7.0.1 (C:\\Program Files (x86)\\MathType)".into(), co_font: true, co_mong: false, cache: "1,5 MB".into(), du_lieu: "2,0 MB, 3 file".into(), hang_doi: "1 file lỗi".into(), sap: "src\\main.rs:42".into(),
+        Env { thoi_gian: "2026-12-28 01:02:03".into(), windows: "Windows 11 Pro 24H2 (10.0.26100.1234)".into(), word: "16.0.1.2".into(), mathtype: "7.0.1 (C:\\Program Files (x86)\\MathType)".into(), co_font: true, co_mong: false, cache: "1,5 MB".into(), du_lieu: "2,0 MB, 3 file".into(), hang_doi: "1 file lỗi".into(), sap: "src\\main.rs:42".into(), thong_ke: "2026-12-28 01:00:00 me file=2 xong=1".into(),
             thay: vec![("C:\\Users\\TenNguoiDung".into(), "%USERPROFILE%".into()), ("D:\\Data\\TenNguoiDung\\Temp".into(), "%TEMP%".into())] }
     }
     #[test] fn noi_dung_va_loc() {
@@ -231,7 +233,7 @@ mod thu {
         let t = noi_dung(&env_mt, "", None); assert!(!t.contains("TenNguoiDung") && t.contains("MathType: 7.0.1 (%USERPROFILE%\\MathType)"), "{t}");
         let env_other = Env { mathtype: "7.0.1 (C:\\Users\\Hai Anh\\MathType)".into(), ..env_mau() };
         let t = noi_dung(&env_other, "", None); assert!(!t.contains("Hai Anh") && t.contains("MathType: 7.0.1 (%USERPROFILE%\\MathType)"), "{t}");
-        let no = Env { thay: vec![], sap: String::new(), ..env_mau() }; let t = noi_dung(&no, "dòng ngắn", None); assert!(t.contains("Lần sập gần nhất: không có") && t.contains("dòng ngắn"));
+        let no = Env { thay: vec![], sap: String::new(), thong_ke: String::new(), ..env_mau() }; let t = noi_dung(&no, "dòng ngắn", None); assert!(t.contains("Lần sập gần nhất: không có") && t.contains("Thống kê mẻ gần đây ---\nchưa có") && t.contains("dòng ngắn"));
     }
     #[test] fn xuat_khong_ghi_de() {
         let g = std::env::temp_dir().join(format!("mtn_cd_{}", std::process::id())); let _ = fs::remove_dir_all(&g);

@@ -1,21 +1,16 @@
 //! Ghi nguon de vao dau moi cau: "Câu 1. (GK2 25-26 THPT Duy Tân) ...", chu dam mau xanh la. Chi them hoac thay dung cho do, phan con lai cua file giu nguyen.
-use crate::{goi, loi::{Loi, Ma}, form::{doc_kieu, So}, xml::{ap_dung, ky_tu, thoat, Cay, Sua}};
+use crate::{goi, loi::{Loi, Ma}, form::{doc_kieu, So}, text::ro as la_nguon, xml::{ap_dung, ky_tu, thoat, Cay, Sua}};
+pub use crate::text::tim;
 use regex::Regex;
 use std::{io::{Cursor, Write}, sync::LazyLock};
 use zip::{write::SimpleFileOptions, ZipWriter};
 
 pub const MAU: &str = "00B050";
 macro_rules! re { ($t:expr) => { LazyLock::new(|| Regex::new($t).unwrap()) } }
-static NGOAC: LazyLock<Regex> = re!(r"^[\s\x{fffc}]*(\((?:[^()]|\([^()]*\))*\)|(?:GK|CK|HK)\s*(?:\d|I{1,2})\s+\d\d\s*[-–]\s*\d\d\b[^()]{0,60}\))");
-static LA_NGUON: LazyLock<Regex> = re!(r"(?i)\b\d\d\s*[-–]\s*\d\d(?:\b|_)|\b(?:THPT|THCS|THPTQG|TNTHPT|SGK|SBT|SBD|KSCL|HSG|Sở|Chuyên|Trường|(?:GK|CK|HK)\s*(?:\d|I{1,2}))\b|^\((?:trích|đề|nguồn)\b");
-static DIEM: LazyLock<Regex> = re!(r"(?i)^\(\s*[\d.,/]+\s*(?:điểm|đ)\s*\)");
 static VI_DU: LazyLock<Regex> = re!(r"(?i)^\s*(?:(?:ví\s*dụ|vd|bài\s*(?:tập|toán)?|câu)\s*\d*\s*[.:)]*\s*)?");
 static THE: LazyLock<Regex> = re!(r"(?i)^\s*\[\s*(?:NGUỒN|NGUON)\s*\]\s*:?\s*(.*)$");
 static CAU: LazyLock<Regex> = re!(r"(?i)^\s*(?P<t1>\[\s*(?:TN|ĐS|DS|Đ/S|TLN|TL)\s*\]\s*[:.]?\s*)?(?P<c>(?P<k>câu|bài)\s*(?:hỏi\s*)?\d+\s*(?P<d>[.:)]*)\s*)?(?P<t2>\[\s*(?:TN|ĐS|DS|Đ/S|TLN|TL)\s*\]\s*[:.]?\s*)?");
 static PA: LazyLock<Regex> = re!(r"^\s*(?:[A-D]\s*[.)]|[a-h]\s*\))");
-
-/// Nguon da co o dau doan chu: vi tri byte cua cum "(...)"
-pub fn tim(s: &str) -> Option<(usize, usize)> { let m = NGOAC.captures(s)?.get(1)?; (LA_NGUON.is_match(m.as_str()) && !DIEM.is_match(m.as_str())).then(|| (m.start(), m.end())) }
 
 /// "GK2 - 2025 2026 - THPT Duy Tân" -> "GK2 25-26 THPT Duy Tân"
 pub fn tu_ten(ten: &str) -> String {
@@ -26,7 +21,7 @@ pub fn tu_ten(ten: &str) -> String {
     gon(&format!("{} {}-{} {}", s[..m.get(0).unwrap().start()].replace(['-', '–'], " "), &m[1], &m[2], bo(&s[m.get(0).unwrap().end()..])))
 }
 /// Ten file co ghi nguon that khong ("Document1" thi khong)
-pub fn ro(s: &str) -> bool { LA_NGUON.is_match(&format!("({s})")) }
+pub fn ro(s: &str) -> bool { la_nguon(s) }
 /// Bo ngoac va khoang trang thua nguoi dung go kem
 pub fn sach(s: &str) -> String { let s = s.trim(); let s = s.strip_prefix('(').and_then(|x| x.strip_suffix(')')).filter(|x| !x.contains('(')).unwrap_or(s); s.split_whitespace().collect::<Vec<_>>().join(" ") }
 

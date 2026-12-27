@@ -143,19 +143,19 @@ extern "system" {
     fn DeleteObject(o: *mut c_void) -> i32;
     fn GetGlyphOutlineA(d: *mut c_void, c: u32, f: u32, m: *mut [i32; 5], n: u32, b: *mut c_void, mat: *const [i16; 8]) -> u32;
 }
-pub struct Phong { dc: *mut c_void, f: HashMap<Vec<u8>, *mut c_void>, g: HashMap<(Vec<u8>, u8), [f64; 4]> }
+pub struct Phong { dc: *mut c_void, f: HashMap<Vec<u8>, *mut c_void>, g: HashMap<Vec<u8>, HashMap<u8, [f64; 4]>> }
 /// Khong tra font lai thi chay vai tram file mot luot la het cho cua Windows
 impl Drop for Phong { fn drop(&mut self) { unsafe { DeleteDC(self.dc); for &f in self.f.values() { DeleteObject(f); } } } }
 impl Phong {
     pub fn moi() -> Self { Phong { dc: unsafe { CreateCompatibleDC(std::ptr::null_mut()) }, f: HashMap::new(), g: HashMap::new() } }
     /// Khung muc cua ky tu theo ti le co chu
     fn muc(&mut self, f: &[u8], c: u8) -> [f64; 4] {
-        let k = (f[8..].to_vec(), c); if let Some(x) = self.g.get(&k) { return *x; }
-        let h = *self.f.entry(k.0.clone()).or_insert_with(|| unsafe { CreateFontA(-2048, 0, 0, 0, u16::from_le_bytes([f[8], f[9]]) as i32, f[10] as u32, 0, 0, f[13] as u32, 0, 0, 0, 0, f[18..].as_ptr()) });
+        let k = &f[8..]; if let Some(x) = self.g.get(k).and_then(|m| m.get(&c)) { return *x; }
+        let h = *self.f.entry(k.to_vec()).or_insert_with(|| unsafe { CreateFontA(-2048, 0, 0, 0, u16::from_le_bytes([f[8], f[9]]) as i32, f[10] as u32, 0, 0, f[13] as u32, 0, 0, 0, 0, f[18..].as_ptr()) });
         let mut m = [0i32; 5];
         let r = unsafe { SelectObject(self.dc, h); GetGlyphOutlineA(self.dc, c as u32, 0, &mut m, 0, std::ptr::null_mut(), &[0, 1, 0, 0, 0, 0, 0, 1]) };
         let v = if r == u32::MAX { [0.0, -0.75, 0.6, 0.25] } else { [m[2] as f64 / 2048.0, -m[3] as f64 / 2048.0, (m[2] + m[0]) as f64 / 2048.0, (m[1] - m[3]) as f64 / 2048.0] };
-        self.g.insert(k, v); v
+        self.g.entry(k.to_vec()).or_default().insert(c, v); v
     }
     fn khung(&mut self, n: &Net) -> [f64; 4] {
         match n {

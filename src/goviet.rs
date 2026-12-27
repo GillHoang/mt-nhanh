@@ -26,7 +26,14 @@ static CUA_MT: AtomicIsize = AtomicIsize::new(0); static LUC_CHO: AtomicU32 = At
 /// Clipboard cua nguoi dung: (dinh dang, du lieu)
 static LUU: Mutex<Vec<(u32, Giu)>> = Mutex::new(vec![]);
 enum Giu { Khoi(Vec<u8>), Emf(isize) }
-impl Drop for Giu { fn drop(&mut self) { if let Giu::Emf(h) = self { unsafe { DeleteEnhMetaFile(*h as _); } } } }
+impl Drop for Giu {
+    fn drop(&mut self) {
+        match self {
+            Giu::Khoi(b) => { for x in b.iter_mut() { unsafe { std::ptr::write_volatile(x, 0); } } }
+            Giu::Emf(h) => { unsafe { DeleteEnhMetaFile(*h as _); } }
+        }
+    }
+}
 
 unsafe fn dd(t: &str) -> u32 { RegisterClipboardFormatW(w(t).as_ptr()) }
 unsafe fn la_mt(h: HWND) -> bool { let mut b = [0u16; 40]; let n = GetClassNameW(h, b.as_mut_ptr(), 40); String::from_utf16_lossy(&b[..n.max(0) as usize]) == LOP_MT }
@@ -121,9 +128,9 @@ unsafe extern "system" fn xu_ly(h: HWND, m: u32, a: WPARAM, b: LPARAM) -> LRESUL
         WM_TIMER if a == 3 => { if dat_lai_kieu() { KillTimer(h, 3); } 0 }
         WM_TIMER if a == 2 => { nhin(); if DA_THAY.load(SeqCst) && !DANG_MT.load(SeqCst) && !DANG_DAN.load(SeqCst) { tra(h) } 0 }
         WM_TIMER => { if !con_word() { SendMessageW(h, WM_CLOSE, 0, 0); } 0 }
-        // Tra truoc khi huy: dang huy thi Windows khong cho cua so nay mo clipboard nua
-        WM_CLOSE => { tra(h); DestroyWindow(h); 0 }
-        WM_DESTROY => { PostQuitMessage(0); 0 }
+        // Tra truoc khi huy: dang huy thi Windows khong cho cua so nay mo clipboard nua. Thu lai vai lan neu chuong trinh khac dang mo clipboard
+        WM_CLOSE => { for _ in 0..10 { tra(h); if !DA_THAY.load(SeqCst) { break; } Sleep(10); } DestroyWindow(h); 0 }
+        WM_DESTROY => { giu(&LUU).clear(); giu(&LUU).shrink_to_fit(); PostQuitMessage(0); 0 }
         _ => DefWindowProcW(h, m, a, b),
     }
 }

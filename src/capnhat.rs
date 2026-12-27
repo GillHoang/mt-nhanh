@@ -1,8 +1,8 @@
 //! Cap nhat tu GitHub: hoi ban moi nhat, tai bo cai, doi chieu ma SHA-256 va chu ky cua tac gia (chuky.rs) roi moi chay. Khong gui thong tin gi cua nguoi dung.
-use crate::{caidat::BAN, chuky, giu, taicho::w};
+use crate::{chuky, giu, paths::BAN, taicho::w};
 use regex::Regex;
-use std::{fs, path::PathBuf, ptr::{null, null_mut}, sync::{LazyLock, Mutex}, time::{SystemTime, UNIX_EPOCH}};
-use windows_sys::Win32::Networking::WinHttp::*;
+use std::{ffi::c_void, fs, path::{Path, PathBuf}, ptr::{null, null_mut}, sync::{LazyLock, Mutex}, time::{SystemTime, UNIX_EPOCH}};
+use windows_sys::Win32::{Foundation::CloseHandle, Networking::WinHttp::*, System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject}};
 
 // Kho van ten mt-nhanh: ban cu chi nhan dia chi nay, doi ten kho la nguoi dang dung het cap nhat duoc
 const API: &str = "https://api.github.com/repos/GillHoang/mt-nhanh/releases?per_page=30";
@@ -16,7 +16,7 @@ pub struct Moi { pub ban: String, pub url: String, pub ma: String, /// dia chi f
     pub ky: String, pub cach: usize, pub tt: Vec<String> }
 impl Moi { pub fn ep(&self) -> bool { self.cach >= BAT_BUOC } }
 
-pub fn cho() -> Option<PathBuf> { Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("MTNhanh")) }
+pub fn cho() -> Option<PathBuf> { crate::paths::du_lieu() }
 pub const SO: &str = "capnhat.txt";
 fn so(b: &str) -> Vec<u32> { b.split('.').map(|x| x.parse().unwrap_or(0)).collect() }
 
@@ -123,7 +123,7 @@ pub fn hoi() -> Result<Option<Moi>, String> {
     if chuky::khoa().is_empty() { return Err("Chưa có khoá công khai nên không kiểm tra được bản cập nhật.".into()); }
     let m = doc(&String::from_utf8_lossy(&tai(API, |_, _| {})?), BAN, true).ok_or("Không đọc được thông tin bản mới.")?; let m = moi_hon(&m.ban, BAN).then_some(m);
     let (ban, cach, tt) = m.clone().map_or_else(Default::default, |m| (m.ban, m.cach, m.tt));
-    { let _g = giu(&SO_KHOA); ghi_so(&So { luc: bay_gio(), ban, cach, tt, ..doc_so() }); }
+    { let _g = khoa_so(); ghi_so(&So { luc: bay_gio(), ban, cach, tt, ..doc_so() }); }
     Ok(m)
 }
 fn sha256(b: &[u8]) -> Option<String> { Some(chuky::hex(&chuky::sha(b)?)) }
@@ -144,8 +144,14 @@ pub fn lay(m: &Moi, tien: impl Fn(usize, usize)) -> Result<PathBuf, String> {
     let ky = String::from_utf8_lossy(&tai(&m.ky, |_, _| {})?).into_owned();
     let b = tai(&m.url, tien)?; nhan(&khoa, m, &b, &ky)?;
     let g = cho().ok_or("không thấy LOCALAPPDATA")?; let f = g.join(format!("MT-Nhanh-Setup-v{}.exe", m.ban));
-    fs::create_dir_all(&g).and_then(|_| fs::write(&f, b)).map_err(|_| "Không lưu được bản mới vào máy. Hãy khởi động lại máy rồi thử lại.".to_string())?; Ok(f)
+    let loi_luu = || "Không lưu được bản mới vào máy. Hãy khởi động lại máy rồi thử lại.".to_string();
+    fs::create_dir_all(&g).map_err(|_| loi_luu())?;
+    crate::taicho::ghi_thay(&f, &b).map_err(|_| loi_luu())?;
+    if !kiem_file(&f, &m.ma) { let _ = fs::remove_file(&f); return Err("Bản cập nhật lưu xuống không khớp mã SHA-256 nên không cài. Hãy thử lại.".into()); }
+    Ok(f)
 }
+/// Kiểm lại file đã lưu ngay trước khi chạy: đề phòng có tiến trình khác thay file giữa hai bước
+pub fn kiem_file(f: &Path, ma: &str) -> bool { fs::read(f).is_ok_and(|b| dung(&b, ma)) }
 /// Xoa bo cai cu da tai
 pub fn don() { if let Some(g) = cho() { for f in fs::read_dir(g).into_iter().flatten().flatten() { if f.file_name().to_string_lossy().starts_with("MT-Nhanh-Setup-v") { let _ = fs::remove_file(f.path()); } } } }
 
@@ -155,24 +161,36 @@ pub fn don() { if let Some(g) = cho() { for f in fs::read_dir(g).into_iter().fla
 struct So { luc: u64, ban: String, nhac: String, cach: usize, thu: String, tt: Vec<String> }
 fn doc_chu(t: &str) -> So { let mut l = t.lines().map(ToString::to_string); let mut k = || l.next().unwrap_or_default(); So { luc: k().parse().unwrap_or(0), ban: k(), nhac: k(), cach: k().parse().unwrap_or(0), thu: k(), tt: l.collect() } }
 fn viet_chu(s: &So) -> String { format!("{}\n{}\n{}\n{}\n{}\n{}", s.luc, s.ban, s.nhac, s.cach, s.thu, s.tt.iter().map(|x| format!("{x}\n")).collect::<String>()) }
-/// Khoa doc-sua-ghi capnhat.txt giua luong nen va UI
+/// Khoa doc-sua-ghi capnhat.txt giua luong nen va UI trong cung tien trinh
 static SO_KHOA: Mutex<()> = Mutex::new(());
+/// Them khoa dat ten giua cac tien trinh (nhieu Word / TDE Tools cung ghi mot file)
+struct KhoaSo { _trong: std::sync::MutexGuard<'static, ()>, h: *mut c_void, da_giu: bool }
+impl Drop for KhoaSo {
+    fn drop(&mut self) {
+        if !self.h.is_null() { unsafe { if self.da_giu { ReleaseMutex(self.h); } CloseHandle(self.h); } }
+    }
+}
+fn khoa_so() -> KhoaSo {
+    let trong = giu(&SO_KHOA);
+    let h = unsafe { CreateMutexW(null_mut(), 0, w("TDE-Tools-CapNhat").as_ptr()) };
+    let da_giu = !h.is_null() && matches!(unsafe { WaitForSingleObject(h, 5000) }, 0 | 0x80);
+    KhoaSo { _trong: trong, h, da_giu }
+}
 fn doc_so() -> So { doc_chu(&cho().and_then(|g| fs::read_to_string(g.join(SO)).ok()).unwrap_or_default()) }
 fn ghi_so(s: &So) {
-    if let Some(g) = cho() { let _ = fs::create_dir_all(&g); let f = g.join(SO); let tam = g.join(format!("{SO}.{}.tmp", std::process::id()));
-        if fs::write(&tam, viet_chu(s)).is_ok() { if fs::rename(&tam, &f).is_err() { let _ = fs::write(&f, viet_chu(s)); let _ = fs::remove_file(&tam); } } }
+    if let Some(g) = cho() { let _ = fs::create_dir_all(&g); let f = g.join(SO); let _ = crate::taicho::ghi_thay(&f, viet_chu(s).as_bytes()); }
 }
 fn bay_gio() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |x| x.as_secs()) }
-pub fn hoi_ngam() { let luc = { let _g = giu(&SO_KHOA); doc_so().luc }; if bay_gio().abs_diff(luc) >= 86400 { std::thread::spawn(|| { let _ = hoi(); }); } }
+pub fn hoi_ngam() { let luc = { let _g = khoa_so(); doc_so().luc }; if bay_gio().abs_diff(luc) >= 86400 { std::thread::spawn(|| { let _ = hoi(); }); } }
 /// Ban moi can nhac trong Word: moi ban mot lan, da qua cu thi lan nao cung nhac
 pub fn nhac() -> Option<Moi> {
-    let _g = giu(&SO_KHOA);
+    let _g = khoa_so();
     let s = doc_so(); if !moi_hon(&s.ban, BAN) { return None; } let m = Moi { ban: s.ban.clone(), cach: s.cach, tt: s.tt.clone(), ..Default::default() };
     if s.ban == s.nhac { return m.ep().then_some(m); } ghi_so(&So { nhac: s.ban.clone(), ..s }); Some(m)
 }
 /// Bat buoc cap nhat ma da thu ban nay roi van con ban cu (bi chan, dang mo Word...): lan sau cho dung tam, khong khoa nguoi dung o ngoai
-pub fn ghi_thu(ban: &str) { let _g = giu(&SO_KHOA); ghi_so(&So { thu: ban.into(), ..doc_so() }) }
-pub fn da_thu(ban: &str) -> bool { let _g = giu(&SO_KHOA); doc_so().thu == ban }
+pub fn ghi_thu(ban: &str) { let _g = khoa_so(); ghi_so(&So { thu: ban.into(), ..doc_so() }) }
+pub fn da_thu(ban: &str) -> bool { let _g = khoa_so(); doc_so().thu == ban }
 
 #[cfg(test)]
 mod thu {

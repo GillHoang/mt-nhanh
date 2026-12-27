@@ -1,5 +1,5 @@
 //! Goi MT6.dll cua MathType de ap font Euclid 12 va ve anh. MathType giu kich thuoc trong vung nho chung ca may nen phai ve tuan tu.
-use std::{cell::OnceCell, collections::HashMap, ffi::{c_char, c_void, CString}, fs, io::{Read, Write}, path::{Path, PathBuf}, time::{Duration, Instant}};
+use std::{cell::OnceCell, collections::HashMap, ffi::{c_char, c_void, CString}, fs, io::{Read, Seek, SeekFrom, Write}, path::{Path, PathBuf}, time::{Duration, Instant}};
 
 #[repr(C)] #[derive(Default)]
 struct Dims([i32; 5]);
@@ -234,8 +234,8 @@ fn sua_wmf(b: Vec<u8>) -> Vec<u8> {
     o
 }
 
-/// Mot muc trong bo nho: chi giai nen khi co nguoi hoi toi
-struct MucKho { nen: std::ops::Range<usize>, anh: OnceCell<Option<Anh>> }
+/// Mot muc trong bo nho: chi doc/giai nen khi co nguoi hoi toi
+struct MucKho { nen: u64, n: u32, crc: u32, anh: OnceCell<Option<Anh>> }
 fn mo_nen(b: &[u8]) -> Option<Anh> {
     let mut v = vec![]; flate2::read::DeflateDecoder::new(b).read_to_end(&mut v).ok()?; if v.len() <= 16 { return None; }
     let j = u32_(&v, 12); let mtef = v.get(16..16 + j)?.to_vec();
@@ -247,7 +247,7 @@ pub const TEN_KHO: &str = "congthuc-5.kho";
 /// Thu muc du lieu cua chuong trinh (%LOCALAPPDATA%\MTNhanh; khong co thi o thu muc tam)
 pub fn duong_kho() -> PathBuf { std::env::var_os("LOCALAPPDATA").map_or(std::env::temp_dir(), PathBuf::from).join("MTNhanh") }
 /// Bo nho cong thuc tren dia: ghi noi duoi, moi muc co ma kiem tra nen tat may giua chung khong hong
-pub struct Kho { f: PathBuf, ghi: Option<fs::File>, b: Vec<u8>, lanh: usize, m: HashMap<Vec<u8>, MucKho>, khoa: Vec<u8> }
+pub struct Kho { f: PathBuf, ghi: Option<fs::File>, doc: Option<fs::File>, lanh: u64, dai: u64, m: HashMap<Vec<u8>, MucKho>, khoa: Vec<u8> }
 impl Kho {
     /// Xoa bo nho cua ban cu khong con ai doc. Goi mot lan luc khoi dong, khong goi lai moi lan mo bo nho
     pub fn don_cu() {
@@ -260,22 +260,40 @@ impl Kho {
         Self::mo_file(g.join(TEN_KHO), crc32fast::hash(&fs::read(file_font()).unwrap_or_default()).to_le_bytes().to_vec())
     }
     fn mo_file(f: PathBuf, khoa: Vec<u8>) -> Self {
-        let b = fs::read(&f).unwrap_or_default(); let mut m = HashMap::new(); let mut p = 0;
-        if b.len() <= KHO_DAY {
-            while p + 12 <= b.len() {
-                let (a, n) = (u32_(&b, p), u32_(&b, p + 4)); let d = p + 12;
-                if d + a + n > b.len() || crc32fast::hash(&b[d..d + a + n]) as usize != u32_(&b, p + 8) { break; }
-                m.insert(b[d..d + a].to_vec(), MucKho { nen: d + a..d + a + n, anh: OnceCell::new() });
-                p = d + a + n;
+        let doc = fs::File::open(&f).ok(); let dai = fs::metadata(&f).map_or(0, |m| m.len()); let mut m = HashMap::new(); let mut lanh = 0u64;
+        if dai <= KHO_DAY as u64 {
+            if let Some(mut r) = doc.as_ref().and_then(|x| x.try_clone().ok()) {
+                loop {
+                    let mut hdr = [0u8; 12]; if r.read_exact(&mut hdr).is_err() { break; }
+                    let (a, n, crc) = (u32_(&hdr, 0) as u32, u32_(&hdr, 4) as u32, u32_(&hdr, 8) as u32);
+                    let du = r.stream_position().unwrap_or(0);
+                    let Some(sau) = du.checked_add(a as u64).and_then(|x| x.checked_add(n as u64)) else { break };
+                    if a == 0 || sau > dai { break; }
+                    let mut key = vec![0u8; a as usize]; if r.read_exact(&mut key).is_err() { break; }
+                    if r.seek(SeekFrom::Current(n as i64)).is_err() { break; }
+                    let nen = du + a as u64;
+                    m.insert(key, MucKho { nen, n, crc, anh: OnceCell::new() });
+                    lanh = sau;
+                    if r.stream_position().is_err() { break; }
+                }
             }
         }
-        Kho { f, ghi: None, b, lanh: p, m, khoa }
+        Kho { f, ghi: None, doc, lanh, dai, m, khoa }
     }
     fn ten(&self, e: &[u8]) -> Vec<u8> { [&self.khoa[..], e].concat() }
-    pub fn lay(&self, e: &[u8]) -> Option<&Anh> { let k = self.m.get(&self.ten(e))?; k.anh.get_or_init(|| mo_nen(&self.b[k.nen.clone()])).as_ref() }
+    pub fn lay(&self, e: &[u8]) -> Option<&Anh> {
+        let key = self.ten(e); let k = self.m.get(&key)?;
+        k.anh.get_or_init(|| {
+            use std::os::windows::fs::FileExt;
+            let f = self.doc.as_ref()?; let mut comp = vec![0u8; k.n as usize]; let mut p = 0;
+            while p < comp.len() { let r = f.seek_read(&mut comp[p..], k.nen + p as u64).ok()?; if r == 0 { return None; } p += r; }
+            let mut h = crc32fast::Hasher::new(); h.update(&key); h.update(&comp); if h.finalize() != k.crc { return None; }
+            mo_nen(&comp)
+        }).as_ref()
+    }
     /// Mo de ghi noi. Duoi hong chi cat o day (dang giu khoa MathType) va chi khi khong co tien trinh nao vua ghi them
     fn mo_ghi(&self) -> Option<fs::File> {
-        if self.lanh < self.b.len() { if let Ok(f) = fs::OpenOptions::new().write(true).open(&self.f) { if f.metadata().is_ok_and(|x| x.len() == self.b.len() as u64) { let _ = f.set_len(self.lanh as u64); } } }
+        if self.lanh < self.dai { if let Ok(f) = fs::OpenOptions::new().write(true).open(&self.f) { if f.metadata().is_ok_and(|x| x.len() == self.dai) { let _ = f.set_len(self.lanh); } } }
         fs::OpenOptions::new().create(true).append(true).open(&self.f).ok()
     }
     pub fn them(&mut self, e: &[u8], a: Anh) {
@@ -288,7 +306,7 @@ impl Kho {
         let mut o = (k.len() as u32).to_le_bytes().to_vec(); o.extend((z.len() as u32).to_le_bytes()); o.extend(crc32fast::hash(&t).to_le_bytes()); o.extend(t);
         if self.ghi.is_none() { self.ghi = self.mo_ghi() }
         if let Some(f) = &mut self.ghi { let _ = f.write_all(&o); }
-        self.m.insert(k, MucKho { nen: 0..0, anh: OnceCell::from(Some(a)) });
+        self.m.insert(k, MucKho { nen: 0, n: 0, crc: 0, anh: OnceCell::from(Some(a)) });
     }
 }
 

@@ -11,7 +11,8 @@ const TOI_DA_NP: u64 = if cfg!(test) { 4 << 20 } else { 256 << 20 };
 pub const TONG_TOI_DA: u64 = if cfg!(test) { 8 << 20 } else { 256 << 20 };
 /// Số phần tối đa trong một file .docx
 pub const SO_PHAN_TOI_DA: usize = if cfg!(test) { 64 } else { 1000 };
-fn gioi_han(t: &str) -> u64 { let t = t.to_lowercase(); if t.ends_with(".xml") || t.ends_with(".rels") { TOI_DA } else { TOI_DA_NP } }
+fn la_xml_hoac_rels(t: &str) -> bool { let b = t.as_bytes(); (b.len() >= 4 && b[b.len() - 4..].eq_ignore_ascii_case(b".xml")) || (b.len() >= 5 && b[b.len() - 5..].eq_ignore_ascii_case(b".rels")) }
+fn gioi_han(t: &str) -> u64 { if la_xml_hoac_rels(t) { TOI_DA } else { TOI_DA_NP } }
 pub type Zip<'a> = ZipArchive<Cursor<&'a [u8]>>;
 /// Lien ket: vi tri cua the trong file .rels de xoa hay sua
 pub struct Rel { pub kieu: String, pub dich: String, pub ngoai: bool, pub cho: (usize, usize) }
@@ -28,7 +29,7 @@ pub fn mo(goc: &[u8]) -> Result<Zip<'_>, Loi> {
     for i in 0..z.len() {
         if let Ok(f) = z.by_index_raw(i) {
             tong = tong.saturating_add(f.size());
-            if f.size() > TOI_DA && [".xml", ".rels"].iter().any(|d| ten(&f).to_lowercase().ends_with(d)) { return Err(format!("File này giải nén ra quá lớn ({} MB) nên không mở. Hãy tách làm nhiều file.", f.size() >> 20).into()); }
+            if f.size() > TOI_DA && la_xml_hoac_rels(&ten(&f)) { return Err(format!("File này giải nén ra quá lớn ({} MB) nên không mở. Hãy tách làm nhiều file.", f.size() >> 20).into()); }
         }
     }
     kiem_ngan_sach_voi(z.len(), tong, SO_PHAN_TOI_DA, TONG_TOI_DA)?;

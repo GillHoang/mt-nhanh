@@ -855,7 +855,7 @@ impl Viet {
     }
 }
 const XANH: &str = r#"<w:color w:val="00B050"/>"#;
-fn to_nguon(mut t: Day) -> Day { let s = chu(&t); if let Some((a, b)) = crate::nguon::tim(&s) { for x in &mut t[vt(&s, a)..vt(&s, b)] { x.st = Rc::new(St { nguon: true, ..(*x.st).clone() }) } } t }
+fn to_nguon(mut t: Day) -> Day { let s = chu(&t); if let Some((a, b)) = crate::text::tim(&s) { for x in &mut t[vt(&s, a)..vt(&s, b)] { x.st = Rc::new(St { nguon: true, ..(*x.st).clone() }) } } t }
 /// "Gợi ý:" trong de: dam, gach chan nhu mau
 fn goi_y(t: &[Tok]) -> Day { static RE: LazyLock<Regex> = re!(r"Gợi ý\s*:"); let s = chu(t); match RE.find(&s) { Some(m) => { let (a, b) = (vt(&s, m.start()), vt(&s, m.end())); dam(&dam(t, a, a + 5, true), a, b, false) } None => t.to_vec() } }
 

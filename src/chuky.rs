@@ -4,6 +4,10 @@ use crate::{loi::Loi, taicho};
 use std::{fs, path::{Path, PathBuf}, ptr::{null, null_mut}};
 use windows_sys::Win32::Security::Cryptography::*;
 
+/// Xoa bo nho chua khoa rieng truoc khi giai phong
+struct Xoa(Vec<u8>);
+impl Drop for Xoa { fn drop(&mut self) { for x in &mut self.0 { unsafe { std::ptr::write_volatile(x, 0); } } } }
+
 pub type Khoa = [u8; 64];
 /// Khoa cong khai dong trong chuong trinh, moi dong mot khoa (co the co khoa du phong)
 pub fn khoa() -> Vec<Khoa> { doc_khoa(include_str!("../khuon/khoa-cong.txt")) }
@@ -32,19 +36,21 @@ pub fn dung(khoa: &[Khoa], ban: &str, b: &[u8], ky: &str) -> bool {
 pub fn tao_khoa(ra: &Path) -> Result<String, Loi> {
     let ra = std::path::absolute(ra).map_err(|e| e.to_string())?; if ra.exists() { return Err(format!("{} đã có, không ghi đè khoá cũ", ra.display()).into()); }
     if ra.ancestors().any(|g| g.join(".git").exists()) { return Err("Không để khoá riêng trong kho Git. Hãy chọn thư mục khác.".into()); }
-    let mut b = vec![0u8; 256]; let mut n = 0; let mut h = null_mut();
+    let mut b = Xoa(vec![0u8; 256]); let mut n = 0; let mut h = null_mut();
     unsafe {
         if BCryptGenerateKeyPair(BCRYPT_ECDSA_P256_ALG_HANDLE, &mut h, 256, 0) != 0 { return Err("Windows không tạo được khoá".into()); } let k = K(h);
-        if BCryptFinalizeKeyPair(k.0, 0) != 0 || BCryptExportKey(k.0, null_mut(), BCRYPT_ECCPRIVATE_BLOB, b.as_mut_ptr(), b.len() as u32, &mut n, 0) != 0 || n != 104 { return Err("Windows không xuất được khoá".into()); }
+        if BCryptFinalizeKeyPair(k.0, 0) != 0 || BCryptExportKey(k.0, null_mut(), BCRYPT_ECCPRIVATE_BLOB, b.0.as_mut_ptr(), b.0.len() as u32, &mut n, 0) != 0 || n != 104 { return Err("Windows không xuất được khoá".into()); }
     }
-    fs::write(&ra, format!("# Khoa RIENG ky ban cap nhat TDE Tools. Ai co file nay deu phat hanh duoc ban gia: khong gui cho ai, khong dua len mang. Mat file nay thi khong ky duoc ban moi, nen cat them mot ban o USB.\r\n{}\r\n", hex(&b[8..104]))).map_err(|e| format!("không ghi được {}: {e}", ra.display()))?;
-    Ok(hex(&b[8..72]))
+    fs::write(&ra, format!("# Khoa RIENG ky ban cap nhat TDE Tools. Ai co file nay deu phat hanh duoc ban gia: khong gui cho ai, khong dua len mang. Mat file nay thi khong ky duoc ban moi, nen cat them mot ban o USB.\r\n{}\r\n", hex(&b.0[8..104]))).map_err(|e| format!("không ghi được {}: {e}", ra.display()))?;
+    Ok(hex(&b.0[8..72]))
 }
 /// Ky bo cai, ghi <bo cai>.ky nam canh. cong: khoa cong khai ma may nguoi dung nhan
 pub fn ky_file(khoa: &Path, exe: &Path, ban: &str, cong: &[Khoa]) -> Result<PathBuf, Loi> {
-    let sai = || Loi::from(format!("{} không phải file khoá riêng", khoa.display())); let t = String::from_utf8_lossy(&taicho::doc_rieng(khoa)?).into_owned(); let k = t.lines().filter(|l| !l.starts_with('#')).find_map(|l| tu_hex(l).filter(|k| k.len() == 96)).ok_or_else(sai)?;
-    if !cong.iter().any(|c| c[..] == k[..64]) { return Err(format!("Khoá này không có trong khuon/khoa-cong.txt lúc build, máy người dùng sẽ không nhận. Hãy thêm dòng sau rồi build lại:\n{}", hex(&k[..64])).into()); }
-    let b = fs::read(exe).map_err(|e| format!("không đọc được {}: {e}", exe.display()))?; let (m, h) = (bam(ban, &b).ok_or("không tính được mã SHA-256")?, nap(&k).ok_or_else(sai)?); let (mut s, mut n) = ([0u8; 64], 0);
+    let sai = || Loi::from(format!("{} không phải file khoá riêng", khoa.display()));
+    let raw = Xoa(taicho::doc_rieng(khoa)?);
+    let k = { let t = std::str::from_utf8(&raw.0).map_err(|_| sai())?; t.lines().filter(|l| !l.starts_with('#')).find_map(|l| tu_hex(l).filter(|k| k.len() == 96)).map(Xoa) }.ok_or_else(sai)?;
+    if !cong.iter().any(|c| c[..] == k.0[..64]) { return Err(format!("Khoá này không có trong khuon/khoa-cong.txt lúc build, máy người dùng sẽ không nhận. Hãy thêm dòng sau rồi build lại:\n{}", hex(&k.0[..64])).into()); }
+    let b = fs::read(exe).map_err(|e| format!("không đọc được {}: {e}", exe.display()))?; let (m, h) = (bam(ban, &b).ok_or("không tính được mã SHA-256")?, nap(&k.0).ok_or_else(sai)?); let (mut s, mut n) = ([0u8; 64], 0);
     if unsafe { BCryptSignHash(h.0, null(), m.as_ptr(), 32, s.as_mut_ptr(), 64, &mut n, 0) } != 0 || !dung(cong, ban, &b, &hex(&s)) { return Err("Windows không ký được file này".into()); }
     let mut r = exe.as_os_str().to_owned(); r.push(".ky"); let r = PathBuf::from(r); fs::write(&r, hex(&s)).map_err(|e| format!("không ghi được {}: {e}", r.display()))?; Ok(r)
 }

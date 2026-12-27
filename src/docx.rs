@@ -137,17 +137,18 @@ impl TaiLieu {
     /// theo: moi cong thuc lay mau va co chu cua Word tai cho do
     pub fn doc(f: &Path, theo: bool) -> R<Self> {
         let goc = fs::read(f).map_err(|e| Loi::moi(Ma::KhongMo, format!("không đọc được file: {e}")))?;
-        Self::doc_bytes(&goc, theo)
+        Self::doc_tu_vec(goc, theo)
     }
     /// Phan tich file tu bytes trong bo nho (khong ghi dia)
-    pub fn doc_bytes(goc: &[u8], theo: bool) -> R<Self> {
-        let mut z = goi::mo(goc)?;
+    pub fn doc_bytes(goc: &[u8], theo: bool) -> R<Self> { Self::doc_tu_vec(goc.to_vec(), theo) }
+    fn doc_tu_vec(goc: Vec<u8>, theo: bool) -> R<Self> {
+        let mut z = goi::mo(&goc)?;
         static RE_PHAN: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| Regex::new(r"^word/(document|header\d*|footer\d*|footnotes|endnotes|comments)\d*\.xml$").unwrap()); let ds: Vec<String> = z.file_names().flatten().filter(|n| RE_PHAN.is_match(n)).map(|x| x.into()).collect();
         if !ds.iter().any(|x| x.starts_with("word/document")) { return Err(Loi::moi(Ma::FileHong, "file Word lạ, không có nội dung chính")); }
         let ki = Kieu::doc(&lay(&mut z, "word/styles.xml").map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()); let theo = theo.then_some(&ki);
         let re = re_tex(); let (mut phan, mut dem) = (vec![], Dem::default()); let mut ngan = goi::TONG_TOI_DA;
         for ten in ds { phan.push(doc_phan(&ten, &mut z, &ki, theo, re, &mut dem, &mut ngan)?); }
-        Ok(TaiLieu { theo: theo.is_some(), goc: goc.to_vec(), phan, dem })
+        Ok(TaiLieu { theo: theo.is_some(), goc, phan, dem })
     }
     pub fn can_ve(&self) -> Vec<&[u8]> { let mut s = HashSet::new(); self.phan.iter().flat_map(|p| &p.viec).flat_map(|v| &v.mtef).map(|m| &m[..]).filter(|m| s.insert(*m)).collect() }
     /// Moi cho trong file dung cong thuc nay: (ten de nguoi dung tim ra, co phai doi tuong nhung san khong)

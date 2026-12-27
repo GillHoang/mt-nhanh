@@ -1,7 +1,7 @@
 //! Chu Viet trong cong thuc. MathType chi ve duoc bang ma Tay Au, nen moi chu Viet nam o mot o cua font rieng (be rong lay theo Palatino Linotype).
 //! Anh trong Word thi doi sang Palatino Linotype that cua Windows: may khong cai TDE Tools van xem va in dung.
 use crate::{bangviet::BANG, taicho::w};
-use std::{fs, path::PathBuf, ptr::null_mut, sync::OnceLock};
+use std::{collections::HashMap, fs, path::PathBuf, ptr::null_mut, sync::OnceLock};
 use windows_sys::Win32::{Graphics::Gdi::*, System::Registry::*, UI::WindowsAndMessaging::*};
 
 /// Chu thuong va chu hoa hai font: mot font thi thieu o, phai dung ca nhung o MathType tuong la dau phep tinh nen gian chu
@@ -19,25 +19,31 @@ fn moi_font() -> Vec<(String, String, &'static [u8])> {
 }
 const KHOA: &str = r"Software\Microsoft\Windows NT\CurrentVersion\Fonts";
 
+static MAP_CHU: OnceLock<HashMap<char, (usize, u8)>> = OnceLock::new();
+static MAP_GHEP: OnceLock<HashMap<(char, u32), char>> = OnceLock::new();
+static MAP_O: OnceLock<HashMap<(usize, u8), &'static [u8]>> = OnceLock::new();
+fn map_chu() -> &'static HashMap<char, (usize, u8)> { MAP_CHU.get_or_init(|| BANG.iter().map(|b| (b.0, (b.1, b.2))).collect()) }
+fn map_ghep() -> &'static HashMap<(char, u32), char> { MAP_GHEP.get_or_init(|| BANG.iter().map(|b| ((b.4, b.5), b.0)).collect()) }
+fn map_o() -> &'static HashMap<(usize, u8), &'static [u8]> { MAP_O.get_or_init(|| BANG.iter().map(|b| ((b.1, b.2), b.3)).collect()) }
 /// Ghep dau roi (Unicode to hop) thanh chu dung san
 pub fn ghep(t: &str) -> String {
-    let mut o: Vec<char> = vec![]; let mut i = 0; let v: Vec<char> = t.chars().collect();
+    let mut o: Vec<char> = vec![]; let mut i = 0; let v: Vec<char> = t.chars().collect(); let map = map_ghep();
     let dau = |c: char| matches!(c as u32, 0x300..=0x303 | 0x306 | 0x309 | 0x31b | 0x323);
     while i < v.len() {
         let mut c = v[i]; let mut e = i + 1; while e < v.len() && dau(v[e]) { e += 1 }
         let mut d = v[i + 1..e].to_vec(); d.sort_by_key(|x| !matches!(*x as u32, 0x302 | 0x306 | 0x31b));      // mu, trang, moc truoc; thanh sau
         let mut le = vec![];
-        for x in d { match BANG.iter().find(|b| b.4 == c && b.5 == x as u32) { Some(b) => c = b.0, None => le.push(x) } }
+        for x in d { if let Some(&m) = map.get(&(c, x as u32)) { c = m } else { le.push(x) } }
         o.push(c); o.extend(le); i = e;
     }
     o.into_iter().collect()
 }
 /// (font, o). Dau + - = , : ; / * de lai cho Euclid: trong font rieng MathType cung gian ra
 pub fn o_chu(c: char) -> Option<(usize, u8)> {
-    if let Some(b) = BANG.iter().find(|b| b.0 == c) { return Some((b.1, b.2)); }
+    if let Some(&x) = map_chu().get(&c) { return Some(x); }
     (c.is_ascii_alphanumeric() || " ().!?\"'".contains(c)).then_some((0, c as u8))
 }
-pub fn co_viet(t: &str) -> bool { t.chars().any(|c| BANG.iter().any(|b| b.0 == c)) }
+pub fn co_viet(t: &str) -> bool { let m = map_chu(); t.chars().any(|c| m.contains_key(&c)) }
 
 // ---------------------------------------------------------------- anh WMF
 fn la_font(d: &[u8]) -> Option<usize> { FONT.iter().position(|f| d.get(18..).and_then(|x| x.strip_prefix(f.as_bytes())).is_some_and(|x| x.first() == Some(&0))) }
@@ -113,7 +119,7 @@ impl DoiCtx {
         let (n, co) = (u2(d, 4)? as usize, u2(d, 6)?); let p = if co & 6 != 0 { 16 } else { 8 }; let q = p + n + n % 2;
         let (mut s, mut dx) = (vec![], vec![]);
         for i in 0..n {
-            let c = *d.get(p + i)?; let m = BANG.iter().find(|x| Some(x.1) == self.dang.map(|x| x.0) && x.2 == c).map_or(vec![c], |x| x.3.to_vec());
+            let c = *d.get(p + i)?; let m = self.dang.and_then(|x| map_o().get(&(x.0, c)).copied()).map_or_else(|| vec![c], <[u8]>::to_vec);
             dx.extend(d.get(q + 2 * i..q + 2 * i + 2)?); dx.extend(vec![0; 2 * (m.len() - 1)]); s.extend(m);
         }
         let mut m = d[..4].to_vec(); m.extend((s.len() as u16).to_le_bytes()); m.extend(&d[6..p]); if s.len() % 2 == 1 { s.push(0) } m.extend(s); m.extend(dx); *d = m;
@@ -170,7 +176,7 @@ pub fn cai() -> Result<(), String> {
     fs::create_dir_all(&g).map_err(e)?; let _ = fs::write(g.join("MTNhanhViet-OFL.txt"), GIAY_PHEP); let _ = fs::write(g.join("MTNhanhMong-LICENSE.txt"), GIAY_PHEP_MONG);
     for (ten, muc, ttf) in moi_font() {
         let f = g.join(ten); let v = w(&f.to_string_lossy());
-        if fs::read(&f).ok().as_deref() != Some(ttf) { unsafe { RemoveFontResourceW(v.as_ptr()) }; fs::write(&f, ttf).map_err(e)? }
+        if fs::read(&f).ok().as_deref() != Some(ttf) { unsafe { RemoveFontResourceW(v.as_ptr()) }; crate::taicho::ghi_thay(&f, ttf).map_err(e)? }
         unsafe {
             if RegSetKeyValueW(HKEY_CURRENT_USER, w(KHOA).as_ptr(), w(&muc).as_ptr(), REG_SZ, v.as_ptr() as _, v.len() as u32 * 2) != 0 { return Err("không ghi được font tiếng Việt vào Windows".into()); }
             if AddFontResourceW(v.as_ptr()) == 0 { return Err("Windows không nhận font tiếng Việt".into()); }

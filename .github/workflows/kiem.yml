@@ -15,14 +15,18 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      # ghim SHA day du: actions/checkout v4.2.2
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      # ghim SHA day du: actions/checkout v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      # ghim SHA day du + phien ban Python: actions/setup-python v7.1.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.13"
       # cung phien ban voi rust-toolchain.toml
       - run: rustup toolchain install 1.100.1 --profile minimal --component clippy
       # tái sinh font/bảng Việt từ script Python trong repo, phải khớp blob đã commit (N2)
-      - run: pip install --disable-pip-version-check "fonttools==4.69.1" "matplotlib==3.11.2" "pillow==13.0.0"
+      - run: python -m pip install --disable-pip-version-check --require-hashes -r requirements-ci.txt
       - run: python khuon/tao-font-viet.py
       - run: python khuon/tao-font-mong.py
       - run: git diff --exit-code -- src/bangviet.rs khuon/viet-OFL.txt khuon/viet0.ttf khuon/viet1.ttf khuon/viet2.ttf khuon/viet2i.ttf khuon/viet3.ttf khuon/viet3i.ttf
@@ -35,15 +39,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - run: cargo install cargo-audit --locked --version 0.23.0
       # shell: bash bật -o pipefail: cargo audit lỗi thì đỏ job dù tee vẫn ghi log
       - run: cargo audit | tee cargo-audit.log
         shell: bash
-      # ghim SHA day du: actions/upload-artifact v4.6.2
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      # ghim SHA day du: actions/upload-artifact v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: cargo-audit-log

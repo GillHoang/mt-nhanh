@@ -1,0 +1,26 @@
+TDE Tools (GillHoang/mt-nhanh)
+================================
+
+Mã nguồn của kho này được phát hành theo GNU General Public License v3.0-only (xem LICENSE).
+
+Ngoại lệ tài sản thương hiệu / mẫu của Hệ Thống Giáo Dục Tâm Đức
+-------------------------------------------------------------
+
+Các tệp sau là tài sản của Hệ Thống Giáo Dục Tâm Đức, KHÔNG thuộc phạm vi giấy phép GPL-3.0 của mã nguồn:
+
+- khuon/form.docx, khuon/form-de-on.docx, khuon/form-tam-duc.docx
+- khuon/logo.png, khuon/nut.png, khuon/app.ico
+
+Chúng chỉ được phân phối kèm bản dựng chính thức của TDE Tools cho người dùng của Hệ Thống Giáo Dục Tâm Đức. Người nhận mã nguồn theo GPL-3.0 không được tự ý dùng các tài sản trên cho sản phẩm khác; khi dùng lại mã nguồn, hãy thay các tệp này bằng tài sản của bạn (xem hướng dẫn trong README và khuon/tao-form.py).
+
+Các font chữ và giấy phép đi kèm
+-------------------------------
+
+- khuon/viet*.ttf, khuon/viet-OFL.txt: SIL Open Font License 1.1.
+- khuon/mong-LICENSE.txt: giấy phép của BaKoMa Fonts / STIX đi kèm.
+- khuon/ui*.ttf, khuon/ui-OFL.txt: SIL Open Font License 1.1 (Montserrat).
+
+Các thư viện bên thứ ba
+-----------------------
+
+Các crate Rust trong Cargo.lock giữ giấy phép riêng của từng crate (MIT, Apache-2.0, Zlib, ...), tương thích với GPL-3.0. MathType và Microsoft Word là nhãn hiệu của chủ sở hữu tương ứng; kho này không kèm thành phần nào của MathType hay Word.

@@ -29,7 +29,7 @@ Ngoài ra:
 - **Hàng đợi nhiều file**: bấm **Sửa** chạy lần lượt, hiện `Đang sửa file 3/10` và tiến độ công thức; chuột phải / menu ba chấm có **Tạm dừng sau file này** / **Tiếp tục** / **Dừng hẳn** (nút chính là **Dừng** khi đang chạy, **Tiếp tục** khi tạm dừng). Xong mẻ có bảng tổng kết số file xong/cần xem lại/lỗi, công thức đã sửa và thời gian.
 - **Xem trước** trước khi sửa: **Xem trước nhanh** (không gọi MathType) hoặc **Xem trước đầy đủ (format)** (có gọi MathType, xếp thử thật) trong menu chuột phải / ba chấm; kết quả hiện trong ô chi tiết, không ghi file hay tạo sao lưu. Lệnh `mt-nhanh --xem-truoc`.
 - **Hoàn tác** và **Mở thư mục sao lưu** trong menu chuột phải từng file: lấy lại bản trước lần sửa gần nhất; bản đang có cũng được cất lại trước khi thay.
-- **Chẩn đoán lỗi**: menu ba chấm → **Xuất file chẩn đoán**, nút **Xuất file chẩn đoán** trong hộp tổng kết khi có file lỗi/cần xem lại, hoặc **Báo lỗi qua Facebook** (tự tạo file chẩn đoán và chép sẵn đường dẫn). File chỉ ghi phiên bản máy, Word, MathType, bộ nhớ đệm và nhật ký đã lọc; không chứa nội dung đề, công thức hay đường dẫn tài khoản.
+- **Chẩn đoán lỗi**: menu ba chấm → **Xuất file chẩn đoán**, nút **Xuất file chẩn đoán** trong hộp tổng kết khi có file lỗi/cần xem lại, hoặc **Báo lỗi qua Facebook** (tự tạo file chẩn đoán và chép sẵn đường dẫn — thao tác này thay nội dung clipboard hiện tại bằng đường dẫn file). File chỉ ghi phiên bản máy, Word, MathType, bộ nhớ đệm, thống kê mẻ và nhật ký đã lọc; không chứa nội dung đề, công thức hay đường dẫn tài khoản.
 - Có bản mới thì hiện nút **Cập nhật** trong cửa sổ TDE Tools. Chương trình chỉ hỏi GitHub số bản mới nhất, không gửi thông tin của bạn.
 
 Bộ cài chưa có chữ ký số nên Windows SmartScreen có thể cảnh báo.
@@ -44,13 +44,13 @@ cargo build --release
 
 File `target/release/mt-nhanh.exe` là chương trình; đổi tên thành `TDE-Tools-Setup-v<bản>.exe` thì nó là bộ cài.
 
-Chạy test: `cargo test --locked` (máy chưa cài phần tiếng Việt thì chạy `cargo run -- --cai-font` trước). GitHub Actions ([kiem.yml](.github/workflows/kiem.yml)) chạy lại test, clippy, build và kiểm tra lỗ hổng thư viện ở mỗi lần đẩy mã.
+Chạy test: `cargo test --locked` (máy chưa cài phần tiếng Việt thì chạy `cargo run -- --cai-font` trước). GitHub Actions ([kiem.yml](.github/workflows/kiem.yml)) chạy lại test, clippy, build và kiểm tra lỗ hổng thư viện ở mỗi lần đẩy mã; pip trên CI dùng bộ phụ thuộc ghim SHA-256 trong `requirements-ci.txt`. Xử lý sự cố: [SU-CO.md](SU-CO.md); giấy phép asset: [NOTICE](NOTICE).
 
 ## Ký bản cập nhật
 
 Bản đang cài chỉ nhận bản mới khi mã SHA-256 khớp **và** có chữ ký của tác giả. Thiếu khoá công khai, thiếu chữ ký hoặc sai chữ ký thì từ chối cài (fail-closed).
 
-1. Khoá công khai nằm trong `khuon/khoa-cong.txt` (phải có ít nhất một dòng). Khoá riêng không được đưa cho ai; cất thêm một bản ở nơi khác vì mất nó thì không ký được bản mới. Nếu tạo lại: `mt-nhanh.exe --tao-khoa D:\cho-rieng\khoa.txt`, dán dòng khoá công khai nó in ra vào `khuon/khoa-cong.txt`.
+1. Khoá công khai nằm trong `khuon/khoa-cong.txt` (phải có ít nhất một dòng). Khoá riêng không được đưa cho ai; chỉ để trong thư mục riêng trên máy tác giả (không đồng bộ cloud, không để trong thư mục Git) và cất thêm một bản ở nơi khác vì mất nó thì không ký được bản mới. Nếu tạo lại: `mt-nhanh.exe --tao-khoa D:\cho-rieng\khoa.txt`, dán dòng khoá công khai nó in ra vào `khuon/khoa-cong.txt`.
 2. Mỗi bản mới: build, đổi tên thành `TDE-Tools-Setup-v<bản>.exe`, chạy chính nó với `--ky <file khoá riêng>`, rồi đính kèm cả file `.exe` và `.exe.ky` vào bản phát hành.
 
 ## Tiếng Việt hoạt động thế nào

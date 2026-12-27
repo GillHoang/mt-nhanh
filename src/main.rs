@@ -3,7 +3,7 @@
 // FFI trong word.rs/caidat.rs/mt.rs dung kieu va vtable COM/VARIANT 64-bit: chi dung tren Windows x86_64
 #[cfg(not(all(target_os = "windows", target_arch = "x86_64")))]
 compile_error!("TDE Tools chỉ hỗ trợ Windows x86_64");
-mod bang; mod bangviet; mod caidat; mod capnhat; mod chandoan; mod cuaso; mod docx; mod dot; mod font; mod form; mod goi; mod goviet; mod nguon; mod chuky; mod ketqua; mod kieu; mod kyhieu; mod lo; mod loi; mod loinoi; mod mt; mod mtef; mod ngoac; mod nhatky; mod nut; mod taicho; mod ve; mod viet; mod word; mod xemtruoc; mod xml;
+mod bang; mod bangviet; mod caidat; mod capnhat; mod chandoan; mod cuaso; mod docx; mod dot; mod font; mod form; mod goi; mod goviet; mod hodo; mod nguon; mod chuky; mod ketqua; mod kieu; mod kyhieu; mod lo; mod loi; mod loinoi; mod mt; mod mtef; mod ngoac; mod nhatky; mod nut; mod paths; mod taicho; mod text; mod ve; mod viet; mod word; mod xemtruoc; mod xml;
 use ketqua::{noi, Can, Tin, Viec};
 use loi::{Loi, Ma};
 use std::{path::{Path, PathBuf}, time::Instant};
@@ -128,13 +128,13 @@ pub(crate) fn chuan_bi_form(f: &Path, d: &docx::TaiLieu, mau: form::Mau, ng: &Op
 pub(crate) fn chuan_bi_form_xem(f: &Path, d: &docx::TaiLieu, mau: form::Mau, ng: &Option<(String, nguon::Che)>) -> Result<ChuanBi, Loi> { chuan_bi_form_voi(f, d, mau, ng, false) }
 fn chuan_bi_form_voi(f: &Path, d: &docx::TaiLieu, mau: form::Mau, ng: &Option<(String, nguon::Che)>, ghi_log: bool) -> Result<ChuanBi, Loi> {
     let ma = std::process::id(); let mut loi = d.dem.loi.clone();
-    let nguon = if d.tong() + d.dem.bang + d.dem.so == 0 { d.goc().to_vec() } else {
+    let nguon = if d.tong() + d.dem.bang + d.dem.so == 0 { std::borrow::Cow::Borrowed(d.goc()) } else {
         let (kho, l, _) = ve_het_voi(f, d, false, ghi_log)?; loi.extend(l);
         let tam = std::env::temp_dir().join(format!("mtn_form_{ma}.docx")); let _don = Don(Some(tam.clone()));
-        d.ghi(|m| kho.lay(m), &tam)?; std::fs::read(&tam).map_err(|e| e.to_string())?
+        d.ghi(|m| kho.lay(m), &tam)?; std::borrow::Cow::Owned(std::fs::read(&tam).map_err(|e| e.to_string())?)
     };
-    let (ten, ro) = ten_nguon(f, ng); let (moi, kn) = nguon::ghi(&nguon, ten.as_deref(), &che(ng))?; let nguon = moi.unwrap_or(nguon);
-    let (bytes, bao) = form::dung(&nguon, mau)?;
+    let (ten, ro) = ten_nguon(f, ng); let (moi, kn) = nguon::ghi(nguon.as_ref(), ten.as_deref(), &che(ng))?;
+    let (bytes, bao) = form::dung(moi.as_deref().unwrap_or(nguon.as_ref()), mau)?;
     Ok(ChuanBi { bytes, bao, kn, ten, ro, loi })
 }
 /// Format ca file theo mot trong ba format cua trung tam: doi cong thuc sang MathType truoc (can be rong that de xep phuong an), roi dung lai tung cau
@@ -414,6 +414,8 @@ fn chay(mut a: Vec<String>) -> i32 {
     let co_json = a.iter().any(|x| x == "--json");
     let t = match tham_so(&mut a) { Ok(t) => t, Err(s) => { if co_json { println!("{}", serde_json::json!({ "ban": caidat::BAN, "ma": 2, "loi": s, "file": [] })) } else { println!("LỖI: {s}") } return 2; } };
     if t.ds.is_empty() { in_giup(); return if t.giup { 0 } else { 2 }; }
+    let cache = std::fs::metadata(mt::duong_kho().join(mt::TEN_KHO)).map_or(0, |m| m.len());
+    nhatky::su_kien("info", "main", "me", &format!("bắt đầu {} file v{}, MathType {}, cache {} byte", t.ds.len(), caidat::BAN, mt::thu_muc().display(), cache));
     if t.xem_truoc { return lam_xem_truoc(&t); }
     // hong mot file thi van lam cac file con lai
     let mut kq: Vec<KqFile> = t.ds.iter().map(|f| lam_mot_file(f, &t)).collect();
