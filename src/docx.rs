@@ -94,7 +94,7 @@ fn doc_ole(c: &Cay, i: usize, muc: &[usize], ctx: &mut OleCtx) -> R<()> {
     if ten.starts_with("word/document") { if let (Some(w), Some(d)) = (rong, ki.rong_dong(c, i, muc)) { if w > d + 4.0 { dem.tran.push((gan_do(c, i), w, d)) } } }
     let anh = c.con(i, "v:shape").and_then(|s| c.con(s, "v:imagedata")).and_then(|x| c.tt(x, "r:id")).and_then(|r| rl.get(&r)).and_then(|x| lay(z, &duong(ten, &x.dich)));
     // o vuong de dien dap an: khong co chu nao de doi font, ve lai chi lam sai co
-    if anh.as_deref().is_some_and(crate::form::khong_chu) && c.to_tien(i, "w:p").is_some_and(|p| c.chau(p).into_iter().filter(|&x| c.ten(x) == "w:t").map(|x| xml::giai(&c.s[c.n[x].mo_het..c.n[x].dong])).collect::<String>().to_lowercase().trim_start().starts_with("trả lời")) { return Ok(()); }
+    if anh.as_deref().is_some_and(crate::text::khong_chu) && c.to_tien(i, "w:p").is_some_and(|p| c.chau(p).into_iter().filter(|&x| c.ten(x) == "w:t").map(|x| xml::giai(&c.s[c.n[x].mo_het..c.n[x].dong])).collect::<String>().to_lowercase().trim_start().starts_with("trả lời")) { return Ok(()); }
     // theo mau, co chu Word
     let mc = theo.map(|k| k.mau_co(c, c.to_tien(i, "w:r").and_then(|r| c.con(r, "w:rPr")), c.to_tien(i, "w:p"), false)); let ti = mc.map_or(1.0, |x| x.1 / 12.0);
     let dung = |m: &[u8]| mc.is_none_or(|x| ngoac::dat_mau(m, x.0).is_none() && matches!((rong, anh.as_deref().and_then(rong_anh)), (Some(a), Some(b)) if (a - b * ti).abs() < 0.6));

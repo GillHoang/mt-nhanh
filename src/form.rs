@@ -105,11 +105,8 @@ impl Thuoc {
 impl Drop for Thuoc { fn drop(&mut self) { unsafe { DeleteDC(self.dc); for f in self.f { DeleteObject(f); } } } }
 
 // ---------------------------------------------------------------- doc zip, chep cac phan sang file moi
-/// Anh WMF khong ghi chu nao
-pub fn khong_chu(b: &[u8]) -> bool {
-    let u = |i: usize| b.get(i..i + 2).map_or(0, |x| u16::from_le_bytes([x[0], x[1]]) as usize); let mut i = if b.starts_with(&[0xd7, 0xcd, 0xc6, 0x9a]) { 22 } else { 0 }; if u(i) != 1 || u(i + 2) != 9 { return false; } i += 18;
-    loop { let n = u(i) | u(i + 2) << 16; match u(i + 4) { _ if n < 3 => return true, 0x0a32 if b.get(i + 14..i + 14 + u(i + 10)).is_none_or(|t| t.iter().any(|&x| x > 32)) => return false, 0x0521 => return false, _ => i += n * 2 } if i >= b.len() { return true; } }
-}
+/// Anh WMF khong ghi chu nao (dung chung voi docx)
+pub use crate::text::khong_chu;
 fn doc_kieu_ct(xml: &str) -> (HashMap<String, String>, HashMap<String, String>) {
     let (mut part, mut ext) = (HashMap::new(), HashMap::new());
     let Ok(c) = Cay::doc(xml) else { return (part, ext) };

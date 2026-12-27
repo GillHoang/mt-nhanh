@@ -319,8 +319,11 @@ fn dich_chan_doan(a: &[String]) -> Result<Option<PathBuf>, String> {
 }
 fn chan_doan_cli(a: &[String]) -> i32 {
     let dich = match dich_chan_doan(a) { Ok(x) => x, Err(e) => { println!("LỖI: {e}"); return 2; } };
-    let env = chandoan::Env::that("không mở cửa sổ (chạy dòng lệnh)".into(), vi_tri_sap());
-    let nd = chandoan::noi_dung(&env, &nhatky::doc_cuoi(150), None);
+    let r = crate::an_toan(|| -> Result<String, Loi> {
+        let env = chandoan::Env::that("không mở cửa sổ (chạy dòng lệnh)".into(), vi_tri_sap());
+        Ok(chandoan::noi_dung(&env, &nhatky::doc_cuoi(150), None))
+    });
+    let nd = match r { Ok(x) => x, Err(e) => { println!("LỖI: {}", loinoi::ca_file(&e)); return 2; } };
     match dich {
         None => { println!("{nd}"); 0 }
         Some(p) => match chandoan::ghi_ra(&p, &nd) { Ok(()) => { println!("Đã xuất file chẩn đoán: {}", p.display()); 0 } Err(e) => { println!("LỖI: {e}"); 2 } }
@@ -397,7 +400,7 @@ fn xuat_pdf(kq: &mut [KqFile]) {
 }
 fn lam_xem_truoc(t: &ThamSo) -> i32 {
     ketqua::dat_json();
-    let ds: Vec<xemtruoc::Kq> = t.ds.iter().map(|f| xemtruoc::xem(f, t.theo, t.form, &t.ng)).collect();
+    let ds: Vec<xemtruoc::Kq> = t.ds.iter().map(|f| xemtruoc::xem_an_toan(f, t.theo, t.form, &t.ng)).collect();
     let ma = ds.iter().map(|x| x.ma).max().unwrap_or(0);
     if t.json { if ds.len() == 1 { println!("{}", ds[0].json()); } else { println!("{}", serde_json::Value::Array(ds.iter().map(xemtruoc::Kq::json).collect())); } }
     else { for x in &ds { print!("{}", xemtruoc::chu_json(&x.json())); } }

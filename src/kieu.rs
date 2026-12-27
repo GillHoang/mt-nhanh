@@ -78,3 +78,18 @@ pub fn do_dai(s: &str, k: &str) -> Option<f64> {
     let v = s.split(';').find_map(|x| x.split_once(':').filter(|y| y.0.trim() == k).map(|y| y.1.trim().to_string()))?; let n = v.trim_end_matches(|c: char| c.is_ascii_alphabetic()); let d = &v[n.len()..];
     Some(n.parse::<f64>().ok()? * match d { "pt" | "" => 1.0, "in" => 72.0, "cm" => 28.3465, "mm" => 2.83465, "px" => 0.75, _ => return None })
 }
+
+#[cfg(test)]
+mod thu {
+    use super::*;
+    #[test] fn do_dai_va_style() {
+        assert_eq!((do_dai("width:2in;height:3cm", "width"), do_dai("height: 30mm;", "height"), do_dai("width:10px", "width"), do_dai("width:12pt", "x")), (Some(144.0), Some(85.0395), Some(7.5), None));
+        let s = r#"<w:styles xmlns:w="w"><w:docDefaults><w:rPrDefault><w:rPr><w:color w:val="FF0000"/><w:sz w:val="24"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:styleId="A" w:default="1"><w:rPr><w:color w:val="00FF00"/></w:rPr></w:style><w:style w:type="character" w:styleId="B"><w:basedOn w:val="A"/><w:rPr><w:sz w:val="20"/></w:rPr></w:style></w:styles>"#;
+        let k = Kieu::doc(s); let c = Cay::doc(r#"<w:document xmlns:w="w"><w:body><w:p><w:r><w:rPr><w:rStyle w:val="B"/></w:rPr><w:t>x</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="12000"/><w:pgMar w:left="1000" w:right="1000"/></w:sectPr></w:body></w:document>"#).unwrap();
+        let p = c.con(1, "w:body").and_then(|b| c.con(b, "w:p")).unwrap(); let r = c.con(p, "w:r").unwrap(); let rpr = c.con(r, "w:rPr");
+        assert_eq!(k.mau_co(&c, rpr, Some(p), true), (Some([0, 255, 0]), 10.0));
+        assert_eq!(k.mau_co(&c, None, None, true), (Some([0, 255, 0]), 12.0));
+        let muc = Kieu::cac_muc(&c); let w = k.rong_dong(&c, r, &muc).unwrap(); assert!((w - 500.0).abs() < 0.01, "{w}");
+        assert!(Kieu::doc("không phải xml").mau_co(&c, None, None, true).1 == 10.0);
+    }
+}

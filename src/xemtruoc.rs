@@ -103,6 +103,13 @@ pub fn xem_day_du(f: &Path, mau: form::Mau, ng: &Option<(String, nguon::Che)>) -
 pub fn xem(f: &Path, theo: bool, mau: Option<form::Mau>, ng: &Option<(String, nguon::Che)>) -> Kq {
     match mau { Some(m) => xem_day_du(f, m, ng), None => xem_nhanh(f, theo, ng) }
 }
+/// Boc an_toan cho lan chay xem truoc: file/template la lam panic cung thanh loi co thong bao, khong keo sap tien trinh
+pub fn xem_an_toan(f: &Path, theo: bool, mau: Option<form::Mau>, ng: &Option<(String, nguon::Che)>) -> Kq {
+    match crate::an_toan(|| Ok::<Kq, Loi>(xem(f, theo, mau, ng))) {
+        Ok(k) => k,
+        Err(e) => Kq::loi(f, if mau.is_some() { KIEU_DAY_DU } else { KIEU_NHANH }, e),
+    }
+}
 
 fn so(v: &Value) -> usize { v.as_u64().unwrap_or(0) as usize }
 fn them_format(s: &mut String, v: &Value) {

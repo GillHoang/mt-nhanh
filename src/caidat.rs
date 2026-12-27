@@ -135,7 +135,7 @@ pub fn cai(im: bool, mut tv: bool) -> i32 {
     }
 }
 /// File trong %LOCALAPPDATA%\MTNhanh do chuong trinh tao ra: go cai dat thi xoa. Them file moi thi them vao day, khong thi thu muc con sot
-fn cua_minh(t: &str) -> bool { t.starts_with("congthuc-") || t.starts_with("MT-Nhanh-Setup-v") || t.starts_with("chan-doan-") || [crate::capnhat::SO, crate::nhatky::TEN, crate::nhatky::TEN_CU, crate::nhatky::TEN_THONG_KE, "thong-ke-cu.txt", paths::KET_QUA, paths::TEP_NGUON].contains(&t) }
+fn cua_minh(t: &str) -> bool { t.starts_with("congthuc-") || t.starts_with("MT-Nhanh-Setup-v") || t.starts_with("chan-doan-") || [crate::capnhat::SO, crate::nhatky::TEN, crate::nhatky::TEN_CU, crate::nhatky::TEN_THONG_KE, "thong-ke-cu.txt", crate::mt::TEN_PID, paths::KET_QUA, paths::TEP_NGUON].contains(&t) }
 fn go_that(im: bool) -> Result<(), Loi> {
     let n = nut::cho_cai()?.join(nut::TEN);
     kien_nhan(im, || match fs::remove_file(&n) { Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(if ban(&e) { Loi::moi(Ma::DangMo, "Word đang mở. Hãy đóng hết Word rồi thử lại.\n\nNếu không thấy cửa sổ Word nào thì có Word chạy ngầm: hãy khởi động lại máy rồi gỡ lại.") } else { e.to_string().into() }), _ => Ok(()) })?;
@@ -165,7 +165,7 @@ pub fn go(im: bool) -> i32 {
 mod thu {
     use super::*;
     #[test] fn go_het_file_cua_minh() {
-        for t in ["congthuc-5.kho", "MT-Nhanh-Setup-v2026.1.1.exe", "chan-doan-20261228-010203.txt", crate::capnhat::SO, "nhatky.txt", "nhatky-cu.txt", "thong-ke.txt", "thong-ke-cu.txt", paths::KET_QUA, "nguon.txt"] { assert!(cua_minh(t), "{t}") }
+        for t in ["congthuc-5.kho", "MT-Nhanh-Setup-v2026.1.1.exe", "chan-doan-20261228-010203.txt", crate::capnhat::SO, "nhatky.txt", "nhatky-cu.txt", "thong-ke.txt", "thong-ke-cu.txt", crate::mt::TEN_PID, paths::KET_QUA, "nguon.txt"] { assert!(cua_minh(t), "{t}") }
         for t in ["cua toi.docx", "ghi chu.txt"] { assert!(!cua_minh(t), "{t}") }
     }
     #[test] fn path_giu_nguyen_muc_khac() {

@@ -61,17 +61,22 @@ fn cho_tam() -> Result<PathBuf, Loi> {
 /// Cong thuc da dung Euclid 12 san
 pub fn chuan(m: &[u8]) -> bool { m.len() > PHAN_DAU.len() && m[..KIEU] == PHAN_DAU[..KIEU] && m[KIEU + 1..PHAN_DAU.len()] == PHAN_DAU[KIEU + 1..] }
 
+/// Chi xet MathType ma chinh chuong trinh nay tung khoi dong (ghi o mt-pids.txt), khong kill MathType an cua chuong trinh khac
+pub const TEN_PID: &str = "mt-pids.txt";
+fn nho_pid(p: u32) { let g = duong_kho(); let _ = fs::create_dir_all(&g); if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(g.join(TEN_PID)) { let _ = writeln!(f, "{p}"); } }
+fn pid_da_nho() -> std::collections::HashSet<u32> { fs::read_to_string(duong_kho().join(TEN_PID)).unwrap_or_default().lines().filter_map(|x| x.trim().parse().ok()).collect() }
 /// MathType chay ngam ma chuong trinh mo ra no da tat (vi du TDE Tools bi tat ngang luc dang ve)
 fn bo_roi() -> Vec<u32> {
     use windows_sys::Win32::{Foundation::{CloseHandle as Dong, FILETIME, HWND, INVALID_HANDLE_VALUE, LPARAM}, System::{Diagnostics::ToolHelp::*, Threading::*}, UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, IsWindowVisible}};
     unsafe extern "system" fn hien(h: HWND, v: LPARAM) -> i32 { if IsWindowVisible(h) != 0 { let mut p = 0; GetWindowThreadProcessId(h, &mut p); (*(v as *mut Vec<u32>)).push(p) } 1 }
     unsafe fn sinh(p: u32) -> Option<u64> { let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, p); if h.is_null() { return None; } let mut t: [FILETIME; 4] = std::mem::zeroed(); let [a, b, c, d] = &mut t; let ok = GetProcessTimes(h, a, b, c, d) != 0; let song = WaitForSingleObject(h, 0) != 0; Dong(h); (ok && song).then(|| (t[0].dwHighDateTime as u64) << 32 | t[0].dwLowDateTime as u64) }
+    let nho = pid_da_nho();
     unsafe {
         let s = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0); if s == INVALID_HANDLE_VALUE { return vec![]; } let mut e: PROCESSENTRY32W = std::mem::zeroed(); e.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32; let (mut ds, mut song) = (vec![], std::collections::HashSet::new()); let mut co = Process32FirstW(s, &mut e);
         while co != 0 { song.insert(e.th32ProcessID); let t = String::from_utf16_lossy(&e.szExeFile); if t.split('\0').next().unwrap_or("").eq_ignore_ascii_case("MathType.exe") { ds.push((e.th32ProcessID, e.th32ParentProcessID)) } co = Process32NextW(s, &mut e); } Dong(s);
         if ds.is_empty() { return vec![]; } let mut thay: Vec<u32> = vec![]; EnumWindows(Some(hien), &mut thay as *mut _ as LPARAM);
         // so cua chuong trinh me co the da cap cho chuong trinh khac mo sau
-        ds.into_iter().filter(|&(p, me)| !thay.contains(&p) && sinh(p).is_some_and(|t| !song.contains(&me) || sinh(me).is_some_and(|m| m > t))).map(|x| x.0).collect()
+        ds.into_iter().filter(|&(p, me)| nho.contains(&p) && !thay.contains(&p) && sinh(p).is_some_and(|t| !song.contains(&me) || sinh(me).is_some_and(|m| m > t))).map(|x| x.0).collect()
     }
 }
 fn tat(v: impl IntoIterator<Item = u32>) {
@@ -112,6 +117,7 @@ fn mo_san() -> Result<(), Loi> {
     let hong = |s: String| Err(Loi::moi(Ma::MtKhongLen, s)); noi(Tin::Tien("Đang chờ MathType khởi động...".into()));
     for lan in 0.. {
         let (h, so) = match mo_rieng(&format!("\"{}\" -mtrpc", exe.display())) { Ok(x) => x, Err(m) => return hong(format!("Windows không mở được MathType (mã {m})")) };
+        nho_pid(so);
         let k = cho_len(h, LEN_LAU, || co_cua_so(CUA_SO));
         if k == Len::Lau { tat([so]) }
         unsafe { CloseHandle(h); }
@@ -342,5 +348,13 @@ mod thu {
         let n = fs::metadata(&f).unwrap().len(); fs::OpenOptions::new().write(true).open(&f).unwrap().set_len(n - 5).unwrap();
         let mut k = mo(); assert!(co(&k, 7) && k.lay(&[8]).is_none()); k.them(&[9], anh(9)); drop(k);
         let k = mo(); assert!(co(&k, 7) && co(&k, 9)); drop(k); let _ = fs::remove_file(&f);
+    }
+    #[test] fn crc_kiem_luc_doc_muc() {
+        let f = std::env::temp_dir().join(format!("mtn_crc_{}.kho", std::process::id())); let _ = fs::remove_file(&f);
+        let mut k = Kho::mo_file(f.clone(), vec![1, 2, 3, 4]); k.them(&[7], anh(7)); k.them(&[8], anh(8)); drop(k);
+        let mut b = fs::read(&f).unwrap(); let vi_tri = 12 + 5; assert!(vi_tri < b.len()); b[vi_tri] ^= 0xff; fs::write(&f, &b).unwrap();
+        let k = Kho::mo_file(f.clone(), vec![1, 2, 3, 4]);
+        assert!(k.lay(&[7]).is_none(), "CRC hỏng phải trả None"); assert!(co(&k, 8), "mục sau vẫn đọc được");
+        let _ = fs::remove_file(&f);
     }
 }

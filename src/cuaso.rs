@@ -63,10 +63,13 @@ const M1: usize = 40; const M3: usize = 42;
 const HOAN_TAC: usize = 50; const MO_TM: usize = 51; const XUAT_CD: usize = 52; const XT_NHANH: usize = 53; const XT_FULL: usize = 54; const XT_DUNG: usize = 55;
 /// Mục menu cho hàng đợi đang chạy: tạm dừng/tiếp tục và dừng hẳn
 const TAM_DUNG_M: usize = 56; const DUNG_HAN_M: usize = 57;
-const M_VE: u32 = WM_APP + 1; const M_XONG: u32 = WM_APP + 2; const M_MOI: u32 = WM_APP + 3; const M_TAI: u32 = WM_APP + 4; const M_CAI: u32 = WM_APP + 5; const M_THEO: u32 = WM_APP + 6; const M_XT: u32 = WM_APP + 7;
+const M_VE: u32 = WM_APP + 1; const M_XONG: u32 = WM_APP + 2; const M_MOI: u32 = WM_APP + 3; const M_TAI: u32 = WM_APP + 4; const M_CAI: u32 = WM_APP + 5; const M_THEO: u32 = WM_APP + 6; const M_XT: u32 = WM_APP + 7; const M_TIEN: u32 = WM_APP + 8;
 /// Gộp nhiều yêu cầu vẽ lại liên tiếp thành một lần: tiến độ công thức có thể bắn rất nhanh
 static VE_PENDING: AtomicBool = AtomicBool::new(false);
+static TIEN_CHO: AtomicIsize = AtomicIsize::new(-1);
 fn xin_ve(h: isize) { if !VE_PENDING.swap(true, SeqCst) { unsafe { PostMessageW(h as HWND, M_VE, 0, 0); } } }
+/// Cập nhật riêng dòng đang chạy khi có tiến độ công thức, không dựng lại cả danh sách
+fn xin_tien(h: isize, k: usize) { if TIEN_CHO.swap(k as isize, SeqCst) < 0 { unsafe { PostMessageW(h as HWND, M_TIEN, k, 0); } } }
 /// Xem truoc trong tien trinh con: ket qua gan nhat va tien trinh dang chay
 struct XtKq { f: PathBuf, chu: String }
 static XT_KQ: Mutex<Option<XtKq>> = Mutex::new(None);
@@ -294,6 +297,11 @@ fn chu_chi_tiet(m: &Muc) -> String {
     if let Some(x) = xt_hien(&m.f) { s.push_str("\r\n\r\n"); s.push_str(&x); }
     s
 }
+/// Cap nhat rieng mot dong khi tien do cong thuc thay doi (khong dung lai ca danh sach)
+unsafe fn ve_tien(h: HWND, k: usize) {
+    let b = con(h, BANG); let chu = { let d = giu(&DS); d.get(k).map(|m| m.chu.clone()) };
+    if let Some(chu) = chu { o_chu(b, k, 2, &chu, false); let mut r = o_dong(b, k); InvalidateRect(b, &mut r, 0); }
+}
 /// Ve lai bang, chi tiet va cac nut theo DS
 unsafe fn ve(h: HWND) {
     let b = con(h, BANG); let chay = CHAY.load(SeqCst); let c = usize::try_from(CT_DONG.load(SeqCst)).ok().filter(|&i| i < giu(&DS).len()); if c.is_none() { CT_DONG.store(-1, SeqCst) }
@@ -446,13 +454,14 @@ fn chay_mot(h: isize, k: usize, f: &Path) -> Result<i32, String> {
     let o = c.stdout.take().unwrap(); *giu(&CON) = Some(c);
     for l in BufReader::new(o).split(b'\n') {
         let Ok(l) = l else { break }; let l = String::from_utf8_lossy(&l); if l.trim().is_empty() { continue; } let t = Tin::doc(&l);
+        let tien = matches!(t, Tin::Tien(_) | Tin::TienDo { .. });
         { let mut d = giu(&DS); let m = &mut d[k]; match &t {
             Tin::Tien(s) => m.chu = s.clone(), Tin::TienDo { xong, tong } => m.chu = format!("Đang sửa: {xong}/{tong} công thức"),
             Tin::SaoLuu(p) => { m.sl.get_or_insert(p.into()); }
             Tin::Nguon(Viec::Ghi | Viec::Doi, s) => { m.da = Some(nguon.clone()); m.chu = s.clone() } Tin::Nguon(Viec::Xoa, s) => { m.da = None; m.chu = s.clone() }
             Tin::Chinh(s) | Tin::KhongGi(s) => m.chu = s.clone(), _ => {} }
-            if !matches!(t, Tin::Tien(_) | Tin::TienDo { .. }) { m.kq.0.push(t) } }
-        xin_ve(h);
+            if !tien { m.kq.0.push(t) } }
+        if tien { xin_tien(h, k); } else { xin_ve(h); }
     }
     let mut c = giu(&CON).take().ok_or("đã dừng")?; Ok(c.wait().map_err(|e| e.to_string())?.code().unwrap_or(-1))
 }
@@ -819,6 +828,7 @@ unsafe extern "system" fn xu_ly(h: HWND, m: u32, a: WPARAM, b: LPARAM) -> LRESUL
         WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT => mau_ctl(a, b),
         M_THEO => { if CT_DONG.load(SeqCst) >= 0 { if let Some(i) = chon(h) { CT_DONG.store(i as isize, SeqCst); ve(h); tu_dong_xem_truoc(h, i); } } 0 }
         M_VE => { VE_PENDING.store(false, SeqCst); ve(h); 0 }
+        M_TIEN => { let k = TIEN_CHO.swap(-1, SeqCst); if k >= 0 { ve_tien(h, k as usize); } 0 }
         M_XT => { ve(h); 0 }
         M_MOI => { ten_nut_moi(h); hoi_moi(h); 0 }
         M_TAI => { dat(h, CN, &format!("Đang tải {a}%")); 0 }

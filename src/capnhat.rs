@@ -12,7 +12,7 @@ const TOI_DA: usize = 64 << 20;
 
 /// cach: so ban da ra sau ban dang dung; tt: tom tat cac ban do, moi nhat truoc
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Moi { pub ban: String, pub url: String, pub ma: String, /// dia chi file chu ky, rong khi chuong trinh chua co khoa
+pub struct Moi { pub ban: String, pub url: String, pub ma: String, /// dia chi file chu ky; fail-closed: thieu chu ky/khoa thi khong cap nhat
     pub ky: String, pub cach: usize, pub tt: Vec<String> }
 impl Moi { pub fn ep(&self) -> bool { self.cach >= BAT_BUOC } }
 
@@ -178,7 +178,10 @@ fn khoa_so() -> KhoaSo {
 }
 fn doc_so() -> So { doc_chu(&cho().and_then(|g| fs::read_to_string(g.join(SO)).ok()).unwrap_or_default()) }
 fn ghi_so(s: &So) {
-    if let Some(g) = cho() { let _ = fs::create_dir_all(&g); let f = g.join(SO); let _ = crate::taicho::ghi_thay(&f, viet_chu(s).as_bytes()); }
+    if let Some(g) = cho() {
+        let _ = fs::create_dir_all(&g); let f = g.join(SO);
+        if let Err(e) = crate::taicho::ghi_thay(&f, viet_chu(s).as_bytes()) { crate::nhatky::ghi(&format!("không ghi được {SO}: {e}")); }
+    }
 }
 fn bay_gio() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |x| x.as_secs()) }
 pub fn hoi_ngam() { let luc = { let _g = khoa_so(); doc_so().luc }; if bay_gio().abs_diff(luc) >= 86400 { std::thread::spawn(|| { let _ = hoi(); }); } }
