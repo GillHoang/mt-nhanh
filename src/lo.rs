@@ -41,11 +41,15 @@ pub fn ban_ghi(m: &[u8], mut i: usize) -> Option<(usize, bool)> {
     }
     if i > m.len() { None } else { Some((i, ds)) }
 }
-pub fn het(m: &[u8], i: usize) -> Option<usize> {
+/// Do sau toi da cua MTEF long nhau: file la khong lam tran stack
+const SAU: usize = 100;
+fn het_sau(m: &[u8], i: usize, sau: usize) -> Option<usize> {
+    if sau > SAU { return None; }
     let (mut j, ds) = ban_ghi(m, i)?;
-    if ds { while *m.get(j)? != 0 { j = het(m, j)? } j += 1 }
+    if ds { while *m.get(j)? != 0 { j = het_sau(m, j, sau + 1)? } j += 1 }
     Some(j)
 }
+pub fn het(m: &[u8], i: usize) -> Option<usize> { het_sau(m, i, 0) }
 /// Doc lai tu dau den cuoi: phan dau dung chuan, moi ban ghi khop, co it nhat mot doi tuong
 pub fn nguyen_ven(m: &[u8]) -> bool {
     let doc = || { let mut i = m.iter().skip(5).position(|&x| x == 0)? + 7; let mut n = 0; while *m.get(i)? != 0 { if matches!(m[i], 1..=5) { n += 1 } i = het(m, i)? } Some(i + 1 == m.len() && n > 0) };
@@ -189,15 +193,16 @@ pub fn ve(may: &May, ph: &mut Phong, ds: &[(Vec<u8>, u8)]) -> Option<Vec<Anh>> {
     // 1. cat ma: noi dung tung khung trong ma MathType tra ve
     if !crate::mt::chuan(&a.mtef) { return None; }
     let e = &a.mtef; let mut ma: Vec<&[u8]> = vec![]; let mut i = PHAN_DAU.len();
-    fn quet<'a>(e: &'a [u8], mut i: usize, o: &mut Vec<&'a [u8]>) -> Option<usize> {
+    fn quet<'a>(e: &'a [u8], mut i: usize, o: &mut Vec<&'a [u8]>, sau: usize) -> Option<usize> {
+        if sau > SAU { return None; }
         while *e.get(i)? != 0 {
             let (j, ds) = ban_ghi(e, i)?;
             if e[i] == 3 { let h = het(e, i)?; if e[i + 1] != 0 || e[i + 2] != 37 { return None; } o.push(&e[j..h - 1]); i = h }
-            else if ds { i = quet(e, j, o)? + 1 } else { i = j }
+            else if ds { i = quet(e, j, o, sau + 1)? + 1 } else { i = j }
         }
         Some(i)
     }
-    i = quet(e, i, &mut ma)?; if i + 1 != e.len() || ma.len() != ds.len() { return None; }
+    i = quet(e, i, &mut ma, 0)?; if i + 1 != e.len() || ma.len() != ds.len() { return None; }
     // 2. cat anh
     let net = doc_wmf(&a.wmf)?; let mut hop: Vec<[i32; 4]> = vec![]; let mut con: Vec<&Net> = vec![]; let mut k = 0;
     while k < net.len() {
@@ -247,7 +252,11 @@ fn cat(ph: &mut Phong, v: &[Net], chan: i32, ma: &[u8], kieu: u8, (htren, hduoi)
 /// So hai anh: cung chu, cung net, cung vi tri tuong doi (cho lech 2 don vi = 1/16 pt)
 pub fn giong(a: &Anh, b: &Anh) -> bool {
     let sx = |a: &Anh| -> Option<Vec<(Vec<u8>, i32, i32, i32, i32)>> {
-        let c = a.dims[1] - a.dims[2]; let mut v: Vec<_> = doc_wmf(&a.wmf)?.into_iter().map(|n| match n { Net::Chu { font, c: k, x, y, .. } => ([&font[..2], &font[8..11], &font[18..], &[k]].concat(), x, y - c, 0, 0), Net::Vach { a, b, .. } => (vec![1], a.0, a.1 - c, b.0, b.1 - c), Net::Da { p, .. } => (vec![2], p[0].0, p[0].1 - c, p.len() as i32, 0) }).collect();
+        let c = a.dims[1] - a.dims[2]; let mut v: Vec<_> = doc_wmf(&a.wmf)?.into_iter().filter_map(|n| match n {
+            Net::Chu { font, c: k, x, y, .. } => Some(([&font[..2], &font[8..11], &font[18..], &[k]].concat(), x, y - c, 0, 0)),
+            Net::Vach { a, b, .. } => Some((vec![1], a.0, a.1 - c, b.0, b.1 - c)),
+            Net::Da { p, .. } => { let q = p.first()?; Some((vec![2], q.0, q.1 - c, p.len() as i32, 0)) }
+        }).collect();
         let x = v.iter().map(|t| t.1).min()?; for t in &mut v { t.1 -= x; if t.0 == [1] { t.3 -= x } } v.sort_by_key(|t| (t.0.clone(), t.1 / 8, t.2 / 8)); Some(v)
     };
     let (Some(mut x), Some(mut y)) = (sx(a), sx(b)) else { return false };
@@ -262,5 +271,13 @@ mod thu {
         use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetGuiResources}; let dem = || unsafe { GetGuiResources(GetCurrentProcess(), 0) }; let truoc = dem();
         for _ in 0..200 { let mut p = Phong::moi(); for t in ["Euclid", "Arial", "Symbol"] { let mut f = vec![0u8; 18]; f[8] = 144; f[9] = 1; f.extend(t.as_bytes()); f.resize(50, 0); p.muc(&f, b'x'); } }
         assert!(dem() < truoc + 100, "{truoc} -> {}", dem());
+    }
+    #[test] fn het_khong_tran_stack_khi_long_sau() {
+        let mut m = vec![];
+        for _ in 0..150 { m.extend([1, 0]); }
+        m.extend(std::iter::repeat(0).take(151));
+        assert!(het(&m, 0).is_none());
+        let mut n = vec![]; for _ in 0..50 { n.extend([1, 0]); } n.extend(std::iter::repeat(0).take(51));
+        assert!(het(&n, 0).is_some());
     }
 }

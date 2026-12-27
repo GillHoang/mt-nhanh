@@ -31,9 +31,11 @@ pub fn doi(x: &str) -> Result<Option<Ket>, Loi> {
 struct Doan { p: usize, t: Option<Vec<Tok>>, chu: String, /// the danh dau (bookmark, ghi chu) phai giu
     dau: String }
 fn doc_doan(c: &Cay, p: usize) -> Doan {
-    fn di(c: &Cay, i: usize, o: &mut Vec<Tok>, dau: &mut String) -> bool {
+    const SAU: usize = 100;
+    fn di(c: &Cay, i: usize, o: &mut Vec<Tok>, dau: &mut String, sau: usize) -> bool {
+        if sau > SAU { return false; }
         c.n[i].con.iter().all(|&x| { let trong: Rc<str> = "".into(); match c.ten(x) {
-            "w:pPr" | "w:proofErr" => true, "w:smartTag" => di(c, x, o, dau),
+            "w:pPr" | "w:proofErr" => true, "w:smartTag" => di(c, x, o, dau, sau + 1),
             "w:bookmarkStart" | "w:bookmarkEnd" | "w:commentRangeStart" | "w:commentRangeEnd" => { dau.push_str(c.tho(x)); true }
             "m:oMath" | "m:oMathPara" | "w:hyperlink" | "w:fldSimple" | "w:sdt" => { o.push(Tok { c: VAT, la: La::Ngoai(c.tho(x).into()), rpr: trong }); true }
             "w:r" => {
@@ -47,7 +49,7 @@ fn doc_doan(c: &Cay, p: usize) -> Doan {
             }
             _ => false } })
     }
-    let (mut t, mut dau) = (vec![], String::new()); let duoc = di(c, p, &mut t, &mut dau);
+    let (mut t, mut dau) = (vec![], String::new()); let duoc = di(c, p, &mut t, &mut dau, 0);
     let chu = if duoc { viet(&t) } else { c.chau(p).into_iter().filter(|&x| c.ten(x) == "w:t" && c.to_tien(x, "w:p") == Some(p)).map(|x| giai(&c.s[c.n[x].mo_het..c.n[x].dong])).collect() };
     Doan { p, t: duoc.then_some(t), chu, dau }
 }
@@ -233,12 +235,13 @@ impl Doc<'_> {
             } else { break };
             if !tia(&r[i..]).is_empty() { return Err(sai()); } r = tia(&r[ruot.0..ruot.1]);
         }
-        rut(r, false, &mut o.t); let mut a = 0; while a < o.t.len() { if o.t[a].c == ' ' && o.t[a].la == La::Chu && (a == 0 || a + 1 == o.t.len() || o.t[a - 1].la == La::Xuong || o.t[a + 1].la == La::Xuong) { o.t.remove(a); a = a.saturating_sub(1) } else { a += 1 } }
+        rut(r, false, &mut o.t, 0); let mut a = 0; while a < o.t.len() { if o.t[a].c == ' ' && o.t[a].la == La::Chu && (a == 0 || a + 1 == o.t.len() || o.t[a - 1].la == La::Xuong || o.t[a + 1].la == La::Xuong) { o.t.remove(a); a = a.saturating_sub(1) } else { a += 1 } }
         Ok(o)
     }
 }
 /// Bo lenh trinh bay cua TeX ngoai cong thuc: \textbf, \makecell, \%... Trong cong thuc giu nguyen tung chu
-fn rut(t: &[Tok], xuong: bool, o: &mut Vec<Tok>) {
+fn rut(t: &[Tok], xuong: bool, o: &mut Vec<Tok>, sau: usize) {
+    if sau > 100 { o.extend_from_slice(t); return; }
     let d = Doc { t }; let (mut i, mut toan) = (0, None::<&str>);
     'n: while i < t.len() {
         let k = &t[i]; if !matches!(k.la, La::Chu | La::Het) { o.push(k.clone()); i += 1; continue; }
@@ -247,7 +250,7 @@ fn rut(t: &[Tok], xuong: bool, o: &mut Vec<Tok>) {
         for (mo, dong) in [("$$", "$$"), ("$", "$"), ("\\(", "\\)"), ("\\[", "\\]")] { if d.co(i, mo) { toan = Some(dong); o.extend_from_slice(&t[i..i + mo.len()]); i += mo.len(); continue 'n; } }
         if k.c == '\\' {
             for (l, the) in [("\\textbf", "b"), ("\\textit", "i"), ("\\emph", "i"), ("\\text", ""), ("\\textrm", ""), ("\\textnormal", ""), ("\\mbox", ""), ("\\makecell", "x"), ("\\shortstack", "x"), ("\\thead", "x")] { if d.lenh(i, l) {
-                let mut n = i + l.len(); if the == "x" { d.tuy(&mut n) } let Some(r) = d.tham(&mut n) else { continue }; let a = o.len(); rut(&t[r.0..r.1], xuong || the == "x", o); if the == "b" || the == "i" { for x in &mut o[a..] { x.rpr = them_kieu(&x.rpr, the) } } i = n; continue 'n; } }
+                let mut n = i + l.len(); if the == "x" { d.tuy(&mut n) } let Some(r) = d.tham(&mut n) else { continue }; let a = o.len(); rut(&t[r.0..r.1], xuong || the == "x", o, sau + 1); if the == "b" || the == "i" { for x in &mut o[a..] { x.rpr = them_kieu(&x.rpr, the) } } i = n; continue 'n; } }
             for l in ["\\centering", "\\raggedright", "\\raggedleft", "\\arraybackslash"] { if d.lenh(i, l) { i += l.len(); continue 'n; } }
             if xuong && d.co(i, "\\\\") { o.push(Tok { c: '\n', la: La::Xuong, ..k.clone() }); i += 2; continue; }
             if t.get(i + 1).is_some_and(|x| "%&#_".contains(x.c)) { o.push(Tok { ..t[i + 1].clone() }); i += 2; continue; }
@@ -358,4 +361,9 @@ mod thu {
         let k = lam(&format!(r#"<w:p><w:pPr><w:sectPr><w:cols/></w:sectPr></w:pPr><w:r><w:t>Đề {}</w:t></w:r></w:p>{}"#, r"\begin{tabular}{c}a\end{tabular}", doan(&["sau"]))); assert_eq!(k.xml.matches("<w:cols/>").count(), 1); assert_eq!(xem(&k.xml), ["Đề", "[a]", "", "sau"]);
     }
     #[test] fn bang_trong_o_cua_bang_word() { let k = lam(&format!("<w:tbl><w:tr><w:tc>{}</w:tc></w:tr></w:tbl><w:p/>", doan(&[r"\begin{tabular}{c}a\end{tabular}"]))); assert!(k.xml.contains("</w:tbl><w:p></w:p></w:tc>")) }
+    /// smartTag long qua sau: khong tran stack, khong sua sai
+    #[test] fn smarttag_long_khong_tran_stack() {
+        let s = format!("<w:p>{}<w:r><w:t>{}</w:t></w:r>{}</w:p>", "<w:smartTag>".repeat(150), thoat(r"\begin{tabular}{c}a\end{tabular}"), "</w:smartTag>".repeat(150));
+        let _ = doi(&than(&s)).unwrap();       // khong panic, khong tran stack
+    }
 }

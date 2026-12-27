@@ -52,7 +52,8 @@ pub fn ca_file(e: &Loi) -> String {
 
 /// Gom cac dong giong nhau
 pub fn gom(v: &[String]) -> Vec<String> {
-    let mut o: Vec<(String, usize)> = vec![];
-    for x in v { let x = cong_thuc(x); match o.iter_mut().find(|y| y.0 == x) { Some(y) => y.1 += 1, None => o.push((x, 1)) } }
-    o.into_iter().map(|(x, n)| match x.strip_prefix("Một công thức") { Some(d) if n > 1 => format!("{n} công thức{d}"), _ if n > 1 => format!("{x} ({n} chỗ)"), _ => x }).collect()
+    use std::collections::HashMap;
+    let mut dem: HashMap<String, usize> = HashMap::new(); let mut thu_tu: Vec<String> = vec![];
+    for x in v { let x = cong_thuc(x); if !dem.contains_key(&x) { thu_tu.push(x.clone()); } *dem.entry(x).or_insert(0) += 1; }
+    thu_tu.into_iter().map(|x| { let n = dem[&x]; match x.strip_prefix("Một công thức") { Some(d) if n > 1 => format!("{n} công thức{d}"), _ if n > 1 => format!("{x} ({n} chỗ)"), _ => x } }).collect()
 }

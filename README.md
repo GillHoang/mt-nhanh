@@ -44,10 +44,10 @@ Chạy test: `cargo test --locked` (máy chưa cài phần tiếng Việt thì c
 
 ## Ký bản cập nhật
 
-Bản đang cài chỉ nhận bản mới khi mã SHA-256 khớp. Khi `khuon/khoa-cong.txt` có khoá công khai thì bản mới còn phải có chữ ký của tác giả, và bản phát hành thiếu chữ ký bị bỏ qua.
+Bản đang cài chỉ nhận bản mới khi mã SHA-256 khớp **và** có chữ ký của tác giả. Thiếu khoá công khai, thiếu chữ ký hoặc sai chữ ký thì từ chối cài (fail-closed).
 
-1. Một lần duy nhất: `mt-nhanh.exe --tao-khoa D:\cho-rieng\khoa.txt`, dán dòng khoá công khai nó in ra vào `khuon/khoa-cong.txt`. File khoá riêng không được đưa cho ai; cất thêm một bản ở nơi khác vì mất nó thì không ký được bản mới.
-2. Mỗi bản mới: build, đổi tên thành `TDE-Tools-Setup-v<bản>.exe`, chạy chính nó với `--ky D:\cho-rieng\khoa.txt`, rồi đính kèm cả file `.exe` và `.exe.ky` vào bản phát hành.
+1. Khoá công khai nằm trong `khuon/khoa-cong.txt` (phải có ít nhất một dòng). Khoá riêng không được đưa cho ai; cất thêm một bản ở nơi khác vì mất nó thì không ký được bản mới. Nếu tạo lại: `mt-nhanh.exe --tao-khoa D:\cho-rieng\khoa.txt`, dán dòng khoá công khai nó in ra vào `khuon/khoa-cong.txt`.
+2. Mỗi bản mới: build, đổi tên thành `TDE-Tools-Setup-v<bản>.exe`, chạy chính nó với `--ky <file khoá riêng>`, rồi đính kèm cả file `.exe` và `.exe.ky` vào bản phát hành.
 
 ## Tiếng Việt hoạt động thế nào
 

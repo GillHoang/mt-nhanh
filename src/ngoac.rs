@@ -60,18 +60,21 @@ fn mot_dong(v: Vec<B>, doi: &mut bool) -> Vec<B> {
     }
     gach(st.pop().unwrap().1, doi)
 }
-fn quet(m: &[u8], mut i: usize, dong: bool, doi: &mut bool) -> Option<(Vec<B>, usize)> {
+/// Do sau toi da cua MTEF long nhau: file la khong lam tran stack (catch_unwind khong bat duoc)
+const SAU: usize = 100;
+fn quet(m: &[u8], mut i: usize, dong: bool, doi: &mut bool, sau: usize) -> Option<(Vec<B>, usize)> {
+    if sau > SAU { return None; }
     let mut v = vec![];
     while *m.get(i)? != 0 {
         let (j, ds) = ban_ghi(m, i)?; let mut b = m[i..j].to_vec();
-        i = if ds { let (c, k) = quet(m, j, m[i] == 1, doi)?; b.extend(c.concat()); b.push(0); k + 1 } else { j };
+        i = if ds { let (c, k) = quet(m, j, m[i] == 1, doi, sau + 1)?; b.extend(c.concat()); b.push(0); k + 1 } else { j };
         v.push(b);
     }
     Some((if dong { mot_dong(v, doi) } else { v }, i))
 }
 /// None: khong co ngoac tran nao sua duoc
 pub fn sua(m: &[u8]) -> Option<B> {
-    let i = dau(m)?; let mut doi = false; let (v, k) = quet(m, i, false, &mut doi)?;
+    let i = dau(m)?; let mut doi = false; let (v, k) = quet(m, i, false, &mut doi, 0)?;
     if !doi || k + 1 != m.len() { return None; }
     Some([&m[..i], &v.concat(), &[0]].concat())
 }
@@ -107,4 +110,18 @@ pub fn dat_mau(m: &[u8], c: Mau) -> Option<B> {
         i = j;
     }
     het(&o, dau(&o)?)?; da.then_some(o)
+}
+
+#[cfg(test)]
+mod thu {
+    use super::*;
+    /// MTEF long nhau qua sau phai tra None, khong tran stack
+    #[test] fn khong_tran_stack_khi_long_sau() {
+        let mut m = vec![5, 0, 0, 0, 0, 0, 0];
+        for _ in 0..150 { m.extend([1, 0]); }
+        m.extend(std::iter::repeat(0).take(151));
+        assert!(sua(&m).is_none());
+        let mut doi = false;
+        assert!(quet(&m, 7, false, &mut doi, 0).is_none());
+    }
 }

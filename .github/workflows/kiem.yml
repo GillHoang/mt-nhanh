@@ -15,10 +15,12 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      # ghim SHA day du: actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - run: rustup toolchain install stable --profile minimal --component clippy
+      # cung phien ban voi rust-toolchain.toml
+      - run: rustup toolchain install 1.100.1 --profile minimal --component clippy
       # may trong chua co font tieng Viet, thieu thi test go chu Viet hong
       - run: cargo run --locked -- --cai-font
       - run: cargo test --locked
@@ -28,8 +30,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - run: cargo install cargo-audit --locked
-      - run: cargo audit
+      - run: cargo install cargo-audit --locked --version 0.23.0
+      - run: cargo audit | tee cargo-audit.log

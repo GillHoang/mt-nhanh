@@ -81,17 +81,18 @@ fn la_tien(s: &str, a: usize, z: usize) -> bool {
     so(g.chars().next()) && g.ends_with(trang) && co_tu
 }
 /// Moi gia tri nam trong dau nhay kep. Do mot lan roi tra bang: do lai ca file cho tung lien ket thi file lon rat cham
-fn trong_nhay(x: &str) -> HashSet<&str> { Regex::new(r#""([^"<]*)""#).unwrap().captures_iter(x).map(|m| m.get(1).unwrap().as_str()).collect() }
-fn re_tex() -> Regex { Regex::new(r"(?s)\$\$(.+?)\$\$|\$([^$]+)\$|\\\[(.+?)\\\]|\\\((.+?)\\\)").unwrap() }
+fn trong_nhay(x: &str) -> HashSet<&str> { static RE: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| Regex::new(r#""([^"<]*)""#).unwrap()); RE.captures_iter(x).map(|m| m.get(1).unwrap().as_str()).collect() }
+fn re_tex() -> &'static Regex { static RE: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| Regex::new(r"(?s)\$\$(.+?)\$\$|\$([^$]+)\$|\\\[(.+?)\\\]|\\\((.+?)\\\)").unwrap()); &RE }
 
 impl TaiLieu {
     /// theo: moi cong thuc lay mau va co chu cua Word tai cho do
     pub fn doc(f: &Path, theo: bool) -> R<Self> {
         let goc = fs::read(f).map_err(|e| Loi::moi(Ma::KhongMo, format!("không đọc được file: {e}")))?;
         let mut z = goi::mo(&goc)?;
-        let re_phan = Regex::new(r"^word/(document|header\d*|footer\d*|footnotes|endnotes|comments)\d*\.xml$").unwrap(); let ds: Vec<String> = z.file_names().flatten().filter(|n| re_phan.is_match(n)).map(|x| x.into()).collect();
+        static RE_PHAN: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| Regex::new(r"^word/(document|header\d*|footer\d*|footnotes|endnotes|comments)\d*\.xml$").unwrap()); let ds: Vec<String> = z.file_names().flatten().filter(|n| RE_PHAN.is_match(n)).map(|x| x.into()).collect();
         if !ds.iter().any(|x| x.starts_with("word/document")) { return Err(Loi::moi(Ma::FileHong, "file Word lạ, không có nội dung chính")); }
         let (mut phan, mut dem, re) = (vec![], Dem::default(), re_tex());
+
         let ki = Kieu::doc(&lay(&mut z, "word/styles.xml").map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()); let theo = theo.then_some(&ki);
         for ten in ds {
             let xml = String::from_utf8(lay(&mut z, &ten).ok_or_else(hong)?).map_err(|_| Loi::moi(Ma::FileHong, format!("{ten} không phải UTF-8")))?;
@@ -105,7 +106,7 @@ impl TaiLieu {
                     match c.ten(i) {
                         // mc:Fallback la ban lap lai cua hop chu cho Word doi cu
                         "w:t" if ten.starts_with("word/document") && c.to_tien(i, "mc:Fallback").is_none() => dem.chu += xml::giai(&c.s[c.n[i].mo_het..c.n[i].dong]).chars().count(),
-                        "w:p" => tex_doan(&c, i, &re, nhieu.get(&i), &mut viec, &mut dem, theo),
+                        "w:p" => tex_doan(&c, i, re, nhieu.get(&i), &mut viec, &mut dem, theo),
                         "m:oMathPara" => { omml(&c, i, &mut viec, &mut giua, &mut dem, theo) }
                         "m:oMath" if c.to_tien(i, "m:oMathPara").is_none() => { omml(&c, i, &mut viec, &mut giua, &mut dem, theo) }
                         "w:object" => {
@@ -161,7 +162,7 @@ impl TaiLieu {
             let c = Cay::doc(&p.xml)?; let mut sua: Vec<Sua> = vec![]; let mut rel = String::new(); let mut rid = "rIdMt".to_string(); while p.rels.contains(&rid) { rid.push('n') }       // file da qua TDE Tools mot lan: khong duoc trung ten lien ket cu
             let mut anh: HashMap<&[u8], String> = HashMap::new(); let mut cu: Vec<String> = vec![];
             let mut khung = p.xml.contains(r#"id="_x0000_t75""#);
-            let ids: HashSet<&str> = Regex::new(r#"_x0000_i(\d+)"#).unwrap().find_iter(&p.xml).map(|m| m.as_str()).collect(); let mut so = 5000 + 20000 * thay.len();
+            static IDS: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| Regex::new(r#"_x0000_i(\d+)"#).unwrap()); let ids: HashSet<&str> = IDS.find_iter(&p.xml).map(|m| m.as_str()).collect(); let mut so = 5000 + 20000 * thay.len();
             let mut mo_t = HashSet::new();
             for v in &p.viec {
                 if v.mtef.iter().any(|m| eq(m).is_none()) { continue; }       // hong mot manh thi giu nguyen ca cong thuc
@@ -235,7 +236,7 @@ impl TaiLieu {
             let con_dung = trong_nhay(&x);
             for i in cu.into_iter().collect::<HashSet<_>>() { if !con_dung.contains(&i[..]) { if let Some(x) = rl.get(&i) { sr.push((x.cho.0, x.cho.1, String::new())); bo_rels.push(duong(&p.ten, &x.dich)) } } }
             let r = ap_dung(&p.rels, sr)?.replacen("</Relationships>", &format!("{rel}</Relationships>"), 1);
-            let r = if r.contains("</Relationships>") { r } else { Regex::new(r"(<Relationships[^>]*)/>").unwrap().replace(&r, format!("$1>{rel}</Relationships>")).into_owned() };
+            static REL_TU_DONG: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| Regex::new(r"(<Relationships[^>]*)/>").unwrap()); let r = if r.contains("</Relationships>") { r } else { REL_TU_DONG.replace(&r, format!("$1>{rel}</Relationships>")).into_owned() };
             thay.insert(ten_rels(&p.ten), r.into_bytes()); thay.insert(p.ten.clone(), x.into_bytes());
         }
         them.extend(song_song(&ole, |(t, m)| goi_ole(m).map(|b| (t.clone(), b))).into_iter().collect::<R<Vec<_>>>()?);
@@ -472,9 +473,9 @@ fn tex_doan(c: &Cay, p: usize, re: &Regex, rieng: Option<&Rieng>, viec: &mut Vec
 mod thu {
     use super::*;
     /// Cac cong thuc tim thay trong mot doan
-    fn tim(t: &str) -> Vec<String> { let x = format!("<w:p><w:r><w:t>{}</w:t></w:r></w:p>", thoat(t)); let c = Cay::doc(&x).unwrap(); let (mut v, mut d) = (vec![], Dem::default()); tex_doan(&c, 1, &re_tex(), None, &mut v, &mut d, None); assert!(d.loi.is_empty(), "{:?}", d.loi); v.iter().map(|v| match &v.cho { Cho::Tex { xoa, .. } => xml::giai(&x[xoa[0].0..xoa.last().unwrap().1]), _ => String::new() }).collect() }
+    fn tim(t: &str) -> Vec<String> { let x = format!("<w:p><w:r><w:t>{}</w:t></w:r></w:p>", thoat(t)); let c = Cay::doc(&x).unwrap(); let (mut v, mut d) = (vec![], Dem::default()); tex_doan(&c, 1, re_tex(), None, &mut v, &mut d, None); assert!(d.loi.is_empty(), "{:?}", d.loi); v.iter().map(|v| match &v.cho { Cho::Tex { xoa, .. } => xml::giai(&x[xoa[0].0..xoa.last().unwrap().1]), _ => String::new() }).collect() }
     /// (so cong thuc doi duoc, loi) cua mot doan cho san XML
-    fn doan(x: &str) -> (usize, Vec<String>) { let x = format!("<w:p><w:r>{x}</w:r></w:p>"); let c = Cay::doc(&x).unwrap(); let (mut v, mut d) = (vec![], Dem::default()); tex_doan(&c, 1, &re_tex(), None, &mut v, &mut d, None); (v.len(), d.loi) }
+    fn doan(x: &str) -> (usize, Vec<String>) { let x = format!("<w:p><w:r>{x}</w:r></w:p>"); let c = Cay::doc(&x).unwrap(); let (mut v, mut d) = (vec![], Dem::default()); tex_doan(&c, 1, re_tex(), None, &mut v, &mut d, None); (v.len(), d.loi) }
     #[test] fn tab_giua_tien_va_cong_thuc() { for t in ["Giá 5$</w:t><w:tab/><w:t>$x^2$ và $y^2$", "Giá 5$</w:t><w:tab/><w:t>một cái, tính $x^2$ và $y^2$", "Dư $</w:t><w:tab/><w:t>$x^2$ và $y^2$"] { assert_eq!(doan(&format!("<w:t>{t}</w:t>")), (2, vec![]), "{t}") } }
     #[test] fn cong_thuc_bi_cat_ngang_thi_bao() {
         for (t, n) in [("Cho $a</w:t><w:tab/><w:t>=b$ và $x$", 1), ("Cho $x^2</w:t><w:drawing/><w:t>+1$ nhé", 0)] { let (k, l) = doan(&format!("<w:t>{t}</w:t>")); assert_eq!((k, l.len()), (n, 1), "{t} {l:?}"); assert!(crate::loinoi::cong_thuc(&l[0]).contains("Tab hoặc hình"), "{l:?}"); }

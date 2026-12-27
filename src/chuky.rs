@@ -70,5 +70,5 @@ mod thu {
         assert_ne!(doc_khoa(&tao_khoa(&g.join("khac.txt")).unwrap()), c); fs::remove_dir_all(&g).unwrap();
     }
     /// Khoa dong trong chuong trinh phai doc duoc het, go nham mot dong la may nguoi dung khong cap nhat duoc nua
-    #[test] fn khoa_trong_chuong_trinh() { let t = include_str!("../khuon/khoa-cong.txt"); let v = khoa(); assert_eq!(v.len(), t.lines().filter(|l| !l.trim().is_empty() && !l.starts_with('#')).count()); assert!(v.iter().all(|k| nap(k).is_some())) }
+    #[test] fn khoa_trong_chuong_trinh() { let t = include_str!("../khuon/khoa-cong.txt"); let v = khoa(); assert_eq!(v.len(), t.lines().filter(|l| !l.trim().is_empty() && !l.starts_with('#')).count()); assert!(v.iter().all(|k| nap(k).is_some())); assert!(!v.is_empty(), "phải có khoá công khai, nếu không bản cập nhật sẽ không được ký kiểm tra"); }
 }

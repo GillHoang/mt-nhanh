@@ -57,9 +57,16 @@ impl Word {
     }
 }
 
-/// Dat ban PDF moi vao cho. Ban cu cung ten co the la file goc nguoi dung tai ve: cho vao Thung rac chu khong ghi de
-fn dat(tam: &Path, pdf: &Path, bo: impl Fn(&Path)) -> Result<(), Loi> {
-    let b = fs::read(tam).map_err(|e| format!("Word không ghi ra PDF: {e}"))?; if pdf.exists() { taicho::doc_rieng(pdf)?; bo(pdf) }
+/// Doi ten ban PDF cu cung ten thanh "<ten> (cũ).pdf" (them so neu trung): khong bao gio ghi de hay xoa mat ban cu
+fn cat_ban_cu(pdf: &Path) -> Result<(), Loi> {
+    let stem = pdf.file_stem().unwrap_or_default().to_string_lossy(); let dir = pdf.parent().unwrap_or(Path::new("."));
+    let mut i = 0; let mut dich = dir.join(format!("{stem} (cũ).pdf"));
+    while dich.exists() { i += 1; dich = dir.join(format!("{stem} (cũ {i}).pdf")); }
+    fs::rename(pdf, &dich).map_err(|e| format!("không cất được bản PDF cũ {}: {e}", pdf.display()).into())
+}
+/// Dat ban PDF moi vao cho. Ban cu cung ten co the la file goc nguoi dung tai ve: doi ten giu lai chu khong ghi de
+fn dat(tam: &Path, pdf: &Path, bo: impl Fn(&Path) -> Result<(), Loi>) -> Result<(), Loi> {
+    let b = fs::read(tam).map_err(|e| format!("Word không ghi ra PDF: {e}"))?; if pdf.exists() { taicho::doc_rieng(pdf)?; bo(pdf)?; }
     taicho::ghi_chac(pdf, &b).map_err(|e| format!("không ghi được {}: {e}", pdf.display()).into())
 }
 /// Xuat tung file .docx ra file .pdf di kem, chung mot Word. Ket qua xep theo thu tu cua ds
@@ -69,7 +76,7 @@ pub fn xuat(ds: &[(PathBuf, PathBuf)]) -> Vec<Result<usize, Loi>> {
         // chep sang cho tam: file dang mo trong Word khac, duong dan dai hay file tai tu mang ve deu xuat duoc
         let tam = std::env::temp_dir().join(format!("tde_pdf_{}_{i}.docx", std::process::id())); let ra = tam.with_extension("pdf"); let _don = (crate::Don(Some(tam.clone())), crate::Don(Some(ra.clone())));
         fs::read(f).and_then(|b| fs::write(&tam, b)).map_err(|e| Loi::moi(Ma::KhongMo, format!("không đọc được file: {e}")))?;
-        let n = word.xuat(&tam, &ra).map_err(|e| { nhatky::ghi(&format!("xuất PDF: {e}")); Loi::from(format!("Word không xuất được PDF ({e})")) })?; dat(&ra, pdf, taicho::thung_rac)?; Ok(n)
+        let n = word.xuat(&tam, &ra).map_err(|e| { nhatky::ghi(&format!("xuất PDF: {e}")); Loi::from(format!("Word không xuất được PDF ({e})")) })?; dat(&ra, pdf, cat_ban_cu)?; Ok(n)
     }).collect()
 }
 
@@ -77,10 +84,12 @@ pub fn xuat(ds: &[(PathBuf, PathBuf)]) -> Vec<Result<usize, Loi>> {
 mod thu {
     use super::*;
     #[test] fn ban_pdf_cu_khong_mat() {
-        let g = std::env::temp_dir().join(format!("mtn_pdf_{}", std::process::id())); let _ = fs::remove_dir_all(&g); fs::create_dir_all(&g).unwrap(); let (t, p, cu) = (g.join("t.pdf"), g.join("Đề.pdf"), g.join("cu.pdf")); fs::write(&t, b"moi").unwrap();
-        dat(&t, &p, |_| panic!("chua co ban cu")).unwrap(); fs::write(&p, b"cua nguoi dung").unwrap(); dat(&t, &p, |x| fs::rename(x, &cu).unwrap()).unwrap(); assert_eq!((fs::read(&p).unwrap(), fs::read(&cu).unwrap()), (b"moi".to_vec(), b"cua nguoi dung".to_vec()));
+        let g = std::env::temp_dir().join(format!("mtn_pdf_{}", std::process::id())); let _ = fs::remove_dir_all(&g); fs::create_dir_all(&g).unwrap(); let (t, p, cu) = (g.join("t.pdf"), g.join("Đề.pdf"), g.join("Đề (cũ).pdf")); fs::write(&t, b"moi").unwrap();
+        dat(&t, &p, |_| panic!("chua co ban cu")).unwrap(); fs::write(&p, b"cua nguoi dung").unwrap(); dat(&t, &p, cat_ban_cu).unwrap(); assert_eq!((fs::read(&p).unwrap(), fs::read(&cu).unwrap()), (b"moi".to_vec(), b"cua nguoi dung".to_vec()));
+        // lan nua khong de len ban cu truoc
+        fs::write(&p, b"cua nguoi dung 2").unwrap(); dat(&t, &p, cat_ban_cu).unwrap(); assert_eq!(fs::read(g.join("Đề (cũ 1).pdf")).unwrap(), b"cua nguoi dung 2");
         // PDF dang mo: bao dung ma, khong dong toi ban cu
-        { use std::os::windows::fs::OpenOptionsExt; let _h = fs::OpenOptions::new().read(true).share_mode(1).open(&p).unwrap(); assert_eq!(dat(&t, &p, |_| panic!()).unwrap_err().ma, Ma::DangMo); }
-        assert!(dat(&g.join("khong-co"), &p, |_| panic!()).is_err()); fs::remove_dir_all(&g).unwrap();
+        { use std::os::windows::fs::OpenOptionsExt; let _h = fs::OpenOptions::new().read(true).share_mode(1).open(&p).unwrap(); assert_eq!(dat(&t, &p, cat_ban_cu).unwrap_err().ma, Ma::DangMo); }
+        assert!(dat(&g.join("khong-co"), &p, cat_ban_cu).is_err()); fs::remove_dir_all(&g).unwrap();
     }
 }

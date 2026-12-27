@@ -16,6 +16,8 @@ pub struct Cay<'a> {
 }
 
 fn hong(s: impl Into<String>) -> Loi { Loi::moi(Ma::FileHong, s) }
+/// Tran so nut: file XML la khong lam can bo nho
+const TOI_DA_NUT: usize = if cfg!(test) { 100_000 } else { 1_000_000 };
 impl<'a> Cay<'a> {
     pub fn doc(s: &'a str) -> Result<Self, Loi> {
         let b = s.as_bytes();
@@ -42,6 +44,7 @@ impl<'a> Cay<'a> {
                 continue;
             }
             let t = (a + 1..j).find(|&k| b[k].is_ascii_whitespace() || b[k] == b'/').unwrap_or(j);
+            if n.len() >= TOI_DA_NUT { return Err(hong("XML quá nhiều thẻ")); }
             let id = n.len();
             n.push(Nut { ten: (a + 1, t), dau: a, mo_het: i, dong: i, cuoi: i, cha: nay, con: vec![] });
             n[nay].con.push(id);
@@ -120,6 +123,7 @@ pub fn ap_dung(s: &str, mut v: Vec<Sua>) -> Result<String, Loi> {
     v.sort_by_key(|x| (x.0, x.1));
     let (mut o, mut i) = (String::with_capacity(s.len()), 0);
     for (a, b, t) in v {
+        if a > b || b > s.len() || !s.is_char_boundary(a) || !s.is_char_boundary(b) { return Err(hong("chỗ sửa nằm ngoài văn bản")); }
         if a < i { return Err(hong("Hai chỗ sửa chồng nhau")); }
         o.push_str(&s[i..a]); o.push_str(&t); i = b;
     }
@@ -133,5 +137,13 @@ mod thu {
     #[test] fn long_nhau() {
         for x in ["<a><b></b></a>", "<w:p a='>'><w:r/></w:p >", "<?xml version=\"1.0\"?><a><!-- </b> --></a>"] { assert!(Cay::doc(x).is_ok(), "{x}") }
         for x in ["<a><b></a></b>", "<a></A>", "<a><b></a>", "</a>", "<a>"] { assert!(Cay::doc(x).is_err(), "{x}") }
+    }
+    #[test] fn gioi_han_va_bien() {
+        let nhieu = "<a/>".repeat(super::TOI_DA_NUT + 1); assert!(Cay::doc(&nhieu).is_err());
+        assert_eq!(super::ap_dung("abc", vec![(1, 2, "x".into())]).unwrap(), "axc");
+        assert!(super::ap_dung("abc", vec![(1, 9, "x".into())]).is_err());
+        assert!(super::ap_dung("abc", vec![(2, 1, "x".into())]).is_err());
+        assert!(super::ap_dung("abc", vec![(0, 2, "x".into()), (1, 2, "y".into())]).is_err());
+        assert!(super::ap_dung("é", vec![(0, 1, "x".into())]).is_err());       // cat giua ky tu UTF-8
     }
 }

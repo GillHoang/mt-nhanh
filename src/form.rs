@@ -10,6 +10,11 @@ use zip::{write::SimpleFileOptions, ZipWriter};
 type R<T> = Result<T, Loi>;
 macro_rules! re { ($t:expr) => { LazyLock::new(|| Regex::new($t).unwrap()) } }
 const FORM: &[u8] = include_bytes!("../khuon/form.docx");
+/// Bề rộng dòng chữ (1/20 pt) của ba khuôn: Soạn sách, Form Tâm Đức, Đề ôn
+const TRANG_RONG: [f64; 3] = [11027.0, 11792.0, 10206.0];
+/// Ngưỡng bề rộng phương án (pt) để xếp 4 hoặc 2 phương án một dòng, đo theo file mẫu
+const PA_4: [f64; 3] = [120.5, 113.3, 113.4];
+const PA_2: [f64; 2] = [233.9, 113.3];
 /// Ba format chuan cua trung tam, moi cai lay nguyen tu mot file mau
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Mau { /// FORMAT-SOAN-SACH.docx
@@ -22,8 +27,8 @@ impl Mau {
     pub fn ten(self) -> &'static str { ["Soạn sách", "Form Tâm Đức", "Đề ôn"][self as usize] }
     pub fn doc(s: &str) -> Option<Self> { Self::HET.into_iter().find(|m| m.ma() == s.to_lowercase()) }
     fn khuon(self) -> &'static [u8] { match self { Mau::Sach => FORM, Mau::TamDuc => include_bytes!("../khuon/form-tam-duc.docx"), Mau::DeOn => include_bytes!("../khuon/form-de-on.docx") } }
-    /// Be rong dong chu (1/20 pt)
-    fn trang(self) -> f64 { [11027.0, 11792.0, 10206.0][self as usize] }
+    /// Be rong dong chu (1/20 pt) cua ba khuon, do tu file mau
+    fn trang(self) -> f64 { TRANG_RONG[self as usize] }
     /// De cua loai cau nay co nen hong
     fn hong(self, l: Loai) -> bool { matches!(l, Loai::Ds | Loai::Tl) || self == Mau::DeOn && l == Loai::Tln }
 }
@@ -133,7 +138,7 @@ impl<'a> Nhap<'a> {
     }
     fn lien(&mut self, id: &str) -> R<String> {
         if let Some(x) = self.rid.get(id) { return Ok(x.clone()); }
-        let (kieu, dich, ngoai) = match self.rels.get(id) { Some(r) => (r.kieu.clone(), r.dich.clone(), r.ngoai), None => return Ok(id.into()) };
+        let (kieu, dich, ngoai) = match self.rels.get(id) { Some(r) => (r.kieu.clone(), r.dich.clone(), r.ngoai), None => return Err(Loi::moi(Ma::FileHong, format!("file thiếu liên kết {id}"))) };
         let d = if ngoai { dich } else { format!("/{}", self.phan(&duong("word/document.xml", &dich))?) }; let m = format!("rIdF{}", self.rid.len() + 1);
         self.rel_moi += &format!(r#"<Relationship Id="{m}" Type="{}" Target="{}"{}/>"#, thoat(&kieu), thoat(&d), if ngoai { r#" TargetMode="External""# } else { "" }); self.rid.insert(id.into(), m.clone()); Ok(m)
     }
@@ -211,11 +216,14 @@ fn cm_pt(s: &str, k: &str) -> Option<f64> {
     let x = s.split(';').find_map(|x| x.trim().strip_prefix(k)?.trim().strip_prefix(':').map(|x| x.trim().to_string()))?; let i = x.find(|c: char| c.is_alphabetic()).unwrap_or(x.len()); let v: f64 = x[..i].parse().ok()?;
     Some(v * match &x[i..] { "in" => 72.0, "cm" => 28.3465, "mm" => 2.83465, "px" => 0.75, _ => 1.0 })
 }
+/// Do sau toi da cua XML long nhau: file la khong lam tran stack
+const SAU: usize = 100;
 impl Doc<'_, '_> {
-    fn khoi(&mut self, cha: usize, o: &mut Vec<Khoi>) -> R<()> {
+    fn khoi(&mut self, cha: usize, o: &mut Vec<Khoi>, sau: usize) -> R<()> {
+        if sau > SAU { return Err(Loi::moi(Ma::FileHong, "XML lồng nhau quá sâu")); }
         for i in self.c.n[cha].con.clone() { match self.c.ten(i) {
             "w:p" => self.doan(i, o)?, "w:tbl" => o.extend(self.bang(i)?),
-            "w:sdt" | "w:sdtContent" | "w:ins" | "w:moveTo" | "w:customXml" | "w:smartTag" => self.khoi(i, o)?,
+            "w:sdt" | "w:sdtContent" | "w:ins" | "w:moveTo" | "w:customXml" | "w:smartTag" => self.khoi(i, o, sau + 1)?,
             _ => {} } }
         Ok(())
     }
@@ -231,7 +239,7 @@ impl Doc<'_, '_> {
         // khung thong tin hoc sinh cua format cu: dat khung cua format moi vao dung cho do. De on tu them khung nay cho moi file nen khi roi de on thi bo
         if self.chuyen && self.cu != Some(Mau::DeOn) && !self.khung && !self.co_tt && anh.iter().any(|m| Some(m) == TRANG_TRI.last()) { self.co_tt = true; o.push(Khoi::Nguyen { xml: KHUNG_TT.into(), tra_loi: false }) }
         if !self.la_form { if let Some((a, b)) = bang_chuong(c, i, self.chuyen, anh.iter().any(|m| TRANG_TRI.contains(m))) { if self.chuyen && b.trim() == TEN_TAM { return Ok(()); } let st = self.thuong.clone(); o.push(Khoi::Doan { t: format!("[CHƯƠNG] {a}|{b}").chars().map(|c| Tok { c, st: st.clone(), vat: None }).collect(), giua: false, loai: None, so: None, hong: None, goc: None }); return Ok(()); } }
-        let mut t: Day = vec![]; let mut dau: Vec<String> = vec![]; self.bo_tt = self.chuyen || phan_cu; self.di(i, &mut t, &mut dau)?;
+        let mut t: Day = vec![]; let mut dau: Vec<String> = vec![]; self.bo_tt = self.chuyen || phan_cu; self.di(i, &mut t, &mut dau, 0)?;
         if self.chuyen && !trong(&t) && !PHAN.is_match(&chu(&t)) { if let Some(k) = match ten_kieu.as_str() { "bài" => Some("[BÀI] "), "dạng" => Some("[DẠNG] "), _ => None } { let st = self.thuong.clone(); t.splice(0..0, k.chars().map(|c| Tok { c, st: st.clone(), vat: None })); } }
         if self.la_form && num.is_some() && TRA_LOI.is_match(&chu(&t)) && !tl_trong(&t) { let xml = self.kieu_form(c.tho(i), &format!(r#"<w:numPr><w:ilvl w:val="0"/><w:numId w:val="{SO_TRA_LOI}"/></w:numPr>"#))?; o.push(Khoi::Nguyen { xml, tra_loi: true }); return Ok(()); }
         // hoa van duoi ten bai
@@ -258,7 +266,8 @@ impl Doc<'_, '_> {
         let y = KIEU.replace_all(x, |m: &regex::Captures| self.kieu.ten.get(&m[2]).and_then(|t| self.form.get(t)).map_or(String::new(), |id| format!(r#"<w:{} w:val="{id}"/>"#, &m[1]))).into_owned();
         self.n.doi(&NUM.replace_all(&y, regex::NoExpand(so)))
     }
-    fn di(&mut self, cha: usize, o: &mut Day, dau: &mut Vec<String>) -> R<()> {
+    fn di(&mut self, cha: usize, o: &mut Day, dau: &mut Vec<String>, sau: usize) -> R<()> {
+        if sau > SAU { return Err(Loi::moi(Ma::FileHong, "XML lồng nhau quá sâu")); }
         let c = self.c;
         for i in c.n[cha].con.clone() { match c.ten(i) {
             "w:r" => {
@@ -292,7 +301,7 @@ impl Doc<'_, '_> {
             }
             "m:oMath" => { let xml = self.n.doi(c.tho(i))?; let n = c.chau(i).into_iter().filter(|&x| c.ten(x) == "m:t").map(|x| c.n[x].dong - c.n[x].mo_het).sum::<usize>(); o.push(Tok { c: VAT, st: self.thuong.clone(), vat: Some(Rc::new(Vat { xml, rong: n as f64 * 6.5 + 4.0, hinh: false, noi: false, o_trong: false })) }) }
             "w:bookmarkStart" => dau.extend(c.tt(i, "w:name")),
-            "w:ins" | "w:moveTo" | "w:hyperlink" | "w:smartTag" | "w:sdt" | "w:sdtContent" | "w:fldSimple" | "w:customXml" | "m:oMathPara" => self.di(i, o, dau)?,
+            "w:ins" | "w:moveTo" | "w:hyperlink" | "w:smartTag" | "w:sdt" | "w:sdtContent" | "w:fldSimple" | "w:customXml" | "m:oMathPara" => self.di(i, o, dau, sau + 1)?,
             _ => {} } }
         Ok(())
     }
@@ -681,7 +690,7 @@ impl Viet {
         // phuong an, cac y
         let phu = y.iter().any(|x| !x.phu.is_empty()); let sau_con = !sau.is_empty(); let rong: Vec<f64> = y.iter().map(|x| self.do_.day(&x.t) + self.do_.chu(&format!("{}. ", x.nhan), true) * 12.0 + 5.0).collect();
         let nhom = match loai {
-            Loai::Tn if y.len() == 4 => { let noi = de.iter().any(|k| matches!(k, Khoi::Doan { t, .. } if t.iter().any(|x| x.vat.as_ref().is_some_and(|v| v.noi)))); if phu || noi { 1 } else if rong[0] < 120.5 && rong[1] < 113.3 && rong[2] < 113.4 && rong[3] < (mau.trang() - 7937.0) / 20.0 - 0.5 { 4 } else if rong[0].max(rong[2]) < 233.9 && rong[1].max(rong[3]) < (mau.trang() - 5670.0) / 20.0 - 0.85 { 2 } else { 1 } }
+            Loai::Tn if y.len() == 4 => { let noi = de.iter().any(|k| matches!(k, Khoi::Doan { t, .. } if t.iter().any(|x| x.vat.as_ref().is_some_and(|v| v.noi)))); if phu || noi { 1 } else if rong[0] < PA_4[0] && rong[1] < PA_4[1] && rong[2] < PA_4[2] && rong[3] < (mau.trang() - 7937.0) / 20.0 - 0.5 { 4 } else if rong[0].max(rong[2]) < PA_2[0] && rong[1].max(rong[3]) < (mau.trang() - 5670.0) / 20.0 - 0.85 { 2 } else { 1 } }
             _ => 1 };          // dung sai, tu luan: moi y mot dong
         let so_y = y.len(); let kieu_y = match (loai, on) { (Loai::Ds, true) => DO_DAM, (Loai::Tl, true) => "", _ => XANH_DAM }; let gian_y = if on && loai != Loai::Tl { 276 } else { 360 }; let hong_y = on && loai == Loai::Tl; let sau_y = if on && loai == Loai::Ds { 160 } else { 0 };
         for (d, v) in y.chunks(nhom).enumerate() {
@@ -778,7 +787,7 @@ pub fn dung(goc: &[u8], mau: Mau) -> R<(Vec<u8>, Bao)> {
     let form = doc_kieu(&lay_chu(&mut f, "word/styles.xml").unwrap()).ten.into_iter().map(|(a, b)| (b, a)).collect();
     // file da qua Format hay soan san tren file mau: dung format dang chon thi cac khoi dung form duoc giu nguyen, khac thi doc lai chu roi xep lai
     let co_form = xml.contains(r#"w:name="_TDE_"#) || (["bài", "dạng"].iter().all(|x| kieu.ten.values().any(|t| t == x)) && xml.contains(r#"w:fill="FEECFA""#)); let cu = if co_form { mau_cua(&xml, &nx) } else { None };
-    let mut d = Doc { c: &c, n, kieu, so, la_form: cu == Some(mau), chuyen: cu.is_some_and(|m| m != mau), cu, bo_tt: false, khung: false, co_tt: false, rong: mau.trang() / 20.0 - 1.0, form, mat: 0, truong: 0, bang_cau: 0, thuong: Rc::new(St::default()) }; let mut ds = vec![]; d.khoi(than(&c).ok_or_else(|| Loi::moi(Ma::FileHong, "file Word lạ, không có nội dung chính"))?, &mut ds)?;
+    let mut d = Doc { c: &c, n, kieu, so, la_form: cu == Some(mau), chuyen: cu.is_some_and(|m| m != mau), cu, bo_tt: false, khung: false, co_tt: false, rong: mau.trang() / 20.0 - 1.0, form, mat: 0, truong: 0, bang_cau: 0, thuong: Rc::new(St::default()) }; let mut ds = vec![]; d.khoi(than(&c).ok_or_else(|| Loi::moi(Ma::FileHong, "file Word lạ, không có nội dung chính"))?, &mut ds, 0)?;
     let tong = dem_khoi(&ds); let (mut muc, bo, bo_vat) = chia(ds, mau);
     if !muc.iter().any(|m| matches!(m, Muc::Cau(_))) { return Err("không thấy câu nào. Mỗi câu phải bắt đầu bằng \"Câu 1:\" hoặc có thẻ [TN], [DS], [TLN], [TL]".into()); }
     let mut v = Viet { do_: Thuoc::moi("Palatino Linotype"), m: fcon[..fcon.len() - 1].iter().map(|&i| fc.tho(i).to_string()).collect(), sect: fc.tho(fcon[fcon.len() - 1]).into(), mau, phan: 0, o: String::new(), o_tl: 0, chu: 0, vat: 0, dau: 0, so: 0, num: String::new(), bao: Bao::default(), dau_so: 16 };
@@ -834,6 +843,11 @@ mod thu {
     /// Format lai file da format: khong doi chu, khong doi loai
     #[test] fn lam_hai_lan() { let (a, x) = dung(&goi(&BON, &[])).unwrap(); let (b, y) = dung(&a).unwrap(); assert_eq!(x.dem, y.dem); assert_eq!(chu_ra(&a), chu_ra(&b)); }
     #[test] fn khong_co_cau() { let e = dung(&goi(&["Chỉ có chữ thường"], &[])).unwrap_err(); assert!(e.chu.contains("không thấy câu nào"), "{e}"); assert!(dung(b"khong phai zip").is_err()); }
+    /// XML long nhau qua sau phai bao loi, khong tran stack
+    #[test] fn xml_long_qua_sau() {
+        let sau = format!("<w:p>{}<w:r><w:t>Câu 1: [TL] Hỏi</w:t></w:r>{}</w:p>", "<w:ins>".repeat(150), "</w:ins>".repeat(150));
+        let e = dung(&goi(&[&sau], &[])).unwrap_err(); assert!(e.chu.contains("quá sâu"), "{e}");
+    }
     #[test] fn thieu_phuong_an_thi_nhac() { let (b, bao) = dung(&goi(&["Câu 1: [TN] Hỏi", "A. một B. hai C. ba"], &[])).unwrap(); assert_eq!(bao.canh.len(), 1); assert!(bao.canh[0].contains("Câu 1 [TN]")); assert!(chu_ra(&b).concat().contains("ba")); }
     #[test] fn tu_doan_loai() {
         let (_, bao) = dung(&goi(&["Câu 1. Hỏi", "A. một B. hai C. ba D. bốn", "Câu 2. Xét", "a) một", "b) hai", "c) ba", "d) bốn", "Câu 3. Chứng minh"], &[])).unwrap(); assert_eq!((bao.dem, bao.doan), ([1, 1, 0, 1], 3));

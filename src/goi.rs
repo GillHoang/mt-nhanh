@@ -4,7 +4,7 @@ use std::{collections::HashMap, io::{Cursor, Read}};
 use zip::ZipArchive;
 
 /// Mot phan giai nen ra qua co nay thi khong mo: file nho xiu van co the phinh thanh hang chuc GB lam treo may. De that ca nghin cau chi vai chuc MB
-const TOI_DA: u64 = if cfg!(test) { 1 << 20 } else { 256 << 20 };
+const TOI_DA: u64 = if cfg!(test) { 1 << 20 } else { 64 << 20 };
 pub type Zip<'a> = ZipArchive<Cursor<&'a [u8]>>;
 /// Lien ket: vi tri cua the trong file .rels de xoa hay sua
 pub struct Rel { pub kieu: String, pub dich: String, pub ngoai: bool, pub cho: (usize, usize) }
