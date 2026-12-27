@@ -370,6 +370,14 @@ fn xuat_pdf(kq: &mut [KqFile]) {
     let ds: Vec<usize> = (0..kq.len()).filter(|&i| kq[i].2 < 2).collect(); let v: Vec<_> = ds.iter().map(|&i| { let f = kq[i].1.ra().map_or(kq[i].0.clone(), PathBuf::from); let p = f.with_extension("pdf"); (f, p) }).collect();
     for ((&i, (f, p)), r) in ds.iter().zip(&v).zip(if v.is_empty() { vec![] } else { word::xuat(&v) }) { match r { Ok(n) => noi(Tin::Pdf(n, p.display().to_string())), Err(e) => (kq[i].2, kq[i].3) = hong(f, e) } kq[i].1.0.extend(ketqua::lay().0) }
 }
+fn lam_xem_truoc(t: &ThamSo) -> i32 {
+    ketqua::dat_json();
+    let ds: Vec<xemtruoc::Kq> = t.ds.iter().map(|f| xemtruoc::xem(f, t.theo, t.form, &t.ng)).collect();
+    let ma = ds.iter().map(|x| x.ma).max().unwrap_or(0);
+    if t.json { if ds.len() == 1 { println!("{}", ds[0].json()); } else { println!("{}", serde_json::Value::Array(ds.iter().map(xemtruoc::Kq::json).collect())); } }
+    else { for x in &ds { print!("{}", xemtruoc::chu_json(&x.json())); } }
+    ma
+}
 fn chay(mut a: Vec<String>) -> i32 {
     if a.is_empty() && std::env::current_exe().ok().and_then(|p| p.file_name().map(|x| { let x = x.to_string_lossy().to_lowercase(); x.starts_with("tde-tools-setup") || x.starts_with("mt-nhanh-setup") })) == Some(true) { return caidat::cai(false, true); }
     // khong co lenh nao: mo cua so (keo file vao bieu tuong cung vay)
@@ -381,14 +389,7 @@ fn chay(mut a: Vec<String>) -> i32 {
     let co_json = a.iter().any(|x| x == "--json");
     let t = match tham_so(&mut a) { Ok(t) => t, Err(s) => { if co_json { println!("{}", serde_json::json!({ "ban": caidat::BAN, "ma": 2, "loi": s, "file": [] })) } else { println!("LỖI: {s}") } return 2; } };
     if t.ds.is_empty() { in_giup(); return if t.giup { 0 } else { 2 }; }
-    if t.xem_truoc {
-        ketqua::dat_json();
-        let ds: Vec<xemtruoc::Kq> = t.ds.iter().map(|f| xemtruoc::xem(f, t.theo, t.form, &t.ng)).collect();
-        let ma = ds.iter().map(|x| x.ma).max().unwrap_or(0);
-        if t.json { if ds.len() == 1 { println!("{}", ds[0].json()); } else { println!("{}", serde_json::Value::Array(ds.iter().map(xemtruoc::Kq::json).collect())); } }
-        else { for x in &ds { print!("{}", xemtruoc::chu_json(&x.json())); } }
-        return ma;
-    }
+    if t.xem_truoc { return lam_xem_truoc(&t); }
     // hong mot file thi van lam cac file con lai
     let mut kq: Vec<KqFile> = t.ds.iter().map(|f| lam_mot_file(f, &t)).collect();
     if t.pdf { xuat_pdf(&mut kq); }

@@ -234,6 +234,11 @@ unsafe fn menu(h: HWND, dong: Option<usize>, x: i32, y: i32, k: u32) {
     TrackPopupMenu(m, k | TPM_RIGHTBUTTON, x, y, 0, h, null()); DestroyMenu(m);
 }
 
+fn chu_chi_tiet(m: &Muc) -> String {
+    let mut s = format!("{}\r\n{}", m.f.display(), m.kq.chu());
+    if let Some(x) = xt_hien(&m.f) { s.push_str("\r\n\r\n"); s.push_str(&x); }
+    s
+}
 /// Ve lai bang, chi tiet va cac nut theo DS
 unsafe fn ve(h: HWND) {
     let b = con(h, BANG); let chay = CHAY.load(SeqCst); let c = usize::try_from(CT_DONG.load(SeqCst)).ok().filter(|&i| i < giu(&DS).len()); if c.is_none() { CT_DONG.store(-1, SeqCst) }
@@ -248,7 +253,7 @@ unsafe fn ve(h: HWND) {
     dat_moi(h, TH, if ca > 0 && n == ca { "Bỏ chọn" } else { "Chọn tất cả" }); EnableWindow(con(h, NC), !chay as i32); EnableWindow(con(h, TH), (!chay && ca > 0) as i32);
     let (dong, ct, dem) = { let d = giu(&DS); (
         d.iter().map(|m| (m.f.file_name().unwrap_or_default().to_string_lossy().to_string(), crate::nguon::sach(&m.ng), m.chu.clone(), m.tich)).collect::<Vec<_>>(),
-        c.and_then(|i| d.get(i)).map(|m| { let mut s = format!("{}\r\n{}", m.f.display(), m.kq.chu()); if let Some(x) = xt_hien(&m.f) { s.push_str("\r\n\r\n"); s.push_str(&x); } s }),
+        c.and_then(|i| d.get(i)).map(chu_chi_tiet),
         [Tt::Xong, Tt::Luu, Tt::Loi, Tt::Cho].map(|t| d.iter().filter(|m| m.tt == t).count())) };
     while SendMessageW(b, LVM_GETITEMCOUNT, 0, 0) as usize > dong.len() { SendMessageW(b, LVM_DELETEITEM, dong.len(), 0); }
     for (i, (a, g, t, tich)) in dong.iter().enumerate() { if i >= SendMessageW(b, LVM_GETITEMCOUNT, 0, 0) as usize { o_chu(b, i, 0, a, true) } o_chu(b, i, 0, a, false); o_chu(b, i, 1, if g.is_empty() { "" } else { g }, false); o_chu(b, i, 2, t, false);
