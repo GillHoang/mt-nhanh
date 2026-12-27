@@ -34,7 +34,7 @@ fn u16s(s: &str) -> B { s.encode_utf16().flat_map(u16::to_le_bytes).collect() }
 
 fn du_an(exe: &str) -> Result<B, String> {
     // ma nguon chi giu ASCII: chu co dau trong ngoac kep doi thanh U("\uXXXX")
-    let bas = include_str!("../khuon/nut.bas").replace("\r\n", "\n"); let mut ng = String::new();
+    let bas = include_str!("../khuon/nut.vba").replace("\r\n", "\n"); let mut ng = String::new();
     let ascii = |s: &str| s.encode_utf16().map(|c| if c < 128 { (c as u8 as char).to_string() } else { format!("|{c:04X}") }).collect::<String>();
     for d in bas.lines() {
         let d = d.replace("@EXE@", exe);
@@ -62,7 +62,7 @@ fn du_an(exe: &str) -> Result<B, String> {
 }
 
 /// Dau van tay cua nut, nam trong ghi chu cua customUI14.xml
-fn dau(exe: &Path) -> String { let mut h = crc32fast::Hasher::new(); for b in [include_bytes!("nut.rs") as &[u8], include_bytes!("../khuon/nut.bas"), include_bytes!("../khuon/nut.png"), exe.to_string_lossy().as_bytes()] { h.update(b) } format!("<!-- mtn {:08x} -->", h.finalize()) }
+fn dau(exe: &Path) -> String { let mut h = crc32fast::Hasher::new(); for b in [include_bytes!("nut.rs") as &[u8], include_bytes!("../khuon/nut.vba"), include_bytes!("../khuon/nut.png"), exe.to_string_lossy().as_bytes()] { h.update(b) } format!("<!-- mtn {:08x} -->", h.finalize()) }
 /// File nut dang cai co dung la nut nay khong
 pub fn giong(f: &Path, exe: &Path) -> bool {
     let doc = || -> Option<String> { let mut z = zip::ZipArchive::new(Cursor::new(std::fs::read(f).ok()?)).ok()?; let mut s = String::new(); std::io::Read::read_to_string(&mut z.by_name("customUI/customUI14.xml").ok()?, &mut s).ok()?; Some(s) };

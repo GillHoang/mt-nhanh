@@ -1,5 +1,5 @@
 //! Go chu Viet thang vao cua so MathType (Insert Inline...). Cua so do chi nhan bang ma Tay Au: ô con qua duoc, ư thanh u, ế thanh ?.
-//! Chay ngam cung Word (nut.bas goi --go-viet). Chi khi cua so MathType dang o truoc: chan chu Viet Unikey gui toi, dan vao MathType dung chu do bang font rieng
+//! Chay ngam cung Word (nut.vba goi --go-viet). Chi khi cua so MathType dang o truoc: chan chu Viet Unikey gui toi, dan vao MathType dung chu do bang font rieng
 //! nhu khi doi $...$. Dan qua clipboard, nen cat clipboard cua nguoi dung truoc va tra lai khi roi MathType.
 use crate::{giu, mtef, taicho::w, viet};
 use std::{ptr::{null, null_mut}, sync::{atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering::SeqCst}, Mutex}};
