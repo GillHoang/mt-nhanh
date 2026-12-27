@@ -349,30 +349,40 @@ fn lenh_tac_gia(a: &[String]) -> Option<i32> {
     }
 }
 struct ThamSo { form: Option<form::Mau>, giup: bool, sua: bool, theo: bool, json: bool, kiem: bool, pdf: bool, chi: bool, xem_truoc: bool, ng: Option<(String, nguon::Che)>, ra: Option<PathBuf>, ds: Vec<PathBuf> }
+struct TuyChon { doi: Option<String>, nguon: Option<String>, ra: Option<PathBuf> }
+/// Doc cac tuy chon co gia tri truoc khi go co: de bat thieu gia tri nhu "--ra --pdf"
+fn doc_tuy_chon(a: &mut Vec<String>, sai: &mut Option<String>) -> TuyChon {
+    let mut doc = |k: &str| match lay_tuy_chon(a, k) { Ok(x) => x, Err(e) => { if sai.is_none() { *sai = Some(e); } None } };
+    TuyChon { doi: doc("--doi-nguon"), nguon: doc("--nguon"), ra: doc("--ra").map(PathBuf::from) }
+}
+fn gom_tham_so(a: &[String], sai: &mut Option<String>) -> Vec<PathBuf> {
+    if sai.is_none() { if let Some(x) = a.iter().find(|x| x.starts_with("--")) { *sai = Some(format!("không có lệnh {x}. Gõ mt-nhanh --giup để xem các lệnh")); } }
+    let mut ds = vec![];
+    for x in a.iter().filter(|x| !x.starts_with("--")) { let n = ds.len(); gom(Path::new(x), &mut ds); if ds.len() == n && sai.is_none() { *sai = Some(format!("không thấy file .docx nào ở {x}")) } }
+    ds
+}
+fn kiem_tuy_chon(t: &ThamSo, moi: bool) -> Option<String> {
+    if t.ds.len() > 1 && t.ra.is_some() { return Some("--ra chỉ dùng cho một file".into()); }
+    if t.sua && t.ra.is_some() { return Some("--ra ghi ra file mới, --sua sửa thẳng vào file gốc: chỉ dùng một trong hai".into()); }
+    if t.xem_truoc && (t.sua || moi || t.kiem || t.pdf || t.ra.is_some()) { return Some("--xem-truoc chỉ xem trước, không ghi file: không dùng chung với --sua, --moi, --kiem, --pdf hoặc --ra".into()); }
+    if t.xem_truoc && t.form.is_some() && t.theo { return Some("--xem-truoc --format không dùng --theo: xem trước theo format luôn dùng cỡ chữ của form".into()); }
+    if t.xem_truoc && t.chi { return Some("--xem-truoc không dùng --chi-nguon; dùng --nguon hoặc --doi-nguon để xem trước nguồn".into()); }
+    if t.json && !t.giup && t.ds.is_empty() { return Some("chưa ghi tên file .docx".into()); }
+    None
+}
 fn tham_so(a: &mut Vec<String>) -> Result<ThamSo, String> {
     let (form, mut sai_mau) = match lay_mau(a) { Ok(m) => (m, None), Err(e) => (None, Some(e)) };
-    // Doc cac tuy chon co gia tri truoc khi go co: de bat thieu gia tri nhu "--ra --pdf"
-    let mut tuy_chon = |k: &str| match lay_tuy_chon(a, k) { Ok(x) => x, Err(e) => { if sai_mau.is_none() { sai_mau = Some(e); } None } };
-    let doi = tuy_chon("--doi-nguon");
-    let nguon = tuy_chon("--nguon");
-    let ra = tuy_chon("--ra").map(PathBuf::from);
+    let tc = doc_tuy_chon(a, &mut sai_mau);
     let mut co = |k: &str| a.iter().position(|x| x == k).map(|i| a.remove(i)).is_some();
     let giup = co("--giup"); let sua = co("--sua"); let moi = co("--moi"); let theo = co("--theo"); let json = co("--json"); let kiem = co("--kiem"); let pdf = co("--pdf"); let xem_truoc = co("--xem-truoc");
     if json { ketqua::dat_json() }
     let chi = co("--chi-nguon"); let thay = co("--thay-nguon");
     let mut kieu = if thay { nguon::Che::Het } else { nguon::Che::Moi };
-    if let Some(x) = &doi { kieu = if x.as_str() == "*" { nguon::Che::Co } else { nguon::Che::Cu(nguon::khoa(x)) }; }
-    let ng = nguon.map(|t| (t, kieu));
-    let mut ds = vec![]; let mut sai = sai_mau.or(a.iter().find(|x| x.starts_with("--")).map(|x| format!("không có lệnh {x}. Gõ mt-nhanh --giup để xem các lệnh")));
-    for x in a.iter().filter(|x| !x.starts_with("--")) { let n = ds.len(); gom(Path::new(x), &mut ds); if ds.len() == n && sai.is_none() { sai = Some(format!("không thấy file .docx nào ở {x}")) } }
-    if ds.len() > 1 && ra.is_some() && sai.is_none() { sai = Some("--ra chỉ dùng cho một file".into()) }
-    if sua && ra.is_some() && sai.is_none() { sai = Some("--ra ghi ra file mới, --sua sửa thẳng vào file gốc: chỉ dùng một trong hai".into()) }
-    if xem_truoc && (sua || moi || kiem || pdf || ra.is_some()) && sai.is_none() { sai = Some("--xem-truoc chỉ xem trước, không ghi file: không dùng chung với --sua, --moi, --kiem, --pdf hoặc --ra".into()) }
-    if xem_truoc && form.is_some() && theo && sai.is_none() { sai = Some("--xem-truoc --format không dùng --theo: xem trước theo format luôn dùng cỡ chữ của form".into()) }
-    if xem_truoc && chi && sai.is_none() { sai = Some("--xem-truoc không dùng --chi-nguon; dùng --nguon hoặc --doi-nguon để xem trước nguồn".into()) }
-    if json && !giup && ds.is_empty() && sai.is_none() { sai = Some("chưa ghi tên file .docx".into()) }
-    if let Some(s) = sai { return Err(s); }
-    Ok(ThamSo { form, giup, sua, theo, json, kiem, pdf, chi, xem_truoc, ng, ra, ds })
+    if let Some(x) = &tc.doi { kieu = if x.as_str() == "*" { nguon::Che::Co } else { nguon::Che::Cu(nguon::khoa(x)) }; }
+    let t = ThamSo { form, giup, sua, theo, json, kiem, pdf, chi, xem_truoc, ng: tc.nguon.map(|t| (t, kieu)), ra: tc.ra, ds: vec![] };
+    let t = ThamSo { ds: gom_tham_so(a, &mut sai_mau), ..t };
+    if let Some(s) = sai_mau.or_else(|| kiem_tuy_chon(&t, moi)) { return Err(s); }
+    Ok(t)
 }
 type KqFile = (PathBuf, ketqua::KetQua, i32, Option<Ma>);
 fn hong(f: &Path, e: Loi) -> (i32, Option<Ma>) { nhatky::ghi(&format!("{}: {e}", f.file_name().unwrap_or_default().to_string_lossy())); noi(Tin::Loi(loinoi::ca_file(&e))); (2, Some(e.ma)) }
