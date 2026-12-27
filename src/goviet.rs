@@ -107,6 +107,12 @@ fn con_word() -> bool {
     }
 }
 
+/// Tra clipboard truoc khi huy cua so, thu lai vai lan neu chuong trinh khac dang mo clipboard
+unsafe fn dong_cua_so(h: HWND) {
+    for _ in 0..10 { tra(h); if !DA_THAY.load(SeqCst) { break; } Sleep(10); }
+    DestroyWindow(h);
+}
+unsafe fn don_bo_nho() { giu(&LUU).clear(); giu(&LUU).shrink_to_fit(); PostQuitMessage(0); }
 unsafe extern "system" fn xu_ly(h: HWND, m: u32, a: WPARAM, b: LPARAM) -> LRESULT {
     match m {
         M_DAT => {
@@ -128,9 +134,8 @@ unsafe extern "system" fn xu_ly(h: HWND, m: u32, a: WPARAM, b: LPARAM) -> LRESUL
         WM_TIMER if a == 3 => { if dat_lai_kieu() { KillTimer(h, 3); } 0 }
         WM_TIMER if a == 2 => { nhin(); if DA_THAY.load(SeqCst) && !DANG_MT.load(SeqCst) && !DANG_DAN.load(SeqCst) { tra(h) } 0 }
         WM_TIMER => { if !con_word() { SendMessageW(h, WM_CLOSE, 0, 0); } 0 }
-        // Tra truoc khi huy: dang huy thi Windows khong cho cua so nay mo clipboard nua. Thu lai vai lan neu chuong trinh khac dang mo clipboard
-        WM_CLOSE => { for _ in 0..10 { tra(h); if !DA_THAY.load(SeqCst) { break; } Sleep(10); } DestroyWindow(h); 0 }
-        WM_DESTROY => { giu(&LUU).clear(); giu(&LUU).shrink_to_fit(); PostQuitMessage(0); 0 }
+        WM_CLOSE => { dong_cua_so(h); 0 }
+        WM_DESTROY => { don_bo_nho(); 0 }
         _ => DefWindowProcW(h, m, a, b),
     }
 }

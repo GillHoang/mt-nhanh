@@ -21,7 +21,7 @@ const KHOA: &str = r"Software\Microsoft\Windows NT\CurrentVersion\Fonts";
 
 static MAP_CHU: OnceLock<HashMap<char, (usize, u8)>> = OnceLock::new();
 static MAP_GHEP: OnceLock<HashMap<(char, u32), char>> = OnceLock::new();
-static MAP_O: OnceLock<HashMap<(usize, u8), &'static [u8]>> = OnceLock::new();
+static MAP_O: OnceLock<HashMap<(usize, u8), &[u8]>> = OnceLock::new();
 fn map_chu() -> &'static HashMap<char, (usize, u8)> { MAP_CHU.get_or_init(|| BANG.iter().map(|b| (b.0, (b.1, b.2))).collect()) }
 fn map_ghep() -> &'static HashMap<(char, u32), char> { MAP_GHEP.get_or_init(|| BANG.iter().map(|b| ((b.4, b.5), b.0)).collect()) }
 fn map_o() -> &'static HashMap<(usize, u8), &'static [u8]> { MAP_O.get_or_init(|| BANG.iter().map(|b| ((b.1, b.2), b.3)).collect()) }
