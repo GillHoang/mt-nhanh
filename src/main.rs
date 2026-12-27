@@ -40,6 +40,10 @@ fn gom(p: &Path, o: &mut Vec<PathBuf>) {
     if t.ends_with(".docx") && !t.starts_with("~$") { o.push(p.into()) }
 }
 
+/// Mốc tiến độ trong một đợt --dot: (bắt đầu, kết thúc đợt, tổng). Bắt đầu tính cả công thức đã có trong cache/đã loại
+fn moc_tien_do(can: usize, moi: usize, dot: usize) -> (usize, usize, usize) {
+    let bat_dau = can.saturating_sub(moi); (bat_dau, bat_dau + moi.min(dot), can)
+}
 fn bao_tien_do(xong: usize, tong: usize) { ketqua::tien_do_so(xong, tong); }
 fn ve_cac_nhom<'a>(may: &mt::May, ph: &mut lo::Phong, kho: &mut mt::Kho, so: &mut dot::So, mut hang: Vec<&[(&'a [u8], (Vec<u8>, u8))]>, le: &mut Vec<&'a [u8]>, (xong, goi, het, tong): (&mut usize, &mut usize, usize, usize)) {
     while let Some(g) = hang.pop() {
@@ -57,7 +61,7 @@ fn ve(can: &[&[u8]], kho: &mut mt::Kho, so: &mut dot::So, dan: &dot::Dan) -> Res
     let moi: Vec<&[u8]> = can.iter().copied().filter(|m| kho.lay(m).is_none() && (dan.bo.is_empty() || !dan.bo.contains(&dot::ma(m)))).collect();
     if moi.is_empty() { return Ok(()); }
     let may = mt::May::mo()?; let t = Instant::now();
-    let tong = can.len(); let bat_dau = tong.saturating_sub(moi.len()); let n = moi.len().min(dot_ve()); let het = bat_dau + n;
+    let dot = dot_ve(); let (bat_dau, het, tong) = moc_tien_do(can.len(), moi.len(), dot); let n = moi.len().min(dot);
     if !dan.rieng.is_empty() { so.thu(); may.ve(&mtef::tu_tex("x")?)?; so.thu_xong() }
     let (mut xong, mut goi) = (bat_dau, 0);
     let mut ph = lo::Phong::moi(); let (mut gop, mut le) = (vec![], vec![]);
@@ -428,6 +432,12 @@ mod thu {
         assert_eq!(dich_chan_doan(&s(&[])), Ok(None));
         assert_eq!(dich_chan_doan(&s(&["chan-doan.txt"])), Ok(Some(PathBuf::from("chan-doan.txt"))));
         assert!(dich_chan_doan(&s(&["a", "b"])).is_err()); assert!(dich_chan_doan(&s(&["--json"])).is_err());
+    }
+    #[test] fn moc_tien_do_cong_don() {
+        assert_eq!(moc_tien_do(5000, 5000, 3000), (0, 3000, 5000));
+        assert_eq!(moc_tien_do(5000, 2000, 3000), (3000, 5000, 5000));
+        assert_eq!(moc_tien_do(100, 20, 3000), (80, 100, 100));
+        assert_eq!(moc_tien_do(0, 0, 3000), (0, 0, 0));
     }
     #[test] fn tham_so_xem_truoc() {
         let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
