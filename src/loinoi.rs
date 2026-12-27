@@ -50,10 +50,25 @@ pub fn ca_file(e: &Loi) -> String {
     }
 }
 
+/// Nhu `ca_file` nhung loi file dang mo noi dung chi danh cho hoan tac
+pub fn ca_file_hoan_tac(e: &Loi) -> String {
+    if e.ma == Ma::DangMo && !ky_thuat() { format!("{}. Hãy đóng file rồi bấm Hoàn tác lại.", e.chu) } else { ca_file(e) }
+}
+
 /// Gom cac dong giong nhau
 pub fn gom(v: &[String]) -> Vec<String> {
     use std::collections::HashMap;
     let mut dem: HashMap<String, usize> = HashMap::new(); let mut thu_tu: Vec<String> = vec![];
     for x in v { let x = cong_thuc(x); if !dem.contains_key(&x) { thu_tu.push(x.clone()); } *dem.entry(x).or_insert(0) += 1; }
     thu_tu.into_iter().map(|x| { let n = dem[&x]; match x.strip_prefix("Một công thức") { Some(d) if n > 1 => format!("{n} công thức{d}"), _ if n > 1 => format!("{x} ({n} chỗ)"), _ => x } }).collect()
+}
+
+#[cfg(test)]
+mod thu {
+    use super::*;
+    #[test] fn loi_hoan_tac_khi_file_dang_mo() {
+        let e = Loi::moi(Ma::DangMo, "File đang mở trong Word");
+        assert_eq!(ca_file_hoan_tac(&e), "File đang mở trong Word. Hãy đóng file rồi bấm Hoàn tác lại.");
+        assert!(ca_file_hoan_tac(&Loi::moi(Ma::KhongThay, "x")).starts_with("Không thấy file"));
+    }
 }

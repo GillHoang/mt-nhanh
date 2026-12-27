@@ -18,7 +18,7 @@ impl DemKq {
     }
 }
 #[derive(Clone, Debug, PartialEq)]
-pub struct LamNguonKq { pub moi: usize, pub giu: usize, pub thay: usize, pub the: usize }
+pub struct LamNguonKq { pub moi: usize, pub giu: usize, pub thay: usize, pub the: usize, pub xoa: bool, pub doi: bool }
 #[derive(Clone, Debug, PartialEq)]
 pub struct NguonKq { pub chua: usize, pub ke: Vec<(String, usize)>, pub se_lam: Option<LamNguonKq> }
 #[derive(Clone, Debug, PartialEq)]
@@ -36,7 +36,7 @@ impl Kq {
         let dem = json!({ "tex": self.dem.tex, "eq": self.dem.eq, "cu": self.dem.cu, "mt": self.dem.mt, "san": self.dem.san, "chu": self.dem.chu, "mat_ngoac": self.dem.mat_ngoac, "so": self.dem.so, "bang": self.dem.bang, "tong": self.dem.tong, "loi": self.dem.loi, "tran": self.dem.tran, "bang_loi": self.dem.bang_loi });
         let format = self.format.as_ref().map_or(Value::Null, |f| json!({ "ma": f.ma, "ten": f.ten, "dem": f.dem, "doan": f.doan, "phan": f.phan }));
         let nguon = self.nguon.as_ref().map_or(Value::Null, |n| {
-            let se = n.se_lam.as_ref().map_or(Value::Null, |l| json!({ "moi": l.moi, "giu": l.giu, "thay": l.thay, "the": l.the }));
+            let se = n.se_lam.as_ref().map_or(Value::Null, |l| json!({ "moi": l.moi, "giu": l.giu, "thay": l.thay, "the": l.the, "xoa": l.xoa, "doi": l.doi }));
             json!({ "chua": n.chua, "ke": n.ke.iter().map(|(t, c)| json!([t, c])).collect::<Vec<_>>(), "se_lam": se })
         });
         json!({ "file": &self.file, "kieu": &self.kieu, "ma": self.ma, "se_doi": self.se_doi, "dem": dem, "canh": &self.canh, "format": format, "nguon": nguon, "loi": &self.loi })
@@ -54,14 +54,15 @@ fn canh_nguon(f: &Path, ng: &Option<(String, nguon::Che)>, ten: Option<&str>, ro
 }
 fn nguon_tu_bao(f: &Path, ng: &Option<(String, nguon::Che)>, ten: Option<&str>, ro: bool, k: &nguon::Bao) -> (Option<NguonKq>, Vec<String>) {
     let co = ng.is_some() || k.moi + k.thay > 0;
-    let se = co.then_some(LamNguonKq { moi: k.moi, giu: k.giu, thay: k.thay, the: k.the });
+    let xoa = ng.is_some() && ten == Some(""); let doi = ng.is_some() && matches!(che(ng), nguon::Che::Cu(_)) && !xoa;
+    let se = co.then_some(LamNguonKq { moi: k.moi, giu: k.giu, thay: k.thay, the: k.the, xoa, doi });
     let canh = if ng.is_some() { canh_nguon(f, ng, ten, ro, k) } else { vec![] };
     (Some(NguonKq { chua: k.chua, ke: k.ke.clone(), se_lam: se }), canh)
 }
-fn canh_tu_dem(d: &docx::Dem, loi: &[String], them: Vec<String>) -> Vec<String> {
+fn canh_tu_dem(d: &docx::Dem, loi: &[String], tran: &[(String, f64, f64)], them: Vec<String>) -> Vec<String> {
     let mut v: Vec<String> = loinoi::gom(loi);
-    for x in &d.bang_loi { v.push(format!("Bảng TeX chưa đổi được: {x}")); }
-    for (g, w, dep) in &d.tran {
+    for x in &d.bang_loi { v.push(x.clone()); }
+    for (g, w, dep) in tran {
         let gan = if g.is_empty() { String::new() } else { format!(" gần chữ \"{g}\"") };
         v.push(format!("Công thức dài hơn dòng{gan}: dài {:.1} cm, dòng chỉ {:.1} cm", w / 28.3465, dep / 28.3465));
     }
@@ -78,7 +79,7 @@ fn nguon_nhanh(f: &Path, d: &TaiLieu, ng: &Option<(String, nguon::Che)>) -> (Opt
 pub fn xem_nhanh(f: &Path, theo: bool, ng: &Option<(String, nguon::Che)>) -> Kq {
     let d = match TaiLieu::doc(f, theo) { Ok(d) => d, Err(e) => return Kq::loi(f, KIEU_NHANH, e) };
     let (nguon, canh_ng) = nguon_nhanh(f, &d, ng);
-    let canh = canh_tu_dem(&d.dem, &d.dem.loi, canh_ng);
+    let canh = canh_tu_dem(&d.dem, &d.dem.loi, &d.dem.tran, canh_ng);
     let ma = if canh.is_empty() { 0 } else { 1 };
     Kq { file: f.display().to_string(), kieu: KIEU_NHANH.into(), ma, se_doi: se_doi(&d), dem: DemKq::tu(&d.dem, d.tong()), canh, format: None, nguon, loi: None }
 }
@@ -87,11 +88,14 @@ pub fn xem_nhanh(f: &Path, theo: bool, ng: &Option<(String, nguon::Che)>) -> Kq 
 pub fn xem_day_du(f: &Path, mau: form::Mau, ng: &Option<(String, nguon::Che)>) -> Kq {
     let d = match TaiLieu::doc(f, false) { Ok(d) => d, Err(e) => return Kq::loi(f, KIEU_DAY_DU, e) };
     let cb = match chuan_bi_form_xem(f, &d, mau, ng) { Ok(cb) => cb, Err(e) => return Kq::loi(f, KIEU_DAY_DU, e) };
+    // Đo tràn lề trên bản cuối sau khi xếp, vì công thức TeX/Equation chưa có shape dùng để đo ở file gốc
+    let cuoi = match TaiLieu::doc_bytes(&cb.bytes, false) { Ok(x) => x.dem, Err(e) => return Kq::loi(f, KIEU_DAY_DU, e) };
     let (nguon, mut canh) = nguon_tu_bao(f, ng, cb.ten.as_deref(), cb.ro, &cb.kn);
-    let mut tat = canh_tu_dem(&d.dem, &cb.loi, cb.bao.canh); tat.append(&mut canh);
+    let mut tat = canh_tu_dem(&d.dem, &cb.loi, &cuoi.tran, cb.bao.canh); tat.append(&mut canh);
     let ma = if tat.is_empty() { 0 } else { 1 };
     let format = FormatKq { ma: mau.ma().into(), ten: mau.ten().into(), dem: cb.bao.dem, doan: cb.bao.doan, phan: cb.bao.phan };
-    Kq { file: f.display().to_string(), kieu: KIEU_DAY_DU.into(), ma, se_doi: se_doi(&d), dem: DemKq::tu(&d.dem, d.tong()), canh: tat, format: Some(format), nguon, loi: None }
+    let mut dem = DemKq::tu(&d.dem, d.tong()); dem.tran = cuoi.tran.len();
+    Kq { file: f.display().to_string(), kieu: KIEU_DAY_DU.into(), ma, se_doi: se_doi(&d), dem, canh: tat, format: Some(format), nguon, loi: None }
 }
 
 /// Chọn mức xem trước theo tham số: có format thì đầy đủ, không có thì nhanh
@@ -110,21 +114,31 @@ fn them_format(s: &mut String, v: &Value) {
 fn them_nguon(s: &mut String, v: &Value) {
     let Some(ng) = v["nguon"].as_object() else { return };
     if let Some(se) = ng["se_lam"].as_object() {
-        s.push_str(&format!("  Nguồn: sẽ ghi mới {} câu, thay/xoá {} câu, giữ {} câu; {} câu chưa có nguồn.\n", so(&se["moi"]), so(&se["thay"]), so(&se["giu"]), so(&ng["chua"])));
+        let (moi, thay, giu, chua) = (so(&se["moi"]), so(&se["thay"]), so(&se["giu"]), so(&ng["chua"]));
+        if se["xoa"].as_bool().unwrap_or(false) { s.push_str(&format!("  Nguồn: sẽ xoá nguồn ở {thay} câu, giữ {giu} câu; {chua} câu chưa có nguồn.\n")); }
+        else if se["doi"].as_bool().unwrap_or(false) { s.push_str(&format!("  Nguồn: sẽ đổi nguồn ở {thay} câu, giữ {giu} câu; {chua} câu chưa có nguồn.\n")); }
+        else { s.push_str(&format!("  Nguồn: sẽ ghi mới {moi} câu, thay/xoá {thay} câu, giữ {giu} câu; {chua} câu chưa có nguồn.\n")); }
     } else if so(&ng["chua"]) > 0 || ng["ke"].as_array().is_some_and(|a| !a.is_empty()) {
         let ke: Vec<String> = ng["ke"].as_array().map_or(vec![], |a| a.iter().filter_map(|x| { let p = x.as_array()?; Some(format!("{} ({} câu)", p.first()?.as_str()?, so(p.get(1)?))) }).collect());
         s.push_str(&format!("  Nguồn hiện có: {} câu chưa có nguồn{}\n", so(&ng["chua"]), if ke.is_empty() { String::new() } else { format!("; {}", ke.join(", ")) }));
     }
+}
+fn them_thay_doi(s: &mut String, v: &Value) {
+    let d = &v["dem"]; let sd = so(&v["se_doi"]); let mat = so(&d["mat_ngoac"]);
+    let mut phan: Vec<String> = [("tex", "TeX"), ("eq", "Equation Word"), ("cu", "công thức cũ"), ("mt", "MathType khác font")].into_iter().filter_map(|(k, ten)| { let n = so(&d[k]); (n > 0).then(|| format!("{n} {ten}")) }).collect();
+    if mat > 0 { phan.push(format!("{mat} ảnh công thức cũ sẽ vẽ lại")); }
+    let chuan = so(&d["san"]).saturating_sub(mat); if chuan > 0 { phan.push(format!("{chuan} đã đúng chuẩn")); }
+    if sd > 0 { s.push_str(&format!("  Sẽ đổi {sd} công thức: {}.\n", phan.join(", "))); }
+    let bang = so(&d["bang"]); if bang > 0 { s.push_str(&format!("  Sẽ đổi {bang} bảng TeX thành bảng Word.\n")); }
+    let se_so = so(&d["so"]); if se_so > 0 { s.push_str(&format!("  Sẽ đổi số ở {se_so} tiêu đề phần thành chữ thường.\n")); }
+    if sd == 0 && bang == 0 && se_so == 0 { s.push_str("  Không có gì phải đổi.\n"); }
 }
 /// Chuyển kết quả JSON thành chữ để hiện cho người dùng (CLI và ô chi tiết)
 pub fn chu_json(v: &Value) -> String {
     let mut s = format!("{}\n", v["file"].as_str().unwrap_or(""));
     if let Some(e) = v["loi"].as_str() { s.push_str(&format!("  LỖI: {e}\n")); return s; }
     s.push_str(if v["kieu"].as_str() == Some(KIEU_DAY_DU) { "  Xem trước đầy đủ (format, đã gọi MathType; không ghi file)\n" } else { "  Xem trước nhanh (chưa gồm MathType; không ghi file)\n" });
-    let sd = so(&v["se_doi"]); let d = &v["dem"];
-    if sd == 0 { s.push_str("  Không có công thức nào cần đổi.\n"); }
-    else { s.push_str(&format!("  Sẽ đổi {sd} công thức (TeX {}, Equation Word {}, công thức cũ {}, MathType khác font {}; đã đúng chuẩn {}).\n", so(&d["tex"]), so(&d["eq"]), so(&d["cu"]), so(&d["mt"]), so(&d["san"]))); }
-    them_format(&mut s, v); them_nguon(&mut s, v);
+    them_thay_doi(&mut s, v); them_format(&mut s, v); them_nguon(&mut s, v);
     let canh: Vec<&str> = v["canh"].as_array().map_or(vec![], |a| a.iter().filter_map(Value::as_str).collect());
     if canh.is_empty() { s.push_str("  Không thấy chỗ nào cần xem lại.\n"); }
     else { s.push_str(&format!("  Có {} chỗ cần xem lại:\n", canh.len())); for x in canh { s.push_str(&format!("  - {x}\n")); } }
@@ -146,7 +160,7 @@ mod thu {
     #[test] fn nhanh_ma_va_json() {
         let f = file_mau("sach", "Chỉ có chữ"); let kq = xem_nhanh(&f, false, &None); assert_eq!((kq.ma, kq.se_doi, kq.canh.len(), kq.format.is_some()), (0, 0, 0, false));
         let v = kq.json(); let mut khoa: Vec<_> = v.as_object().unwrap().keys().cloned().collect(); khoa.sort(); assert_eq!(khoa, ["canh", "dem", "file", "format", "kieu", "loi", "ma", "nguon", "se_doi"]);
-        assert_eq!(v["ma"], 0); assert_eq!(v["kieu"], KIEU_NHANH); assert_eq!(v["format"], Value::Null); assert!(chu_json(&v).contains("Không có công thức nào cần đổi"));
+        assert_eq!(v["ma"], 0); assert_eq!(v["kieu"], KIEU_NHANH); assert_eq!(v["format"], Value::Null); assert!(chu_json(&v).contains("Không có gì phải đổi"));
         let hong = file_mau("loi", r"Tính $\khongco{x}$ rồi"); let k = xem_nhanh(&hong, false, &None); assert_eq!(k.ma, 1); assert!(!k.canh.is_empty());
         let x = xem_nhanh(Path::new("khong-co-file-nay.docx"), false, &None); assert_eq!(x.ma, 2); assert!(x.loi.is_some()); assert!(chu_json(&x.json()).contains("LỖI:"));
         for p in [&f, &hong] { fs::remove_dir_all(p.parent().unwrap()).unwrap(); }
@@ -156,6 +170,27 @@ mod thu {
         let k = xem_nhanh(&f, false, &ng); assert_eq!(k.ma, 0); let n = k.nguon.unwrap(); assert_eq!(n.se_lam.unwrap().moi, 1);
         let cu = Some(("GK2 25-26 A".to_string(), nguon::Che::Cu(nguon::khoa("khác")))); let k = xem_nhanh(&f, false, &cu); assert_eq!(k.ma, 1); assert!(k.canh.iter().any(|x| x.contains("không có câu nào mang nguồn")));
         assert_eq!(fs::read(&f).unwrap(), goc); fs::remove_dir_all(f.parent().unwrap()).unwrap();
+    }
+    #[test] fn nguon_xoa_va_doi() {
+        let f = file_mau("nguon_cu", "Câu 1: (GK2 25-26 A) Hỏi");
+        let xoa = Some((String::new(), nguon::Che::Cu(nguon::khoa("GK2 25-26 A"))));
+        let k = xem_nhanh(&f, false, &xoa); assert_eq!(k.ma, 0); let se = k.nguon.as_ref().unwrap().se_lam.as_ref().unwrap(); assert!(se.xoa && !se.doi && se.thay == 1);
+        assert!(chu_json(&k.json()).contains("sẽ xoá nguồn ở 1 câu"));
+        let doi = Some(("GK2 25-26 B".to_string(), nguon::Che::Cu(nguon::khoa("GK2 25-26 A"))));
+        let k = xem_nhanh(&f, false, &doi); let se = k.nguon.as_ref().unwrap().se_lam.as_ref().unwrap(); assert!(se.doi && !se.xoa && se.thay == 1);
+        assert!(chu_json(&k.json()).contains("sẽ đổi nguồn ở 1 câu"));
+        fs::remove_dir_all(f.parent().unwrap()).unwrap();
+    }
+    #[test] fn tom_tat_bang_so_va_anh_cu() {
+        let bang = file_mau("bang", r"\begin{tabular}{c}Điểm\end{tabular}");
+        let k = xem_nhanh(&bang, false, &None); assert_eq!((k.se_doi, k.dem.bang), (0, 1)); let t = chu_json(&k.json());
+        assert!(t.contains("Sẽ đổi 1 bảng TeX thành bảng Word") && !t.contains("Không có gì phải đổi"), "{t}");
+        let so = file_mau("so", "PHẦN II. ($2$ điểm)");
+        let k = xem_nhanh(&so, false, &None); assert_eq!((k.se_doi, k.dem.so), (0, 1)); let t = chu_json(&k.json());
+        assert!(t.contains("Sẽ đổi số ở 1 tiêu đề phần") && !t.contains("Không có gì phải đổi"), "{t}");
+        let v = json!({"file":"a.docx","kieu":KIEU_NHANH,"ma":0,"se_doi":2,"dem":{"tex":0,"eq":0,"cu":0,"mt":0,"san":2,"chu":0,"mat_ngoac":2,"so":0,"bang":0,"tong":0,"loi":0,"tran":0,"bang_loi":0},"canh":[],"format":null,"nguon":null,"loi":null});
+        let t = chu_json(&v); assert!(t.contains("2 ảnh công thức cũ sẽ vẽ lại") && !t.contains("đã đúng chuẩn 2"), "{t}");
+        for p in [&bang, &so] { fs::remove_dir_all(p.parent().unwrap()).unwrap(); }
     }
     #[test] fn day_du_format_khong_ghi_file() {
         let f = file_mau("format", "Câu 1: [TL] Hỏi"); let goc = fs::read(&f).unwrap(); let ds = |g: &Path| { let mut v: Vec<_> = fs::read_dir(g).unwrap().map(|x| x.unwrap().file_name()).collect(); v.sort(); v };

@@ -6,7 +6,7 @@ use windows_sys::Win32::{Foundation::{FILETIME, GlobalFree, SYSTEMTIME}, Storage
 const TOI_DA_DONG: usize = 160;
 pub const SO_DONG: usize = 150;
 const CF_UNICODETEXT: u32 = 13;
-static NGUOI_DUNG: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)\b[A-Z]:\\Users\\[^\\/\s]+").unwrap());
+static NGUOI_DUNG: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)\b[A-Z]:\\Users\\[^\\/]+").unwrap());
 static DUONG_DOCX: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)(?:[A-Z]:\\|%[A-Z]+%\\|\\\\)[^\r\n:]*?\.docx").unwrap());
 static DAU_DOCX: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?m)^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} v\S+ \[\d+\] )[^:\r\n]*?\.docx").unwrap());
 
@@ -129,17 +129,21 @@ fn thong_tin_thu_muc(g: &Path) -> String {
     format!("{} MB, {k} file", co_mb(n))
 }
 
-/// Lọc một dòng nhật ký: bỏ dòng có công thức, thay đường dẫn tài khoản và tên file, cắt bớt dòng quá dài
-fn loc_dong(dong: &str, thay: &[(String, String)], ten_file: Option<&str>) -> Option<String> {
-    if dong.contains('$') { return None; }
-    let mut d = dong.trim().to_string(); if d.is_empty() { return None; }
+/// Thay đường dẫn tài khoản, tên file và cắt bớt chuỗi quá dài
+fn lam_sach(s: &str, thay: &[(String, String)], ten_file: Option<&str>) -> String {
+    let mut d = s.trim().to_string();
     if let Some(t) = ten_file.filter(|t| t.chars().count() > 1) { d = d.replace(t, "<file>"); }
     for (that, ten) in thay { d = d.replace(that, ten); }
     d = NGUOI_DUNG.replace_all(&d, "%USERPROFILE%").into_owned();
     d = DUONG_DOCX.replace_all(&d, "<file>").into_owned();
     d = DAU_DOCX.replace(&d, "${1}<file>").into_owned();
     if d.chars().count() > TOI_DA_DONG { d = d.chars().take(TOI_DA_DONG).collect::<String>() + "…"; }
-    Some(d)
+    d
+}
+/// Lọc một dòng nhật ký: bỏ dòng có công thức, thay đường dẫn tài khoản và tên file
+fn loc_dong(dong: &str, thay: &[(String, String)], ten_file: Option<&str>) -> Option<String> {
+    if dong.contains('$') { return None; }
+    let d = lam_sach(dong, thay, ten_file); if d.is_empty() { None } else { Some(d) }
 }
 fn loc_log(log: &str, thay: &[(String, String)], ten_file: Option<&str>) -> (String, usize) {
     let mut ra: Vec<String> = vec![]; let mut bo = 0usize;
@@ -151,12 +155,13 @@ fn loc_log(log: &str, thay: &[(String, String)], ten_file: Option<&str>) -> (Str
 /// Nội dung file chẩn đoán; log là nhật ký thô, sẽ được lọc trước khi đưa vào
 pub fn noi_dung(env: &Env, log: &str, ten_file: Option<&str>) -> String {
     let (nhat_ky, bo) = loc_log(log, &env.thay, ten_file);
-    let hang = loc_dong(&env.hang_doi, &env.thay, ten_file).unwrap_or_else(|| "không có".into());
+    let sach = |x: &str| lam_sach(x, &env.thay, ten_file);
+    let hang = { let h = sach(&env.hang_doi); if h.is_empty() { "không có".into() } else { h } };
     let co = |b: bool| if b { "có" } else { "không" };
     let sap = if env.sap.is_empty() { "không có" } else { env.sap.as_str() };
     format!(
         "TDE Tools v{} — chẩn đoán lỗi\nTạo lúc: {}\nMáy: {}\nWord: {}\nMathType: {}\nFont tiếng Việt cho MathType: chữ thường {}, chữ mạnh {}\nBộ nhớ đệm: {}\nThư mục dữ liệu: {}\nHàng đợi: {}\nLần sập gần nhất: {}\n\n--- Nhật ký ({} dòng cuối, đã lọc {} dòng) ---\n{}\n--- Hết ---\nGhi chú: file này không chứa nội dung đề hay công thức; đường dẫn tài khoản đã được thay bằng tên chung.\n",
-        crate::caidat::BAN, env.thoi_gian, env.windows, env.word, env.mathtype, co(env.co_font), co(env.co_mong), env.cache, env.du_lieu, hang, sap, nhat_ky.lines().count(), bo, nhat_ky
+        crate::caidat::BAN, env.thoi_gian, sach(&env.windows), sach(&env.word), sach(&env.mathtype), co(env.co_font), co(env.co_mong), sach(&env.cache), sach(&env.du_lieu), hang, sap, nhat_ky.lines().count(), bo, nhat_ky
     )
 }
 
@@ -212,15 +217,20 @@ mod thu {
             "2026-12-28 01:00:04 v2026.12.30 [4] Đề thi 1.docx: hỏng",
             "2026-12-28 01:00:05 v2026.12.30 [5] Đề khác 2.docx: lỗi khác",
             "2026-12-28 01:00:06 v2026.12.30 [6] Đề thi 1 : chú thích",
+            "2026-12-28 01:00:07 v2026.12.30 [7] C:\\Users\\Hai Anh\\AppData\\Local\\MTNhanh\\nhatky.txt: y",
             &dai,
             "   ",
         ].join("\r\n");
         let s = noi_dung(&env, &log, Some("Đề thi 1.docx"));
         assert!(s.contains("TDE Tools v") && s.contains("Windows 11 Pro") && s.contains("16.0.1.2") && s.contains("MathType: 7.0.1") && s.contains("chữ thường có, chữ mạnh không"));
-        assert!(s.contains("Lần sập gần nhất: src\\main.rs:42") && s.contains("Nhật ký (7 dòng cuối, đã lọc 2 dòng)"), "{s}");
-        assert!(!s.contains('$') && !s.contains("TenNguoiDung") && !s.contains("NguoiKhac") && !s.contains("Đề thi 1.docx") && !s.contains("Đề khác 2.docx") && !s.contains(&"a".repeat(200)), "{s}");
-        assert!(s.contains("%TEMP%\\<file>: lỗi mở") && s.contains("%USERPROFILE%\\AppData\\Local\\MTNhanh\\nhatky.txt: x") && s.contains("<file>: hỏng") && s.contains("[5] <file>: lỗi khác"), "{s}");
+        assert!(s.contains("Lần sập gần nhất: src\\main.rs:42") && s.contains("Nhật ký (8 dòng cuối, đã lọc 2 dòng)"), "{s}");
+        assert!(!s.contains('$') && !s.contains("TenNguoiDung") && !s.contains("NguoiKhac") && !s.contains("Hai Anh") && !s.contains("Đề thi 1.docx") && !s.contains("Đề khác 2.docx") && !s.contains(&"a".repeat(200)), "{s}");
+        assert!(s.contains("%TEMP%\\<file>: lỗi mở") && s.contains("%USERPROFILE%\\AppData\\Local\\MTNhanh\\nhatky.txt: x") && s.contains("[7] %USERPROFILE%\\AppData\\Local\\MTNhanh\\nhatky.txt: y") && s.contains("<file>: hỏng") && s.contains("[5] <file>: lỗi khác"), "{s}");
         assert!(s.contains("[3] <file>: lỗi khác"), "{s}");
+        let env_mt = Env { mathtype: "7.0.1 (C:\\Users\\TenNguoiDung\\MathType)".into(), ..env_mau() };
+        let t = noi_dung(&env_mt, "", None); assert!(!t.contains("TenNguoiDung") && t.contains("MathType: 7.0.1 (%USERPROFILE%\\MathType)"), "{t}");
+        let env_other = Env { mathtype: "7.0.1 (C:\\Users\\Hai Anh\\MathType)".into(), ..env_mau() };
+        let t = noi_dung(&env_other, "", None); assert!(!t.contains("Hai Anh") && t.contains("MathType: 7.0.1 (%USERPROFILE%\\MathType)"), "{t}");
         let no = Env { thay: vec![], sap: String::new(), ..env_mau() }; let t = noi_dung(&no, "dòng ngắn", None); assert!(t.contains("Lần sập gần nhất: không có") && t.contains("dòng ngắn"));
     }
     #[test] fn xuat_khong_ghi_de() {

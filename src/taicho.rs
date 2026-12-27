@@ -209,6 +209,20 @@ mod thu {
         assert_eq!(fs::read(&f).unwrap(), docx_mau("moi"), "loi thi khong doi file goc");
         fs::remove_dir_all(&g).unwrap();
     }
+    #[test] fn hoan_tac_khi_file_dang_mo() {
+        let g = cho_thu("undo_mo"); let f = g.join("a.docx"); let hien = docx_mau("moi");
+        fs::write(&f, &hien).unwrap(); fs::create_dir_all(thu_muc(&f)).unwrap(); fs::write(thu_muc(&f).join("a (2026-01-01 00h00m00).docx"), docx_mau("cu")).unwrap();
+        { let _h = fs::OpenOptions::new().read(true).share_mode(1).open(&f).unwrap(); let e = hoan_tac(&f, None).unwrap_err(); assert_eq!(e.ma, Ma::DangMo, "{e}"); }
+        assert_eq!(fs::read(&f).unwrap(), hien); fs::remove_dir_all(&g).unwrap();
+    }
+    #[test] fn ds_sao_luu_thu_tu_va_ten_trung() {
+        let g = cho_thu("ds_sl"); let f = g.join("Đề 1.docx"); fs::write(&f, docx_mau("x")).unwrap(); let s = g.join(THU_MUC); fs::create_dir_all(&s).unwrap();
+        for n in ["Đề 1 (2026-01-01 08h00m00).docx", "Đề 1 (2026-01-01 08h00m00) 2.docx", "Đề 1 (2026-01-02 08h00m00).docx", "khac (2026-01-03 08h00m00).docx"] { fs::write(s.join(n), b"x").unwrap() }
+        fs::create_dir_all(s.join("Đề 1 (2026-01-04 08h00m00).docx")).unwrap();
+        let v: Vec<String> = ds_sao_luu(&f).into_iter().map(|x| x.0.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(v, ["Đề 1 (2026-01-02 08h00m00).docx", "Đề 1 (2026-01-01 08h00m00) 2.docx", "Đề 1 (2026-01-01 08h00m00).docx"]);
+        fs::remove_dir_all(&g).unwrap();
+    }
     #[test] fn giu_ban_dang_khoi_phuc_khi_don() {
         let g = cho_thu("undo_giu"); let s = g.join(THU_MUC); fs::create_dir_all(&s).unwrap(); let f = g.join("b.docx"); fs::write(&f, docx_mau("moi")).unwrap();
         for d in 1..=13 { fs::write(s.join(format!("b (2020-01-{d:02} 08h00m00).docx")), b"x").unwrap() }

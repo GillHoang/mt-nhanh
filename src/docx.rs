@@ -134,13 +134,17 @@ impl TaiLieu {
     /// theo: moi cong thuc lay mau va co chu cua Word tai cho do
     pub fn doc(f: &Path, theo: bool) -> R<Self> {
         let goc = fs::read(f).map_err(|e| Loi::moi(Ma::KhongMo, format!("không đọc được file: {e}")))?;
-        let mut z = goi::mo(&goc)?;
+        Self::doc_bytes(&goc, theo)
+    }
+    /// Phan tich file tu bytes trong bo nho (khong ghi dia)
+    pub fn doc_bytes(goc: &[u8], theo: bool) -> R<Self> {
+        let mut z = goi::mo(goc)?;
         static RE_PHAN: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| Regex::new(r"^word/(document|header\d*|footer\d*|footnotes|endnotes|comments)\d*\.xml$").unwrap()); let ds: Vec<String> = z.file_names().flatten().filter(|n| RE_PHAN.is_match(n)).map(|x| x.into()).collect();
         if !ds.iter().any(|x| x.starts_with("word/document")) { return Err(Loi::moi(Ma::FileHong, "file Word lạ, không có nội dung chính")); }
         let ki = Kieu::doc(&lay(&mut z, "word/styles.xml").map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()); let theo = theo.then_some(&ki);
         let re = re_tex(); let (mut phan, mut dem) = (vec![], Dem::default());
         for ten in ds { phan.push(doc_phan(&ten, &mut z, &ki, theo, re, &mut dem)?); }
-        Ok(TaiLieu { theo: theo.is_some(), goc, phan, dem })
+        Ok(TaiLieu { theo: theo.is_some(), goc: goc.to_vec(), phan, dem })
     }
     pub fn can_ve(&self) -> Vec<&[u8]> { let mut s = HashSet::new(); self.phan.iter().flat_map(|p| &p.viec).flat_map(|v| &v.mtef).map(|m| &m[..]).filter(|m| s.insert(*m)).collect() }
     /// Moi cho trong file dung cong thuc nay: (ten de nguoi dung tim ra, co phai doi tuong nhung san khong)
@@ -650,6 +654,16 @@ mod thu {
     #[test] fn ghi_len_file_dang_mo() {
         use std::os::windows::fs::OpenOptionsExt; let (a, b) = (tep_du_loai(), cho_tep()); fs::write(&b.0, b"cu").unwrap(); let d = TaiLieu::doc(&a.0, false).unwrap(); let k = anh_gia(&d, |_| false);
         { let _h = fs::OpenOptions::new().read(true).share_mode(1).open(&b.0).unwrap(); assert!(d.ghi(|m| k.get(m), &b.0).unwrap_err().chu.contains("đang mở")); } assert_eq!(fs::read(&b.0).unwrap(), b"cu"); assert!(!b.0.with_extension("docx.tam").exists());
+    }
+    /// Doc tu bytes va do duoc tran le cua shape rong (de xem truoc do ban cuoi sau khi xep)
+    #[test] fn doc_tu_bytes_va_do_tran() {
+        let ole = goi_ole(&mtef::tu_tex("z").unwrap()).unwrap();
+        let rel = format!(r#"<Relationships><Relationship Id="rId1" Type="{RT}oleObject" Target="embeddings/o.bin"/></Relationships>"#);
+        let than = r#"<w:p><w:r><w:t>Tính </w:t></w:r><w:r><w:object><v:shape style="width:9000pt;height:30pt"/><o:OLEObject ProgID="Equation.DSMT4" r:id="rId1"/></w:object></w:r></w:p><w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:left="1440" w:right="1440"/></w:sectPr>"#;
+        let a = tep_(than, &[("word/_rels/document.xml.rels", rel.as_bytes()), ("word/embeddings/o.bin", &ole)]);
+        let bytes = fs::read(&a.0).unwrap(); let d = TaiLieu::doc_bytes(&bytes, false).unwrap();
+        assert_eq!(d.goc(), &bytes[..]); assert!(!d.dem.tran.is_empty(), "phải đo được tràn lề từ bytes");
+        assert_eq!(TaiLieu::doc(&a.0, false).unwrap().dem.tran.len(), d.dem.tran.len());
     }
     #[test] fn gach_noi_va_chu_da_xoa_trong_cong_thuc() {
         let ma = |x: &str| { let a = tep(&format!("<w:p>{x}</w:p>")); let d = TaiLieu::doc(&a.0, false).unwrap(); assert!(d.dem.loi.is_empty(), "{x}: {:?}", d.dem.loi); d.can_ve().iter().map(|m| m.to_vec()).collect::<Vec<_>>() }; let mau = |t: &str| vec![mtef::tu_tex(t).unwrap()];

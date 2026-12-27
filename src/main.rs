@@ -294,9 +294,12 @@ fn tham_so_hoan_tac(a: &[String]) -> Result<(PathBuf, Option<PathBuf>), String> 
 fn hoan_tac_cli(a: &[String]) -> i32 {
     match tham_so_hoan_tac(a) {
         Err(e) => { println!("LỖI: {e}"); 2 }
-        Ok((f, ban)) => match taicho::hoan_tac(&f, ban.as_deref()) {
-            Ok(ban) => { println!("Đã hoàn tác {} từ bản sao lưu {}.", f.display(), ban.file_name().unwrap_or_default().to_string_lossy()); 0 }
-            Err(e) => { println!("LỖI: {}", loinoi::ca_file(&e)); 2 }
+        Ok((f, ban)) => {
+            let ten = f.file_name().unwrap_or_default().to_string_lossy().to_string();
+            match an_toan(|| taicho::hoan_tac(&f, ban.as_deref())) {
+                Ok(ban) => { nhatky::ghi(&format!("hoàn tác {ten}: xong (bản {})", ban.file_name().unwrap_or_default().to_string_lossy())); println!("Đã hoàn tác {} từ bản sao lưu {}.", f.display(), ban.file_name().unwrap_or_default().to_string_lossy()); 0 }
+                Err(e) => { nhatky::ghi(&format!("hoàn tác {ten}: lỗi {}", e.ma.ten())); println!("LỖI: {}", loinoi::ca_file_hoan_tac(&e)); 2 }
+            }
         }
     }
 }
@@ -355,6 +358,8 @@ fn tham_so(a: &mut Vec<String>) -> Result<ThamSo, String> {
     if ds.len() > 1 && ra.is_some() && sai.is_none() { sai = Some("--ra chỉ dùng cho một file".into()) }
     if sua && ra.is_some() && sai.is_none() { sai = Some("--ra ghi ra file mới, --sua sửa thẳng vào file gốc: chỉ dùng một trong hai".into()) }
     if xem_truoc && (sua || moi || kiem || pdf || ra.is_some()) && sai.is_none() { sai = Some("--xem-truoc chỉ xem trước, không ghi file: không dùng chung với --sua, --moi, --kiem, --pdf hoặc --ra".into()) }
+    if xem_truoc && form.is_some() && theo && sai.is_none() { sai = Some("--xem-truoc --format không dùng --theo: xem trước theo format luôn dùng cỡ chữ của form".into()) }
+    if xem_truoc && chi && sai.is_none() { sai = Some("--xem-truoc không dùng --chi-nguon; dùng --nguon hoặc --doi-nguon để xem trước nguồn".into()) }
     if json && !giup && ds.is_empty() && sai.is_none() { sai = Some("chưa ghi tên file .docx".into()) }
     if let Some(s) = sai { return Err(s); }
     Ok(ThamSo { form, giup, sua, theo, json, kiem, pdf, chi, xem_truoc, ng, ra, ds })
@@ -428,10 +433,14 @@ mod thu {
     }
     #[test] fn tham_so_xem_truoc() {
         let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
-        let mut a = s(&["--xem-truoc", "--json", "--format", "de-on", "--theo", "a.docx"]); let t = tham_so(&mut a).unwrap();
-        assert!(t.xem_truoc && t.json && t.theo && t.form == Some(form::Mau::DeOn) && !t.sua && t.ds == [PathBuf::from("a.docx")]);
+        let mut a = s(&["--xem-truoc", "--json", "--format", "de-on", "a.docx"]); let t = tham_so(&mut a).unwrap();
+        assert!(t.xem_truoc && t.json && !t.theo && t.form == Some(form::Mau::DeOn) && !t.sua && t.ds == [PathBuf::from("a.docx")]);
+        let mut a = s(&["--xem-truoc", "--theo", "a.docx"]); assert!(tham_so(&mut a).unwrap().theo);
         for x in ["--xem-truoc --sua a.docx", "--xem-truoc --ra b.docx a.docx", "--xem-truoc --pdf a.docx", "--xem-truoc --kiem a.docx", "--xem-truoc --moi a.docx"] {
             let mut a = s(&x.split(' ').collect::<Vec<_>>()); let e = match tham_so(&mut a) { Err(e) => e, Ok(_) => panic!("{x}: phải báo lỗi") }; assert!(e.contains("không dùng chung"), "{x}: {e}");
+        }
+        for (x, dau) in [("--xem-truoc --format de-on --theo a.docx", "không dùng --theo"), ("--xem-truoc --chi-nguon --nguon X a.docx", "không dùng --chi-nguon")] {
+            let mut a = s(&x.split(' ').collect::<Vec<_>>()); let e = match tham_so(&mut a) { Err(e) => e, Ok(_) => panic!("{x}: phải báo lỗi") }; assert!(e.contains(dau), "{x}: {e}");
         }
         let mut a = s(&["--xem-truoc", "--nguon", "GK2 25-26 A", "--doi-nguon", "cu", "a.docx"]); let t = tham_so(&mut a).unwrap(); assert!(t.xem_truoc && t.ng.is_some());
     }
