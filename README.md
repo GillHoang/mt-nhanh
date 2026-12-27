@@ -26,6 +26,7 @@ Ngoài ra:
 - Ngoặc gõ trần `( )`, `[ ]`, `|x|` tự thành khuôn ngoặc MathType, cao theo nội dung.
 - Nút **Theo màu, cỡ chữ**: công thức lấy màu và cỡ chữ đang đặt trong Word.
 - Báo công thức dài hơn dòng hoặc hơn ô bảng.
+- **Xem trước** trước khi sửa: **Xem trước nhanh** (không gọi MathType) hoặc **Xem trước đầy đủ (format)** (có gọi MathType, xếp thử thật) trong menu chuột phải / ba chấm; kết quả hiện trong ô chi tiết, không ghi file hay tạo sao lưu. Lệnh `mt-nhanh --xem-truoc`.
 - **Hoàn tác** và **Mở thư mục sao lưu** trong menu chuột phải từng file: lấy lại bản trước lần sửa gần nhất; bản đang có cũng được cất lại trước khi thay.
 - **Chẩn đoán lỗi**: menu ba chấm → **Xuất file chẩn đoán**, hoặc **Báo lỗi qua Facebook** (tự tạo file chẩn đoán và chép sẵn đường dẫn). File chỉ ghi phiên bản máy, Word, MathType, bộ nhớ đệm và nhật ký đã lọc; không chứa nội dung đề, công thức hay đường dẫn tài khoản.
 - Có bản mới thì hiện nút **Cập nhật** trong cửa sổ TDE Tools. Chương trình chỉ hỏi GitHub số bản mới nhất, không gửi thông tin của bạn.
