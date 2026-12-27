@@ -241,19 +241,21 @@ fn mo_nen(b: &[u8]) -> Option<Anh> {
     let j = u32_(&v, 12); let mtef = v.get(16..16 + j)?.to_vec();
     Some(Anh { dims: [u32_(&v, 0) as i32, u32_(&v, 4) as i32, u32_(&v, 8) as i32], mtef, wmf: v[16 + j..].to_vec() })
 }
-const TEN_KHO: &str = "congthuc-5.kho";
 /// Bo nho lon hon chung nay thi lam lai tu dau
 const KHO_DAY: usize = 80 << 20;
+pub const TEN_KHO: &str = "congthuc-5.kho";
+/// Thu muc du lieu cua chuong trinh (%LOCALAPPDATA%\MTNhanh; khong co thi o thu muc tam)
+pub fn duong_kho() -> PathBuf { std::env::var_os("LOCALAPPDATA").map_or(std::env::temp_dir(), PathBuf::from).join("MTNhanh") }
 /// Bo nho cong thuc tren dia: ghi noi duoi, moi muc co ma kiem tra nen tat may giua chung khong hong
 pub struct Kho { f: PathBuf, ghi: Option<fs::File>, b: Vec<u8>, lanh: usize, m: HashMap<Vec<u8>, MucKho>, khoa: Vec<u8> }
 impl Kho {
     /// Xoa bo nho cua ban cu khong con ai doc. Goi mot lan luc khoi dong, khong goi lai moi lan mo bo nho
     pub fn don_cu() {
-        let g = std::env::var_os("LOCALAPPDATA").map_or(std::env::temp_dir(), PathBuf::from).join("MTNhanh");
+        let g = duong_kho();
         for f in fs::read_dir(&g).into_iter().flatten().flatten() { let t = f.file_name(); let t = t.to_string_lossy(); if t.starts_with("congthuc-") && t.ends_with(".kho") && t != TEN_KHO { let _ = fs::remove_file(f.path()); } }
     }
     pub fn mo() -> Self {
-        let g = std::env::var_os("LOCALAPPDATA").map_or(std::env::temp_dir(), PathBuf::from).join("MTNhanh");
+        let g = duong_kho();
         let _ = fs::create_dir_all(&g);
         Self::mo_file(g.join(TEN_KHO), crc32fast::hash(&fs::read(file_font()).unwrap_or_default()).to_le_bytes().to_vec())
     }

@@ -41,6 +41,8 @@ static CHO: Mutex<Option<((i32, i32), Co, BoCuc)>> = Mutex::new(None);
 const THEM: usize = 31; const XOA: usize = 32; const SL: usize = 3; const SUA: usize = 4; const BANG: usize = 5; const CT: usize = 6; const TT: usize = 7; const CN: usize = 9; const FM: usize = 10; const NG: usize = 11; const NL: usize = 12; const MO: usize = 13; const TH: usize = 14;
 const BA: usize = 15; const NC: usize = 16; const TUA: usize = 17; const CHAN: usize = 18; const KEO: usize = 19; const MC: usize = 24; const BL: usize = 25; const XCT: usize = 26; /// ba nut chon loai format: 40, 41, 42
 const M1: usize = 40; const M3: usize = 42;
+/// Mục menu không trùng mã điều khiển nào: hoàn tác, mở thư mục sao lưu, xuất chẩn đoán
+const HOAN_TAC: usize = 50; const MO_TM: usize = 51; const XUAT_CD: usize = 52;
 const M_VE: u32 = WM_APP + 1; const M_XONG: u32 = WM_APP + 2; const M_MOI: u32 = WM_APP + 3; const M_TAI: u32 = WM_APP + 4; const M_CAI: u32 = WM_APP + 5; const M_THEO: u32 = WM_APP + 6;
 /// Ban moi tren GitHub; ket qua tai ve
 static MOI: Mutex<Option<crate::capnhat::Moi>> = Mutex::new(None);
@@ -195,9 +197,23 @@ unsafe fn ve_nen(h: HWND) {
 /// Menu ba cham (dong: None) va menu chuot phai tren mot file
 unsafe fn menu(h: HWND, dong: Option<usize>, x: i32, y: i32, k: u32) {
     let m = CreatePopupMenu(); let them = |i: usize, s: &str, duoc: bool| { AppendMenuW(m, MF_STRING | if duoc { 0 } else { MF_GRAYED }, i, w(s).as_ptr()); }; let ke = || { AppendMenuW(m, MF_SEPARATOR, 0, null()); };
-    let (sl, co) = { let d = giu(&DS); (d.iter().any(|m| m.sl.is_some()), !d.is_empty()) }; them(MO, "Mở trong Word", file_mo(h, None).is_some());
-    if dong.is_some() { them(XCT, if CT_DONG.load(SeqCst) == dong.map_or(-1, |i| i as isize) { "Ẩn chi tiết" } else { "Xem chi tiết" }, true) } them(SL, "Mở bản sao lưu", sl);
-    if dong.is_none() { them(XOA, "Xoá danh sách", co && !CHAY.load(SeqCst)); ke(); them(BL, "Báo lỗi qua Facebook", true); ke(); them(0, &format!("{TEN} v{}", crate::caidat::BAN), false); them(0, &format!("Tác giả: {TAC_GIA}"), false) }
+    let mo_duoc = file_mo(h, None).is_some();
+    let (sl, co, ht, tm) = { let d = giu(&DS); let muc = dong.and_then(|i| d.get(i));
+        let ht = muc.is_some_and(|m| !CHAY.load(SeqCst) && m.tt != Tt::Dang && !crate::taicho::ds_sao_luu(&m.f).is_empty());
+        let tm = muc.is_some_and(|m| crate::taicho::thu_muc(&m.f).is_dir());
+        (d.iter().any(|m| m.sl.is_some()), !d.is_empty(), ht, tm) };
+    them(MO, "Mở trong Word", mo_duoc);
+    if let Some(i) = dong {
+        them(XCT, if CT_DONG.load(SeqCst) == i as isize { "Ẩn chi tiết" } else { "Xem chi tiết" }, true);
+        them(SL, "Mở bản sao lưu", sl);
+        them(HOAN_TAC, "Hoàn tác bản gần nhất", ht);
+        them(MO_TM, "Mở thư mục sao lưu", tm);
+        ke(); them(XUAT_CD, "Xuất file chẩn đoán", true); them(BL, "Báo lỗi qua Facebook", true);
+    } else {
+        them(XOA, "Xoá danh sách", co && !CHAY.load(SeqCst)); ke();
+        them(XUAT_CD, "Xuất file chẩn đoán", true); them(BL, "Báo lỗi qua Facebook", true); ke();
+        them(0, &format!("{TEN} v{}", crate::caidat::BAN), false); them(0, &format!("Tác giả: {TAC_GIA}"), false)
+    }
     TrackPopupMenu(m, k | TPM_RIGHTBUTTON, x, y, 0, h, null()); DestroyMenu(m);
 }
 
@@ -375,10 +391,61 @@ unsafe fn lenh_ng(h: HWND, a: WPARAM) {
         _ => {}
     }
 }
+/// Mở Explorer chọn sẵn một file
+fn mo_explorer(p: &Path) { let _ = Command::new("explorer").raw_arg(format!("/select,\"{}\"", p.display())).spawn(); }
 unsafe fn mo_ban_sao(h: HWND) {
     let c = chon(h);
     let p = { let d = giu(&DS); c.and_then(|i| d.get(i)).and_then(|m| m.sl.clone()).or_else(|| d.iter().rev().find_map(|m| m.sl.clone())) };
-    if let Some(p) = p { let _ = Command::new("explorer").raw_arg(format!("/select,\"{}\"", p.display())).spawn(); }
+    if let Some(p) = p { mo_explorer(&p); }
+}
+/// Hoàn tác file đang chọn về bản sao lưu gần nhất
+unsafe fn hoan_tac_gan(h: HWND) {
+    let Some(i) = chon(h).or_else(|| (giu(&DS).len() == 1).then_some(0)) else { return };
+    let (f, duoc) = { let d = giu(&DS); match d.get(i) { Some(m) => (m.f.clone(), !CHAY.load(SeqCst) && m.tt != Tt::Dang), None => return } };
+    if !duoc { return; }
+    match crate::taicho::hoan_tac(&f, None) {
+        Ok(ban) => {
+            { let mut d = giu(&DS); if let Some(m) = d.get_mut(i) { m.tt = Tt::Cho; m.chu = format!("Đã hoàn tác bản sao lưu {}", ban.file_name().unwrap_or_default().to_string_lossy()); m.kq = KetQua::default(); m.sl = None; m.da = None; } }
+            ve(h);
+        }
+        Err(e) => { hoi(h, &crate::loinoi::ca_file(&e), MB_ICONWARNING); }
+    }
+}
+/// Mở thư mục sao lưu của file đang chọn (chọn sẵn bản mới nhất nếu có)
+unsafe fn mo_thu_muc_sao_luu(h: HWND) {
+    let f = { let d = giu(&DS); chon(h).and_then(|i| d.get(i)).or_else(|| (d.len() == 1).then(|| &d[0])).map(|m| m.f.clone()) };
+    let Some(f) = f else { return };
+    let g = crate::taicho::thu_muc(&f);
+    if !g.is_dir() { hoi(h, "Chưa có thư mục sao lưu cho file này.", MB_ICONINFORMATION); return; }
+    if let Some((p, _)) = crate::taicho::ds_sao_luu(&f).into_iter().next() { mo_explorer(&p); }
+    else { let _ = Command::new("explorer").raw_arg(format!("\"{}\"", g.display())).spawn(); }
+}
+/// Tóm tắt hàng đợi cho file chẩn đoán, không kèm nội dung đề hay công thức
+fn tom_tat_hang_doi(d: &[Muc]) -> String {
+    if d.is_empty() { return "không có file nào".into(); }
+    let dem = |t: Tt| d.iter().filter(|m| m.tt == t).count();
+    let mut s = format!("{} file: {} chờ, {} đang sửa, {} xong, {} cần xem lại, {} lỗi", d.len(), dem(Tt::Cho), dem(Tt::Dang), dem(Tt::Xong), dem(Tt::Luu), dem(Tt::Loi));
+    if let Some(e) = d.iter().filter(|m| m.tt == Tt::Loi).find_map(|m| m.kq.0.iter().find_map(|t| if let Tin::Loi(x) = t { Some(x.clone()) } else { None })) { s += &format!("; lỗi gần nhất: {e}"); }
+    s
+}
+/// Tạo file chẩn đoán từ trạng thái hiện tại
+unsafe fn tao_chan_doan(h: HWND) -> Result<PathBuf, String> {
+    let (hang, ten) = { let d = giu(&DS); let ten = chon(h).and_then(|i| d.get(i)).or_else(|| d.iter().find(|m| m.tt == Tt::Loi)).or_else(|| (d.len() == 1).then(|| &d[0])).and_then(|m| m.f.file_name()).map(|x| x.to_string_lossy().into_owned()); (tom_tat_hang_doi(&d), ten) };
+    let env = crate::chandoan::Env::that(hang, crate::vi_tri_sap());
+    let log = crate::nhatky::doc_cuoi(crate::chandoan::SO_DONG);
+    crate::chandoan::xuat(&crate::mt::duong_kho(), &env, &log, ten.as_deref())
+}
+/// Tạo file chẩn đoán, chép đường dẫn, mở Explorer; mo_fb: mở trang báo lỗi sau đó
+unsafe fn bao_chan_doan(h: HWND, mo_fb_sau: bool) {
+    match tao_chan_doan(h) {
+        Ok(p) => {
+            let chep = crate::chandoan::chep_chu(&p.to_string_lossy()); mo_explorer(&p);
+            let nhac = if chep { "Đường dẫn đã được chép sẵn, bạn có thể dán vào cửa sổ chat." } else { "Hãy chép đường dẫn trong thông báo này để gửi kèm." };
+            hoi(h, &format!("Đã tạo file chẩn đoán:\n{}\n\nFile này không chứa nội dung đề hay công thức.\n{nhac}", p.display()), MB_ICONINFORMATION);
+        }
+        Err(e) => { hoi(h, &format!("Không tạo được file chẩn đoán: {e}"), MB_ICONWARNING); }
+    }
+    if mo_fb_sau { mo_fb(); }
 }
 unsafe fn lenh(h: HWND, a: WPARAM) -> LRESULT {
     match a & 0xffff {
@@ -386,13 +453,16 @@ unsafe fn lenh(h: HWND, a: WPARAM) -> LRESULT {
         i @ M1..=M3 if SendMessageW(con(h, i), BM_GETCHECK, 0, 0) == 1 => chon_mau(h, i),
         NC => bat_nguon(h),
         NG => lenh_ng(h, a),
-        THEM => mo_file(h), MO => mo_word(h, None), TH => tich_het(h), CN => tai_moi(h), BL => mo_fb(), XCT => if let Some(i) = chon(h) { doi_chi_tiet(h, i as isize) },
+        THEM => mo_file(h), MO => mo_word(h, None), TH => tich_het(h), CN => tai_moi(h), BL => bao_chan_doan(h, true), XCT => if let Some(i) = chon(h) { doi_chi_tiet(h, i as isize) },
         BA => { let mut r: RECT = std::mem::zeroed(); GetWindowRect(con(h, BA), &mut r); menu(h, None, r.right, r.bottom + px(4), TPM_RIGHTALIGN) }
         // Enter: dang o danh sach thi mo file, khong thi nhu bam nut chinh. Esc: dong chi tiet
         1 => { let f = GetFocus(); if f == con(h, BANG) { mo_word(h, None) } else if f != con(h, NG) && f != con(h, CT) && IsWindowEnabled(con(h, SUA)) != 0 { SendMessageW(h, WM_COMMAND, SUA, 0); } }
         2 => if CT_DONG.load(SeqCst) >= 0 { CT_DONG.store(-1, SeqCst); ve(h) },
         XOA if !CHAY.load(SeqCst) => { giu(&DS).clear(); CT_DONG.store(-1, SeqCst); ve(h) }
         SL => mo_ban_sao(h),
+        HOAN_TAC => hoan_tac_gan(h),
+        MO_TM => mo_thu_muc_sao_luu(h),
+        XUAT_CD => bao_chan_doan(h, false),
         SUA if DANG_TAI.load(SeqCst) => {}
         SUA if !CHAY.load(SeqCst) && phai_moi() => hoi_moi(h),
         SUA => if CHAY.load(SeqCst) { DUNG.store(true, SeqCst); ve(h) } else { bat_dau(h) },
@@ -656,6 +726,12 @@ mod thu {
         cho_ghi_nguon(&mut d); assert!(d[0].tt == Tt::Cho && d[1].tt == Tt::Xong && d[2].tt == Tt::Xong && d[3].tt == Tt::Loi && d[4].tt == Tt::Xong);
     }
     #[test] fn bam_trung_vung() { assert_eq!([vung(20, 660, true), vung(20, 660, false), vung(44, 660, true), vung(525, 660, true), vung(526, 660, true), vung(649, 660, false), vung(650, 660, false)], [Vung::Tich, Vung::Dong, Vung::Dong, Vung::Dong, Vung::Nut, Vung::Nut, Vung::Dong]) }
+    #[test] fn tom_tat_cho_chan_doan() {
+        let m = |tt, kq| Muc { f: "a.docx".into(), tt, chu: String::new(), kq: KetQua(kq), sl: None, ng: String::new(), tich: false, da: None };
+        assert_eq!(tom_tat_hang_doi(&[]), "không có file nào");
+        let d = [m(Tt::Xong, vec![]), m(Tt::Loi, vec![Tin::Loi("File Word này bị lỗi.".into())]), m(Tt::Cho, vec![])];
+        let s = tom_tat_hang_doi(&d); assert!(s.contains("3 file: 1 chờ") && s.contains("1 lỗi") && s.ends_with("lỗi gần nhất: File Word này bị lỗi."), "{s}");
+    }
     #[test] fn nhan_va_tom_tat() {
         assert_eq!([ten_nut_sua(false, 3), ten_nut_sua(false, 0), ten_nut_sua(true, 3)], ["Sửa 3 file", "Sửa", "Dừng"]); assert_eq!(tom_tat(&[0, 0, 0, 3], 3, false, false), "3 file đang chờ sửa"); assert_eq!(tom_tat(&[1, 1, 1, 0], 3, false, false), "1 file xong, 1 file cần xem lại, 1 file bị lỗi");
         assert_eq!(tom_tat(&[1, 0, 0, 1], 3, true, false), "Đang sửa, 1 file xong, 1 file đang chờ sửa"); assert_eq!(tom_tat(&[1, 0, 0, 1], 3, true, true), "Sẽ dừng sau file đang sửa..."); assert!(tom_tat(&[0; 4], 0, false, false).starts_with("Chuẩn hoá"));

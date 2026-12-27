@@ -3,7 +3,7 @@
 // FFI trong word.rs/caidat.rs/mt.rs dung kieu va vtable COM/VARIANT 64-bit: chi dung tren Windows x86_64
 #[cfg(not(all(target_os = "windows", target_arch = "x86_64")))]
 compile_error!("TDE Tools chỉ hỗ trợ Windows x86_64");
-mod bang; mod bangviet; mod caidat; mod capnhat; mod cuaso; mod docx; mod dot; mod font; mod form; mod goi; mod goviet; mod nguon; mod chuky; mod ketqua; mod kieu; mod kyhieu; mod lo; mod loi; mod loinoi; mod mt; mod mtef; mod ngoac; mod nhatky; mod nut; mod taicho; mod ve; mod viet; mod word; mod xml;
+mod bang; mod bangviet; mod caidat; mod capnhat; mod chandoan; mod cuaso; mod docx; mod dot; mod font; mod form; mod goi; mod goviet; mod nguon; mod chuky; mod ketqua; mod kieu; mod kyhieu; mod lo; mod loi; mod loinoi; mod mt; mod mtef; mod ngoac; mod nhatky; mod nut; mod taicho; mod ve; mod viet; mod word; mod xml;
 use ketqua::{noi, Can, Tin, Viec};
 use loi::{Loi, Ma};
 use std::{path::{Path, PathBuf}, time::Instant};
@@ -18,6 +18,8 @@ pub fn an_toan<T, E: From<Loi>>(f: impl FnOnce() -> Result<T, E>) -> Result<T, E
 /// Khoa ma khong so nhan khac da sap luc dang giu: du lieu cua cua so van dung duoc
 pub fn giu<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> { m.lock().unwrap_or_else(std::sync::PoisonError::into_inner) }
 static SAP: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+/// Vị trí lỗi sập gần nhất (file:dòng) để đưa vào chẩn đoán
+pub fn vi_tri_sap() -> String { giu(&SAP).clone() }
 
 /// File ket qua do chinh chuong trinh ghi ra canh file goc. _Format, _Nguon co the la ten nguoi dung dat nen phai thay file goc moi tinh
 fn tu_tao(p: &Path) -> bool {
@@ -239,7 +241,7 @@ fn lay_tuy_chon(a: &mut Vec<String>, k: &str) -> Option<String> {
     if i < a.len() { Some(a.remove(i)) } else { None }
 }
 fn in_giup() {
-    println!("TDE TOOLS\n  mt-nhanh                          mở cửa sổ\n  mt-nhanh --sua file.docx          sửa thẳng vào file, có sao lưu\n  mt-nhanh --sua --theo file.docx   công thức theo màu và cỡ chữ của Word\n  mt-nhanh --sua --format sach file.docx     xếp cả file theo format Soạn sách\n  mt-nhanh --sua --format tam-duc file.docx  theo Form Tâm Đức\n  mt-nhanh --sua --format de-on file.docx    theo format Đề ôn (đổi qua lại giữa ba loại được)\n  mt-nhanh --sua --chi-nguon --nguon \"GK2 25-26 THPT Duy Tân\" file.docx  ghi nguồn vào đầu mỗi câu (auto: theo tên file; --thay-nguon: thay nguồn cũ; --doi-nguon \"nguồn cũ\": chỉ đổi đúng nguồn đó; tên trống: xoá)\n  mt-nhanh --moi file.docx          ghi thành file_MathType.docx\n  mt-nhanh file.docx --ra moi.docx  ghi thành file khác\n  mt-nhanh --kiem file.docx         chỉ kiểm, không sửa: còn công thức nào chưa đúng chuẩn không\nThêm vào lệnh nào cũng được:\n  --pdf    xuất luôn PDF cạnh file Word (Word chạy ngầm, bản PDF cũ cùng tên được đổi tên thành ... (cũ).pdf)\n  --json   in kết quả thành một đối tượng JSON cho chương trình khác đọc\nMã thoát: 0 xong, 1 xong nhưng có chỗ cần xem lại, 2 không làm được. Xem số bản: mt-nhanh --ban");
+    println!("TDE TOOLS\n  mt-nhanh                          mở cửa sổ\n  mt-nhanh --sua file.docx          sửa thẳng vào file, có sao lưu\n  mt-nhanh --sua --theo file.docx   công thức theo màu và cỡ chữ của Word\n  mt-nhanh --sua --format sach file.docx     xếp cả file theo format Soạn sách\n  mt-nhanh --sua --format tam-duc file.docx  theo Form Tâm Đức\n  mt-nhanh --sua --format de-on file.docx    theo format Đề ôn (đổi qua lại giữa ba loại được)\n  mt-nhanh --sua --chi-nguon --nguon \"GK2 25-26 THPT Duy Tân\" file.docx  ghi nguồn vào đầu mỗi câu (auto: theo tên file; --thay-nguon: thay nguồn cũ; --doi-nguon \"nguồn cũ\": chỉ đổi đúng nguồn đó; tên trống: xoá)\n  mt-nhanh --moi file.docx          ghi thành file_MathType.docx\n  mt-nhanh file.docx --ra moi.docx  ghi thành file khác\n  mt-nhanh --kiem file.docx         chỉ kiểm, không sửa: còn công thức nào chưa đúng chuẩn không\n  mt-nhanh --hoan-tac file.docx     khôi phục bản sao lưu gần nhất (--ban file để chọn bản khác)\n  mt-nhanh --chan-doan [file.txt]   xuất thông tin chẩn đoán lỗi (không ghi file thì in ra màn hình)\nThêm vào lệnh nào cũng được:\n  --pdf    xuất luôn PDF cạnh file Word (Word chạy ngầm, bản PDF cũ cùng tên được đổi tên thành ... (cũ).pdf)\n  --json   in kết quả thành một đối tượng JSON cho chương trình khác đọc\nMã thoát: 0 xong, 1 xong nhưng có chỗ cần xem lại, 2 không làm được. Xem số bản: mt-nhanh --ban");
 }
 /// Cac lenh he thong chay thang, khong mo file Word
 fn lenh_he_thong(a: &[String]) -> Option<i32> {
@@ -257,9 +259,54 @@ fn lenh_he_thong(a: &[String]) -> Option<i32> {
         _ => None,
     }
 }
+/// Tách đối số --hoan-tac: file cần hoàn tác và tuỳ chọn --ban <file>
+fn tham_so_hoan_tac(a: &[String]) -> Result<(PathBuf, Option<PathBuf>), String> {
+    let (mut f, mut ban) = (None, None); let mut i = 0;
+    while i < a.len() {
+        let x = &a[i];
+        if x == "--ban" {
+            if ban.is_some() { return Err("--ban chỉ dùng một lần".into()); }
+            let Some(v) = a.get(i + 1) else { return Err("thiếu đường dẫn bản sao lưu sau --ban".into()); };
+            ban = Some(PathBuf::from(v)); i += 2; continue;
+        }
+        if x.starts_with("--") { return Err(format!("không dùng chung {x} với --hoan-tac")); }
+        if f.is_some() { return Err("--hoan-tac chỉ làm một file mỗi lần".into()); }
+        f = Some(PathBuf::from(x)); i += 1;
+    }
+    Ok((f.ok_or("thiếu tên file .docx cần hoàn tác")?, ban))
+}
+fn hoan_tac_cli(a: &[String]) -> i32 {
+    match tham_so_hoan_tac(a) {
+        Err(e) => { println!("LỖI: {e}"); 2 }
+        Ok((f, ban)) => match taicho::hoan_tac(&f, ban.as_deref()) {
+            Ok(ban) => { println!("Đã hoàn tác {} từ bản sao lưu {}.", f.display(), ban.file_name().unwrap_or_default().to_string_lossy()); 0 }
+            Err(e) => { println!("LỖI: {}", loinoi::ca_file(&e)); 2 }
+        }
+    }
+}
+/// Đối số --chan-doan: không có là in ra màn hình, có là đường dẫn file cần ghi
+fn dich_chan_doan(a: &[String]) -> Result<Option<PathBuf>, String> {
+    if a.len() > 1 { return Err("--chan-doan chỉ nhận tối đa một đường dẫn file".into()); }
+    match a.first() {
+        None => Ok(None),
+        Some(x) if x.starts_with("--") => Err(format!("không dùng chung {x} với --chan-doan")),
+        Some(x) => Ok(Some(PathBuf::from(x))),
+    }
+}
+fn chan_doan_cli(a: &[String]) -> i32 {
+    let dich = match dich_chan_doan(a) { Ok(x) => x, Err(e) => { println!("LỖI: {e}"); return 2; } };
+    let env = chandoan::Env::that("không mở cửa sổ (chạy dòng lệnh)".into(), vi_tri_sap());
+    let nd = chandoan::noi_dung(&env, &nhatky::doc_cuoi(150), None);
+    match dich {
+        None => { println!("{nd}"); 0 }
+        Some(p) => match chandoan::ghi_ra(&p, &nd) { Ok(()) => { println!("Đã xuất file chẩn đoán: {}", p.display()); 0 } Err(e) => { println!("LỖI: {e}"); 2 } }
+    }
+}
 /// Cac lenh cua tac gia va lenh phu tro
 fn lenh_tac_gia(a: &[String]) -> Option<i32> {
     match a[0].as_str() {
+        "--hoan-tac" => Some(hoan_tac_cli(&a[1..])),
+        "--chan-doan" => Some(chan_doan_cli(&a[1..])),
         "--word" => Some(cuaso::tu_word(a.get(1).map(PathBuf::from).unwrap_or_default(), a.iter().any(|x| x == "--theo"), lay_mau(&mut a.to_vec()).ok().flatten(), a.iter().any(|x| x == "--nguon"), a.iter().any(|x| x == "--sau"))),
         "--hoi-nguon" => Some(cuaso::hoi_nguon(Path::new(a.get(1).map_or("", |x| x)))),
         "--tao-nut" => {
@@ -340,6 +387,18 @@ mod thu {
         let lam = |t: &str| { let mut a: Vec<String> = t.split(' ').map(String::from).collect(); let m = lay_mau(&mut a); (m, a.join(" ")) }; use form::Mau::*;
         assert_eq!(lam("--sua --format de-on a.docx"), (Ok(Some(DeOn)), "--sua a.docx".into())); assert_eq!(lam("a.docx --format Tam-Duc"), (Ok(Some(TamDuc)), "a.docx".into())); assert_eq!(lam("--format a.docx"), (Ok(Some(Sach)), "a.docx".into())); assert_eq!(lam("a.docx --format"), (Ok(Some(Sach)), "a.docx".into())); assert_eq!(lam("--format --sua a.docx"), (Ok(Some(Sach)), "--sua a.docx".into()));
         assert_eq!(lam("--sua a.docx"), (Ok(None), "--sua a.docx".into())); assert!(lam("--format sachh a.docx").0.unwrap_err().contains("tam-duc"), "gõ sai tên thì không được lẳng lặng dùng loại khác");
+    }
+    #[test] fn tham_so_hoan_tac_va_chan_doan() {
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(tham_so_hoan_tac(&s(&["a.docx"])), Ok((PathBuf::from("a.docx"), None)));
+        assert_eq!(tham_so_hoan_tac(&s(&["a.docx", "--ban", "b (2026-01-01 00h00m00).docx"])), Ok((PathBuf::from("a.docx"), Some(PathBuf::from("b (2026-01-01 00h00m00).docx")))));
+        assert!(tham_so_hoan_tac(&s(&["a.docx", "--sua"])).unwrap_err().contains("không dùng chung"));
+        assert!(tham_so_hoan_tac(&s(&["a.docx", "--ban"])).unwrap_err().contains("thiếu đường dẫn"));
+        assert!(tham_so_hoan_tac(&s(&["a.docx", "b.docx"])).unwrap_err().contains("một file"));
+        assert!(tham_so_hoan_tac(&s(&[])).unwrap_err().contains("thiếu tên file"));
+        assert_eq!(dich_chan_doan(&s(&[])), Ok(None));
+        assert_eq!(dich_chan_doan(&s(&["chan-doan.txt"])), Ok(Some(PathBuf::from("chan-doan.txt"))));
+        assert!(dich_chan_doan(&s(&["a", "b"])).is_err()); assert!(dich_chan_doan(&s(&["--json"])).is_err());
     }
     #[test] fn khoa_sau_khi_sap() { static K: std::sync::Mutex<u8> = std::sync::Mutex::new(5); let _ = std::thread::spawn(|| { let _g = K.lock(); panic!("co y") }).join(); assert_eq!(*giu(&K), 5); }
     #[test] fn gom_bo_file_tu_tao() {
