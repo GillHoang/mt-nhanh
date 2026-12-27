@@ -123,15 +123,17 @@ impl<'a> Nhap<'a> {
         (1..c.n.len()).find(|&i| c.tt(i, "PartName").is_some_and(|x| x.trim_start_matches('/').eq_ignore_ascii_case(p))).or_else(|| (1..c.n.len()).find(|&i| c.tt(i, "Extension").is_some_and(|x| x.eq_ignore_ascii_case(d)))).and_then(|i| c.tt(i, "ContentType"))
     }
     /// Chep mot phan cung moi thu no tro toi. Tra ve ten moi
-    fn phan(&mut self, p: &str) -> R<String> {
+    fn phan(&mut self, p: &str) -> R<String> { self.phan_sau(p, 0) }
+    fn phan_sau(&mut self, p: &str, sau: usize) -> R<String> {
+        if sau > SAU { return Err(Loi::moi(Ma::FileHong, "quan hệ giữa các phần trong file lồng nhau quá sâu")); }
         if let Some(x) = self.da.get(p) { return Ok(x.clone()); }
         if p.contains("/media/") { if let Some(x) = lay(&mut self.z, p).and_then(|b| self.san.get(&crc32fast::hash(&b)).cloned()) { self.da.insert(p.into(), x.clone()); return Ok(x); } }
         self.dem += 1; let duoi = p.rsplit('.').next().unwrap_or("bin").to_lowercase(); let ten = format!("word/{}/f{}.{duoi}", if p.contains("/embeddings/") { "embeddings" } else if p.contains("/media/") { "media" } else { "nhap" }, self.dem);
-        self.da.insert(p.into(), ten.clone()); let mut b = lay(&mut self.z, p).ok_or_else(|| Loi::moi(Ma::FileHong, format!("file thiếu {p}")))?; if duoi == "wmf" { crate::viet::sua_bang_ma(&mut b) }
+        self.da.insert(p.into(), ten.clone()); let mut b = goi::lay_loi(&mut self.z, p).map_err(|e| Loi::moi(Ma::FileHong, e))?; if duoi == "wmf" { crate::viet::sua_bang_ma(&mut b) }
         if let Some(k) = self.kieu_cua(p) { self.chen_kieu.push((ten.clone(), k)) }
         if let Some(r) = lay_chu(&mut self.z, &ten_rels(p)) {
             let mut o = String::new();
-            for (id, x) in ds_rels(&r)? { let d = if x.ngoai { x.dich.clone() } else { format!("/{}", self.phan(&duong(p, &x.dich))?) }; o += &format!(r#"<Relationship Id="{id}" Type="{}" Target="{}"{}/>"#, thoat(&x.kieu), thoat(&d), if x.ngoai { r#" TargetMode="External""# } else { "" }) }
+            for (id, x) in ds_rels(&r)? { let d = if x.ngoai { x.dich.clone() } else { format!("/{}", self.phan_sau(&duong(p, &x.dich), sau + 1)?) }; o += &format!(r#"<Relationship Id="{id}" Type="{}" Target="{}"{}/>"#, thoat(&x.kieu), thoat(&d), if x.ngoai { r#" TargetMode="External""# } else { "" }) }
             self.moi.push((ten_rels(&ten), format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{o}</Relationships>"#).into_bytes()));
         }
         self.moi.push((ten.clone(), b)); Ok(ten)
@@ -462,7 +464,7 @@ static GIAI: LazyLock<Regex> = re!(r"(?i)^\s*(?:lời giải(?: chi tiết)?|hư
 
 fn tu(t: &[Tok], s: &str, b: usize) -> Day { t[vt(s, b)..].to_vec() }
 /// Tra ve cac muc, so chu da bo (the, "Câu 1:" vi form tu danh so), so hinh da bo (khung de copy cua lan truoc)
-fn chia(ds: Vec<Khoi>, mau: Mau) -> (Vec<Muc>, usize, usize) { // NOSONAR
+fn chia(ds: Vec<Khoi>, mau: Mau) -> (Vec<Muc>, usize, usize) { // NOSONAR: máy trạng thái một lượt qua các khối của form, tách ra phải chuyền cả chục biến
     let mut moi_phan = false;          // vua qua the phan: cau ke khong ghi so thi dem lai tu 1
     let mut o: Vec<Muc> = vec![]; let (mut bo, mut bo_vat) = (0, 0); let mut khung = false; let (mut co_cau, mut co_bai, mut co_chuong) = (false, false, false); let mut ly = false; let mut phan = None;
     let mut ds = ds.into_iter().peekable();
@@ -586,7 +588,7 @@ const VIEN: &str = r#"<w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w
 /// Theo file mau "ĐỊNH DẠNG BẢNG.docx". Bang ngang: cot dau dam, nen hong, canh trai; cac cot sau deu nhau, canh giua; tu le chu cua cau den het le phai. Bang doc (tieu de o dong dau): dong dau dam, nen hong,
 /// ca bang canh giua. Ca ba loai format chung mot kieu: vien VIEN, bo vien va nen rieng cua file goc (bang co y khong ke vien thi khong them). Cac dong cao bang nhau, tru dong cao hon CAO_NHAT.
 /// Bang co hinh, bang long nhau, bang chua phuong an A. B. hay a) b) dung de dan trang, o tra loi noi ben phai thi de yen
-fn bang_so_lieu(x: &str, d: &Thuoc, mau: Mau) -> String { // NOSONAR
+fn bang_so_lieu(x: &str, d: &Thuoc, mau: Mau) -> String { // NOSONAR: dàn lại từng ô của bảng theo bề rộng thật, các bước gắn liền nhau
     let Ok(c) = Cay::doc(x) else { return x.into() }; if x.contains("<w:tblpPr") && x.matches("<w:tr>").count() + x.matches("<w:tr ").count() == 1 || c.chau(1).iter().any(|&i| matches!(c.ten(i), "w:drawing" | "w:pict" | "w:tbl" | "mc:AlternateContent")) { return x.into(); }
     let so = |i: usize, cha: &str, t: &str| c.con(i, cha).and_then(|q| c.con(q, t)).and_then(|y| c.tt(y, "w:val")).and_then(|v| v.parse::<usize>().ok());
     // (o, cot dau tien, so cot)
@@ -712,7 +714,7 @@ impl Viet {
     }
     /// Tu luan: khung hai cot dong cham de lam bai, khong dinh vao bang ngay truoc no. Khung dau dong nen chi dat mot lan
     fn khung_lam(&mut self) { if self.o.ends_with("</w:tbl>") { self.o += r#"<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="120" w:lineRule="exact"/></w:pPr></w:p>"# } self.o += &self.m[5] }
-    fn cau(&mut self, c: Cau) { // NOSONAR
+    fn cau(&mut self, c: Cau) { // NOSONAR: dựng trọn một câu (chữ, công thức, bảng, hình) theo đúng thứ tự
         self.so += 1; let n = self.so; let mut than = c.than; let (mau, on) = (self.mau, self.mau == Mau::DeOn);
         // cau da dung form tu truoc va khong co phuong an go tran: de yen, chi danh so lai
         let nguyen = c.goc.clone().filter(|_| than.iter().skip(1).all(|k| if let Khoi::Doan { t, goc, .. } = k { goc.is_some() && { let mut i = t.iter().skip_while(|x| x.vat.is_none() && x.c.is_whitespace()); !matches!((i.next(), i.next()), (Some(a), Some(b)) if !a.st.b && a.vat.is_none() && matches!(a.c, 'A'..='D' | 'a'..='h') && matches!(b.c, '.' | ')')) } } else { true })); let g = than.iter().position(|k| matches!(k, Khoi::Doan { t, .. } if GIAI.is_match(&chu(t)))); let mut giai = g.map_or(vec![], |g| than.split_off(g));
@@ -939,6 +941,11 @@ mod thu {
     #[test] fn xml_long_qua_sau() {
         let sau = format!("<w:p>{}<w:r><w:t>Câu 1: [TL] Hỏi</w:t></w:r>{}</w:p>", "<w:ins>".repeat(150), "</w:ins>".repeat(150));
         let e = dung(&goi(&[&sau], &[])).unwrap_err(); assert!(e.chu.contains("quá sâu"), "{e}");
+    }
+    /// N5: chuỗi quan hệ giữa các phần cũng có giới hạn độ sâu
+    #[test] fn quan_he_long_qua_sau() {
+        let b = goi(&["Câu 1: [TL] Hỏi"], &[]); let mut n = Nhap::moi(&b).unwrap();
+        let e = n.phan_sau("word/nhap1.xml", SAU + 1).unwrap_err(); assert_eq!(e.ma, Ma::FileHong); assert!(e.chu.contains("quá sâu"), "{}", e.chu);
     }
     #[test] fn thieu_phuong_an_thi_nhac() { let (b, bao) = dung(&goi(&["Câu 1: [TN] Hỏi", "A. một B. hai C. ba"], &[])).unwrap(); assert_eq!(bao.canh.len(), 1); assert!(bao.canh[0].contains("Câu 1 [TN]")); assert!(chu_ra(&b).concat().contains("ba")); }
     #[test] fn tu_doan_loai() {

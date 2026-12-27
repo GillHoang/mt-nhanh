@@ -4,7 +4,18 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+    ignore:
+      # 9.0.5 ghim co chu dich: tu 9.4 keo them rustversion lam hong build release tren may tac gia
+      - dependency-name: "zip"
+    groups:
+      cargo-minor:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
       interval: weekly
+    groups:
+      actions-minor:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]

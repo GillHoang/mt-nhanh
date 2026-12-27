@@ -71,7 +71,7 @@ for K in (0,1):
     f.setupHorizontalMetrics({n:(int(W[n]),f.font['glyf'][n].xMin if hasattr(f.font['glyf'][n],'xMin') else 0) for n in G})
     A,D=int(1100*k),int(300*k); f.setupHorizontalHeader(ascent=A,descent=-D)
     f.setupNameTable({'familyName':TEN[K],'styleName':'Regular','uniqueFontIdentifier':TEN[K]+'1','fullName':TEN[K],'psName':TEN[K]+'-Regular','version':'Version 1.0','copyright':S['name'].getDebugName(0)+' Modified: Vietnamese letters composed, renamed.','licenseDescription':LIC,'licenseInfoURL':'https://scripts.sil.org/OFL'})
-    f.setupOS2(sTypoAscender=A,sTypoDescender=-D,usWinAscent=A,usWinDescent=D,ulCodePageRange1=1,fsType=0); f.setupPost(); f.save('viet%d.ttf'%K)
+    f.setupOS2(sTypoAscender=A,sTypoDescender=-D,usWinAscent=A,usWinDescent=D,ulCodePageRange1=1,fsType=0); f.setupPost(); f.font['head'].created=f.font['head'].modified=0; f.save('viet%d.ttf'%K)
 
 
 def e58(c):

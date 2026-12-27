@@ -1,4 +1,4 @@
-MTNhanhMong, MTNhanhMongHoa (Regular, Italic): chu cai sua tu cmr10, cmti10; dau hoi va moc lay tu STIXGeneral (STIX Font License, xem MTNhanhViet-OFL.txt).
+MTNhanhMong, MTNhanhMongHoa (Regular, Italic): chu cai sua tu cmr10, cmti10; dau hoi va moc lay tu STIXGeneral (STIX Font License, xem viet-OFL.txt).
 
 Letters modified from cmr10 and cmti10. Location of original fonts: http://www.ctan.org/tex-archive/fonts/cm/ps-type1/bakoma
 

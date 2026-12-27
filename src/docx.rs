@@ -159,7 +159,7 @@ impl TaiLieu {
     pub fn tong(&self) -> usize { self.phan.iter().flat_map(|p| &p.viec).map(|v| v.mtef.len()).sum() }
 
     /// eq: ma goc -> anh. Cong thuc khong co trong eq thi giu nguyen
-    pub fn ghi<'a>(&self, eq: impl Fn(&[u8]) -> Option<&'a Anh>, ra: &Path) -> R<()> { // NOSONAR
+    pub fn ghi<'a>(&self, eq: impl Fn(&[u8]) -> Option<&'a Anh>, ra: &Path) -> R<()> { // NOSONAR: một lượt ghép các phần OOXML liền mạch, tách nhỏ phải chuyền nhiều trạng thái
         let mut z = goi::mo(&self.goc)?;
         let ten: Vec<String> = z.file_names().flatten().map(|x| x.into()).collect();
         let mut tien = "mtn".to_string(); while ten.iter().any(|x| x.contains(&format!("/{tien}"))) { tien.push('n') }

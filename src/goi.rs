@@ -3,8 +3,11 @@ use crate::{loi::{Loi, Ma}, xml::Cay};
 use std::{collections::HashMap, io::{Cursor, Read}};
 use zip::ZipArchive;
 
-/// Mot phan giai nen ra qua co nay thi khong mo: file nho xiu van co the phinh thanh hang chuc GB lam treo may. De that ca nghin cau chi vai chuc MB
+/// Mot phan XML/rels giai nen ra qua co nay thi khong nhan: file nho xiu van co the phinh thanh hang chuc GB lam treo may. De that ca nghin cau chi vai chuc MB
 const TOI_DA: u64 = if cfg!(test) { 1 << 20 } else { 64 << 20 };
+/// Part nhị phân (ảnh, ole, media): giới hạn riêng cao hơn để file hợp lệ có media lớn không bị từ chối oan
+const TOI_DA_NP: u64 = if cfg!(test) { 4 << 20 } else { 256 << 20 };
+fn gioi_han(t: &str) -> u64 { let t = t.to_lowercase(); if t.ends_with(".xml") || t.ends_with(".rels") { TOI_DA } else { TOI_DA_NP } }
 pub type Zip<'a> = ZipArchive<Cursor<&'a [u8]>>;
 /// Lien ket: vi tri cua the trong file .rels de xoa hay sua
 pub struct Rel { pub kieu: String, pub dich: String, pub ngoai: bool, pub cho: (usize, usize) }
@@ -18,7 +21,15 @@ pub fn mo(goc: &[u8]) -> Result<Zip<'_>, Loi> {
 /// Ten mot phan. Ten ghi sai ma chu thi van lay duoc de con chep nguyen
 pub fn ten<R: Read>(f: &zip::read::ZipFile<R>) -> String { f.name().map_or_else(|_| String::from_utf8_lossy(f.name_raw()).into_owned(), |x| x.into_owned()) }
 /// None: khong co, hong, hoac qua lon (kich thuoc khai trong dau goi co the gian)
-pub fn lay(z: &mut Zip, t: &str) -> Option<Vec<u8>> { let mut o = vec![]; z.by_name(t).ok()?.take(TOI_DA + 1).read_to_end(&mut o).ok()?; (o.len() as u64 <= TOI_DA).then_some(o) }
+pub fn lay(z: &mut Zip, t: &str) -> Option<Vec<u8>> { let g = gioi_han(t); let mut o = vec![]; z.by_name(t).ok()?.take(g + 1).read_to_end(&mut o).ok()?; (o.len() as u64 <= g).then_some(o) }
+/// Như lay nhưng nói rõ vì sao không lấy được (thiếu file, đọc lỗi, quá lớn)
+pub fn lay_loi(z: &mut Zip, t: &str) -> Result<Vec<u8>, String> {
+    let g = gioi_han(t); let mut o = vec![];
+    let f = z.by_name(t).map_err(|_| format!("file thiếu {t}"))?;
+    f.take(g + 1).read_to_end(&mut o).map_err(|e| format!("không đọc được {t}: {e}"))?;
+    if o.len() as u64 > g { return Err(format!("phần {t} quá lớn (> {} MB) nên không xử lý được", g >> 20)); }
+    Ok(o)
+}
 pub fn lay_chu(z: &mut Zip, t: &str) -> Option<String> { lay(z, t).map(|b| String::from_utf8_lossy(&b).into_owned()) }
 
 pub fn ten_rels(p: &str) -> String { let (a, b) = p.rsplit_once('/').unwrap_or(("", p)); format!("{a}/_rels/{b}.rels") }
@@ -42,6 +53,14 @@ mod thu {
         // khai gian kich thuoc trong dau goi: doc toi gioi han thi dung
         let (that, gian) = ((t as u32 + 1).to_le_bytes(), 10u32.to_le_bytes()); let mut x = to.clone(); let mut n = 0; for i in 0..x.len() - 4 { if x[i..i + 4] == that { x[i..i + 4].copy_from_slice(&gian); n += 1 } } assert!(n > 0);
         assert!(lay(&mut mo(&x).unwrap(), "word/document.xml").is_none());
+    }
+    /// N6: part nhị phân dùng trần riêng cao hơn XML, và báo rõ khi quá lớn
+    #[test] fn nhi_phan_co_tran_rieng() {
+        let mut z = zip::ZipWriter::new(Cursor::new(vec![])); z.start_file("word/media/a.bin", zip::write::SimpleFileOptions::default()).unwrap(); z.write_all(&vec![0u8; TOI_DA as usize + 1]).unwrap(); let b = z.finish().unwrap().into_inner();
+        assert_eq!(lay(&mut mo(&b).unwrap(), "word/media/a.bin").unwrap().len(), TOI_DA as usize + 1);
+        let mut z = zip::ZipWriter::new(Cursor::new(vec![])); z.start_file("word/media/big.bin", zip::write::SimpleFileOptions::default()).unwrap(); z.write_all(&vec![0u8; TOI_DA_NP as usize + 1]).unwrap(); let b = z.finish().unwrap().into_inner();
+        assert!(lay(&mut mo(&b).unwrap(), "word/media/big.bin").is_none());
+        assert!(lay_loi(&mut mo(&b).unwrap(), "word/media/big.bin").unwrap_err().contains("quá lớn"));
     }
     #[test] fn duong_dan() {
         assert_eq!(duong("word/document.xml", "media/a.png"), "word/media/a.png"); assert_eq!(duong("word/document.xml", "../x/a.bin"), "x/a.bin"); assert_eq!(duong("word/document.xml", "/word/./a"), "word/./a"); assert_eq!(ten_rels("word/document.xml"), "word/_rels/document.xml.rels");

@@ -38,16 +38,19 @@ fn dia_chi_tiep(goc: &str, vi_tri: &str) -> Option<String> {
     let base = format!("/{duong}"); let thu_muc = base.rsplit_once('/').map_or("/", |(a, _)| a);
     let d = format!("{thu_muc}/{v}"); tach(&format!("https://{may}{d}")).map(|_| format!("https://{may}{d}"))
 }
+struct LoiTai { buoc: &'static str, ma: u32 }
 /// Mot lan tai: Ok(Ok(noi dung)) khi 200, Ok(Err(dia chi tiep)) khi redirect, Err khi loi
-fn tai_lan(may: &str, duong: &str, tien: &impl Fn(usize, usize)) -> Result<Result<Vec<u8>, String>, ()> {
+fn tai_lan(may: &str, duong: &str, tien: &impl Fn(usize, usize)) -> Result<Result<Vec<u8>, String>, LoiTai> {
+    let ma_loi = || unsafe { windows_sys::Win32::Foundation::GetLastError() };
     unsafe {
-        let s = H(WinHttpOpen(w("TDE-Tools").as_ptr(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, null(), null(), 0)); if s.0.is_null() { return Err(()); }
+        let s = H(WinHttpOpen(w("TDE-Tools").as_ptr(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, null(), null(), 0)); if s.0.is_null() { return Err(LoiTai { buoc: "mở phiên", ma: ma_loi() }); }
         WinHttpSetTimeouts(s.0, 8000, 8000, 15000, 30000);
         let pol: u32 = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
-        if WinHttpSetOption(s.0, WINHTTP_OPTION_REDIRECT_POLICY, &pol as *const _ as _, std::mem::size_of::<u32>() as u32) == 0 { return Err(()); }
-        let c = H(WinHttpConnect(s.0, w(may).as_ptr(), INTERNET_DEFAULT_HTTPS_PORT, 0)); if c.0.is_null() { return Err(()); }
-        let r = H(WinHttpOpenRequest(c.0, w("GET").as_ptr(), w(&format!("/{duong}")).as_ptr(), null(), null(), null(), WINHTTP_FLAG_SECURE)); if r.0.is_null() { return Err(()); }
-        if WinHttpSendRequest(r.0, null(), 0, null(), 0, 0, 0) == 0 || WinHttpReceiveResponse(r.0, null_mut()) == 0 { return Err(()); }
+        if WinHttpSetOption(s.0, WINHTTP_OPTION_REDIRECT_POLICY, &pol as *const _ as _, std::mem::size_of::<u32>() as u32) == 0 { return Err(LoiTai { buoc: "đặt chuyển hướng", ma: ma_loi() }); }
+        let c = H(WinHttpConnect(s.0, w(may).as_ptr(), INTERNET_DEFAULT_HTTPS_PORT, 0)); if c.0.is_null() { return Err(LoiTai { buoc: "kết nối", ma: ma_loi() }); }
+        let r = H(WinHttpOpenRequest(c.0, w("GET").as_ptr(), w(&format!("/{duong}")).as_ptr(), null(), null(), null(), WINHTTP_FLAG_SECURE)); if r.0.is_null() { return Err(LoiTai { buoc: "tạo yêu cầu", ma: ma_loi() }); }
+        if WinHttpSendRequest(r.0, null(), 0, null(), 0, 0, 0) == 0 { return Err(LoiTai { buoc: "gửi yêu cầu", ma: ma_loi() }); }
+        if WinHttpReceiveResponse(r.0, null_mut()) == 0 { return Err(LoiTai { buoc: "nhận phản hồi", ma: ma_loi() }); }
         let hoi = |k: u32| { let (mut v, mut n) = (0u32, 4u32); (WinHttpQueryHeaders(r.0, k | WINHTTP_QUERY_FLAG_NUMBER, null(), &mut v as *mut _ as _, &mut n, null_mut()) != 0).then_some(v) };
         let ma = hoi(WINHTTP_QUERY_STATUS_CODE);
         if matches!(ma, Some(301 | 302 | 303 | 307 | 308)) {
@@ -56,30 +59,32 @@ fn tai_lan(may: &str, duong: &str, tien: &impl Fn(usize, usize)) -> Result<Resul
             if n > 0 { b = vec![0u16; n as usize / 2 + 1]; if WinHttpQueryHeaders(r.0, WINHTTP_QUERY_LOCATION, null(), b.as_mut_ptr() as _, &mut n, null_mut()) == 0 { b.clear(); } }
             return Ok(Err(String::from_utf16_lossy(&b).trim_end_matches('\0').to_string()));
         }
-        if ma != Some(200) { return Err(()); }
+        if ma != Some(200) { return Err(LoiTai { buoc: "mã HTTP", ma: ma.unwrap_or(0) }); }
         let tong = hoi(WINHTTP_QUERY_CONTENT_LENGTH).unwrap_or(0) as usize; let (mut o, mut b) = (vec![], vec![0u8; 65536]);
         loop {
-            let mut n = 0; if WinHttpReadData(r.0, b.as_mut_ptr() as _, b.len() as u32, &mut n) == 0 { return Err(()); }
+            let mut n = 0; if WinHttpReadData(r.0, b.as_mut_ptr() as _, b.len() as u32, &mut n) == 0 { return Err(LoiTai { buoc: "đọc dữ liệu", ma: ma_loi() }); }
             if n == 0 { break; }
-            o.extend(&b[..n as usize]); if o.len() > TOI_DA { return Err(()); }
+            o.extend(&b[..n as usize]); if o.len() > TOI_DA { return Err(LoiTai { buoc: "quá dung lượng", ma: 0 }); }
             tien(o.len(), tong);
         }
-        if tong > 0 && o.len() != tong { return Err(()); }
+        if tong > 0 && o.len() != tong { return Err(LoiTai { buoc: "thiếu dữ liệu", ma: 0 }); }
         Ok(Ok(o))
     }
 }
 /// Tai mot dia chi https thuoc allowlist; tien(da tai, tong) de bao tien do. Tu xu ly redirect de kiem tra allowlist tung buoc
 fn tai(url: &str, tien: impl Fn(usize, usize)) -> Result<Vec<u8>, String> {
-    let loi = || { crate::nhatky::ghi(&format!("tải {}: mã {}", url.split('/').nth(2).unwrap_or(""), unsafe { windows_sys::Win32::Foundation::GetLastError() })); "Không tải được. Hãy kiểm tra mạng rồi thử lại.".to_string() };
+    let may = url.split('/').nth(2).unwrap_or("");
+    let loi = |buoc: &str, ma: u32| { crate::nhatky::ghi(&format!("tải {may}: lỗi {buoc} (mã {ma})")); "Không tải được. Hãy kiểm tra mạng rồi thử lại.".to_string() };
     let mut dia = url.to_string();
     for _ in 0..6 {
-        let (may, duong) = tach(&dia).ok_or_else(loi)?;
-        match tai_lan(may, duong, &tien).map_err(|_| loi())? {
-            Ok(b) => return Ok(b),
-            Err(loc) => { if loc.is_empty() { return Err(loi()); } dia = dia_chi_tiep(&dia, &loc).ok_or_else(loi)?; }
+        let (may, duong) = tach(&dia).ok_or_else(|| loi("địa chỉ", 0))?;
+        match tai_lan(may, duong, &tien) {
+            Ok(Ok(b)) => return Ok(b),
+            Ok(Err(loc)) => { if loc.is_empty() { return Err(loi("chuyển hướng", 0)); } dia = dia_chi_tiep(&dia, &loc).ok_or_else(|| loi("chuyển hướng", 0))?; }
+            Err(e) => return Err(loi(e.buoc, e.ma)),
         }
     }
-    Err(loi())
+    Err(loi("quá số lần chuyển hướng", 0))
 }
 static MD_LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[([^\]]*)\]\([^)]*\)").unwrap());
 /// Bo dau markdown, ky tu dieu khien; dai qua thi cat
@@ -213,4 +218,13 @@ mod thu {
         let cu = doc_chu("7\n2099.1.2\n2099.1.2\n"); assert_eq!((cu.luc, cu.ban.as_str(), cu.nhac.as_str(), cu.cach), (7, "2099.1.2", "2099.1.2", 0));
     }
     #[test] #[ignore] fn that() { let m = doc(&String::from_utf8_lossy(&tai(API, |_, _| {}).unwrap()), "2026.12.3", true).unwrap(); println!("{m:#?}"); let f = lay(&m, |_, _| {}).unwrap(); println!("{} {}", f.display(), fs::metadata(&f).unwrap().len()); let sai = Moi { ma: "0".repeat(64), ..m }; println!("{:?}", lay(&sai, |_, _| {})); }
+    /// N4: tải thật bản mới nhất, xác minh chữ ký; sửa 1 byte hoặc sai phiên bản thì phải từ chối. Chạy tay trước phát hành: cargo test -- --ignored
+    #[test] #[ignore] fn tai_va_xac_minh_that() {
+        let ds = String::from_utf8_lossy(&tai(API, |_, _| {}).unwrap()).into_owned(); let m = doc(&ds, "1.0", true).unwrap();
+        let f = lay(&m, |_, _| {}).unwrap(); let b = fs::read(&f).unwrap(); assert!(b.len() > 100_000 && b.starts_with(b"MZ"));
+        let ky = String::from_utf8_lossy(&tai(&m.ky, |_, _| {}).unwrap()).into_owned(); let k = chuky::khoa(); assert!(nhan(&k, &m, &b, &ky).is_ok());
+        let mut hong = b.clone(); *hong.last_mut().unwrap() ^= 1; assert!(nhan(&k, &m, &hong, &ky).is_err(), "sửa 1 byte .exe phải từ chối");
+        let mut ky_hong = ky.clone(); ky_hong.replace_range(0..1, if ky.starts_with('0') { "1" } else { "0" }); assert!(nhan(&k, &m, &b, &ky_hong).is_err(), "sửa 1 byte .ky phải từ chối");
+        assert!(nhan(&k, &Moi { ban: "2099.9.9".into(), ..m.clone() }, &b, &ky).is_err(), "sai phiên bản phải từ chối");
+    }
 }

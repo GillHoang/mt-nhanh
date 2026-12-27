@@ -87,3 +87,55 @@ pub fn tao(ra: &Path, exe: &Path) -> Result<(), crate::loi::Loi> {
     for (t, b) in phan { z.start_file(t, zip::write::SimpleFileOptions::default()).map_err(e)?; z.write_all(&b).map_err(|e| e.to_string())? }
     std::fs::write(ra, z.finish().map_err(e)?.into_inner()).map_err(|e| if matches!(e.raw_os_error(), Some(32 | 33)) { crate::loi::Loi::moi(crate::loi::Ma::DangMo, "Word đang mở. Hãy đóng hết Word rồi thử lại.\n\nNếu không thấy cửa sổ Word nào thì có Word chạy ngầm: hãy khởi động lại máy rồi cài lại.") } else { format!("không ghi được {}: {e}", ra.display()).into() })
 }
+
+#[cfg(test)]
+mod thu {
+    use super::*;
+    use std::io::Read;
+    /// Giai nen MS-OVBA 2.4.1 de kiem tra nguoc
+    fn giai_nen(d: &[u8]) -> Vec<u8> {
+        assert_eq!(d[0], 1); let mut o = vec![]; let mut p = 1;
+        while p < d.len() {
+            let h = u16::from_le_bytes([d[p], d[p + 1]]); assert_eq!(h & 0x7000, 0x3000); let n = (h & 0x0fff) as usize + 3;
+            let c = &d[p + 2..p + n]; p += n; let (mut q, mut chunk) = (0, vec![]);
+            while q < c.len() {
+                let flag = c[q]; q += 1;
+                for bit in 0..8 {
+                    if q >= c.len() { break; }
+                    if flag & (1 << bit) == 0 { chunk.push(c[q]); q += 1; }
+                    else {
+                        let tok = u16::from_le_bytes([c[q], c[q + 1]]); q += 2;
+                        let sb = (4..12).find(|&b| (1usize << b) >= chunk.len()).unwrap_or(12).max(4);
+                        let xa = ((tok >> (16 - sb)) as usize) + 1; let dai = ((tok & ((1u16 << (16 - sb)) - 1)) as usize) + 3;
+                        for _ in 0..dai { let x = chunk[chunk.len() - xa]; chunk.push(x); }
+                    }
+                }
+            }
+            o.extend(chunk);
+        }
+        o
+    }
+    #[test] fn nen_va_giai_nen() {
+        let mau = |n: usize| -> Vec<u8> { let (mut v, mut x) = (vec![], 0x12345678u32); while v.len() < n { x = x.wrapping_mul(1664525).wrapping_add(1013904223); let c = b'a' + ((x >> 24) as u8 % 26); v.extend(std::iter::repeat_n(c, 3)); v.extend(b"abc"); } v.truncate(n); v };
+        for n in [0, 1, 2, 10, 100, 4095, 4096, 4097, 9000] { let d = mau(n); assert_eq!(giai_nen(&nen(&d)), d, "n={n}"); }
+        assert_eq!(giai_nen(&nen(&vec![b'a'; 10000])), vec![b'a'; 10000]);
+    }
+    #[test] fn ma_va_du_an() {
+        let a = ma("{id}", &[0; 4]); let b = ma("{id}", &[0]); assert_ne!(a, b); assert_eq!(a, ma("{id}", &[0; 4])); assert!(a.len().is_multiple_of(2) && a.chars().all(|c| c.is_ascii_hexdigit()));
+        let exe = r"C:\Program Files\TDE Tools\MT-Nhanh.exe"; let vba = du_an(exe).unwrap();
+        let mut cf = cfb::CompoundFile::open(Cursor::new(&vba)).unwrap();
+        let mut z = vec![]; cf.open_stream("/VBA/MTNhanh").unwrap().read_to_end(&mut z).unwrap();
+        let src = String::from_utf8(giai_nen(&z)).unwrap();
+        assert!(src.starts_with("Option Explicit\r\n")); assert!(src.contains("MTNhanh_Bam")); assert!(src.contains(exe), "EXE() phải được điền đường dẫn");
+        let mut p = String::new(); cf.open_stream("/PROJECT").unwrap().read_to_string(&mut p).unwrap(); assert!(p.contains("Module=MTNhanh") && p.contains("ID="));
+    }
+    #[test] fn tao_va_giong_nut() {
+        let g = std::env::temp_dir().join(format!("mtn_nut_{}", std::process::id())); let _ = std::fs::remove_dir_all(&g); std::fs::create_dir_all(&g).unwrap();
+        let exe = g.join("MT-Nhanh.exe"); let ra = g.join("nut.dotm"); tao(&ra, &exe).unwrap();
+        assert!(giong(&ra, &exe)); assert!(!giong(&ra, &g.join("khac.exe")));
+        let mut z = zip::ZipArchive::new(Cursor::new(std::fs::read(&ra).unwrap())).unwrap();
+        for t in ["word/vbaProject.bin", "customUI/customUI14.xml", "customUI/logo.png", "[Content_Types].xml"] { assert!(z.by_name(t).is_ok(), "{t}"); }
+        let mut s = String::new(); z.by_name("customUI/customUI14.xml").unwrap().read_to_string(&mut s).unwrap(); assert!(s.contains("MTNhanh_Nap") && s.contains("MTNhanh_Bam") && s.contains("mtn "));
+        std::fs::remove_dir_all(&g).unwrap();
+    }
+}

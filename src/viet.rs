@@ -198,4 +198,13 @@ mod thu {
         }
         for t in ["viet2", "viet2i", "viet3", "viet3i"] { unsafe { RemoveFontResourceW(w(&format!(r"{}\khuon\{t}.ttf", env!("CARGO_MANIFEST_DIR"))).as_ptr()); } }
     }
+    /// N2: WMF dùng font Việt riêng phải được đổi sang Palatino Linotype và bảng mã 1258 khi xuất ảnh
+    #[test] fn sua_anh_doi_font_rieng() {
+        let mut font = vec![0u8; 18]; font[8] = 144; font[9] = 1; font.extend(b"MTNhanhViet"); font.push(0); font.resize(50, 0);
+        let b = crate::bangviet::BANG.iter().find(|x| x.0 == 'ư' && x.1 == 0).unwrap();
+        let wmf = crate::lo::dung_wmf(&[crate::lo::Net::Chu { font, c: b.2, x: 100, y: 200, dx: 100 }], (0, 0, 500, 300), &[0, 1, 2]);
+        assert!(con_font(&wmf)); let ra = sua_anh(wmf.clone()); assert_ne!(ra, wmf);
+        assert!(ra.windows(b"Palatino Linotype".len()).any(|x| x == b"Palatino Linotype"));
+        assert!(!con_font(&ra));
+    }
 }

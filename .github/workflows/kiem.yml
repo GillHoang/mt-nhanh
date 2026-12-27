@@ -21,6 +21,11 @@ jobs:
           persist-credentials: false
       # cung phien ban voi rust-toolchain.toml
       - run: rustup toolchain install 1.100.1 --profile minimal --component clippy
+      # tái sinh font/bảng Việt từ script Python trong repo, phải khớp blob đã commit (N2)
+      - run: pip install --disable-pip-version-check "fonttools==4.69.1" "matplotlib==3.11.2" "pillow==13.0.0"
+      - run: python khuon/tao-font-viet.py
+      - run: python khuon/tao-font-mong.py
+      - run: git diff --exit-code -- src/bangviet.rs khuon/viet-OFL.txt khuon/viet0.ttf khuon/viet1.ttf khuon/viet2.ttf khuon/viet2i.ttf khuon/viet3.ttf khuon/viet3i.ttf
       # may trong chua co font tieng Viet, thieu thi test go chu Viet hong
       - run: cargo run --locked -- --cai-font
       - run: cargo test --locked
@@ -35,3 +40,9 @@ jobs:
           persist-credentials: false
       - run: cargo install cargo-audit --locked --version 0.23.0
       - run: cargo audit | tee cargo-audit.log
+      # ghim SHA day du: actions/upload-artifact v4.6.2
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: cargo-audit-log
+          path: cargo-audit.log

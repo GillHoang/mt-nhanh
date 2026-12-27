@@ -184,7 +184,7 @@ fn gom_chu(v: &[Net], k: usize, font: &[u8], x: i32, y: &i32) -> (Vec<u8>, Vec<u
     while let Some(Net::Chu { font: f2, c, x: x2, y: y2, dx: d }) = v.get(e) { if f2 != font || y2 != y || *x2 != cp { break; } s.push(*c); dx.extend(i16b(*d)); cp += d; e += 1 }
     (s, dx, cp, e)
 }
-fn dung_wmf(v: &[Net], (x0, y0, w, h): (i32, i32, i32, i32), mtef: &[u8]) -> Vec<u8> {
+pub(crate) fn dung_wmf(v: &[Net], (x0, y0, w, h): (i32, i32, i32, i32), mtef: &[u8]) -> Vec<u8> {
     let mut r: Vec<Vec<u8>> = vec![]; let i = |x: i32| (x as i16).to_le_bytes();
     ghi_wmf(&mut r, 0x20b, &[i(0), i(0)].concat()); ghi_wmf(&mut r, 0x20c, &[i(h), i(w)].concat());
     ghi_wmf(&mut r, 0x102, &[1, 0]); ghi_wmf(&mut r, 0x12e, &[0x19, 0]); ghi_wmf(&mut r, 0x209, &[0; 4]);
@@ -328,5 +328,24 @@ mod thu {
         assert!(het(&m, 0).is_none());
         let mut n = vec![]; for _ in 0..50 { n.extend([1, 0]); } n.extend(std::iter::repeat(0).take(51));
         assert!(het(&n, 0).is_some());
+    }
+    /// N2: WMF dung ra phai doc lai duoc, so anh va giong anh hoat dong dung
+    #[test] fn wmf_di_ve() {
+        let font = |ten: &str| { let mut f = vec![0u8; 18]; f[8] = 144; f[9] = 1; f.extend(ten.as_bytes()); f.push(0); f.resize(50, 0); f };
+        let v = vec![
+            Net::Chu { font: font("Euclid"), c: b'x', x: 100, y: 200, dx: 100 },
+            Net::Chu { font: font("Euclid"), c: b'y', x: 200, y: 200, dx: 90 },
+            Net::Vach { but: vec![5, 0, 0, 0, 0, 0], a: (0, 0), b: (300, 100) },
+            Net::Da { but: vec![5, 0, 0, 0, 0, 0], co: vec![0, 0, 0, 0], p: vec![(10, 10), (20, 20), (30, 15)] },
+        ];
+        let wmf = dung_wmf(&v, (0, 0, 500, 300), &[1, 2, 3]); let n = doc_wmf(&wmf).unwrap(); assert_eq!(n.len(), 4);
+        match &n[0] { Net::Chu { font: f, c, x, y, dx } => { assert_eq!(f, &font("Euclid")); assert_eq!((*c, *x, *y, *dx), (b'x', 100, 200, 100)); } _ => panic!("phải là chữ") }
+        match &n[2] { Net::Vach { a, b, .. } => assert_eq!((*a, *b), ((0, 0), (300, 100))), _ => panic!("phải là vạch") }
+        let anh = |w: Vec<u8>, d: [i32; 3]| Anh { wmf: w, mtef: vec![1], dims: d };
+        assert!(giong(&anh(wmf.clone(), [500, 300, 0]), &anh(wmf.clone(), [500, 300, 0])));
+        let mut n2 = n.clone(); if let Net::Chu { x, .. } = &mut n2[0] { *x += 100; }
+        let wmf2 = dung_wmf(&n2, (0, 0, 500, 300), &[1, 2, 3]);
+        assert!(!giong(&anh(wmf.clone(), [500, 300, 0]), &anh(wmf2, [500, 300, 0])));
+        assert!(doc_wmf(&wmf[..20]).is_none());
     }
 }

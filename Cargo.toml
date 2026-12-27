@@ -1,6 +1,6 @@
 [package]
 name = "mt-nhanh"
-version = "2026.12.28"
+version = "2026.12.29"
 authors = ["GillHoang (Hoàng Hải Anh)"]
 edition = "2021"
 rust-version = "1.100"

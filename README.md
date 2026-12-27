@@ -67,6 +67,8 @@ Font `khuon/viet0.ttf`, `khuon/viet1.ttf` dựng từ STIX Fonts, theo SIL Open 
 
 Font giao diện `khuon/ui.ttf`, `khuon/ui-dam.ttf` rút gọn từ Montserrat, theo SIL Open Font License 1.1: [khuon/ui-OFL.txt](khuon/ui-OFL.txt).
 
-Các file mẫu `khuon/form*.docx` (logo, băng tên, khung) là của Hệ Thống Giáo Dục Tâm Đức, không thuộc GPL-3.0. Muốn dùng form riêng thì thay các file này (tách từ file Word mẫu bằng `khuon/tao-form.py`) rồi biên dịch lại.
+Font gõ thẳng trong MathType `khuon/viet2.ttf`, `khuon/viet2i.ttf`, `khuon/viet3.ttf`, `khuon/viet3i.ttf` dựng từ cmr10, cmti10 (BaKoMa Fonts Licence) và STIX: [khuon/mong-LICENSE.txt](khuon/mong-LICENSE.txt).
+
+Các file mẫu `khuon/form*.docx` (logo, băng tên, khung) và logo, biểu tượng `khuon/logo.png`, `khuon/nut.png`, `khuon/app.ico` là của Hệ Thống Giáo Dục Tâm Đức, không thuộc GPL-3.0. Muốn dùng form riêng thì thay các file này (tách từ file Word mẫu bằng `khuon/tao-form.py`) rồi biên dịch lại.
 
 MathType là nhãn hiệu của Wiris / Design Science; Word là nhãn hiệu của Microsoft. Dự án này không liên kết với các hãng trên.

@@ -37,10 +37,12 @@ unsafe fn khoi(b: &[u8]) -> HANDLE { let g = GlobalAlloc(GMEM_MOVEABLE, b.len().
 fn bo_qua(f: u32, ten: &str) -> bool { matches!(f, 2 | 3 | 9 | 0x80..=0x8e | 0x200..=0x3ff) || ["DataObject", "Ole Private Data", "Embed Source", "Embedded Object", "Link Source", "Link Source Descriptor", "Object Descriptor", "ObjectLink", "OwnerLink", "Hyperlink"].contains(&ten) }
 /// Dinh dang anh (khong phai chu): anh lon khong cat vao RAM moi lan doi cua so
 fn anh(f: u32, ten: &str) -> bool { matches!(f, 8 | 14 | 17) || ["PNG", "JFIF", "JPEG", "GIF", "image/"].iter().any(|k| ten.eq_ignore_ascii_case(k) || ten.starts_with(k)) }
-/// Qua co nay thi chi bo rieng dinh dang do (thuong la anh tho), chu va cac dinh dang nho van giu
-const TOI_DA: usize = if cfg!(test) { 1 << 20 } else { 32 << 20 };
-/// Anh lon hon muc nay thi bo, khong giu ban sao trong RAM
-const ANH_LON: usize = if cfg!(test) { 1 << 20 } else { 4 << 20 };
+/// Tong clipboard giu lai toi da (anh + chu): qua co nay thi bo dinh dang lon, khong giu ban sao trong RAM
+const TOI_DA: usize = if cfg!(test) { 1 << 20 } else { 64 << 20 };
+/// Mot dinh dang anh lon hon muc nay thi bo (anh 4K DIB ~32 MB van giu)
+const ANH_LON: usize = if cfg!(test) { 1 << 20 } else { 32 << 20 };
+/// Co giu dinh dang (f, ten, kich thuoc n) khi da giu tong byte khong
+fn duoc_giu(f: u32, ten: &str, n: usize, tong: usize) -> bool { !(anh(f, ten) && n > ANH_LON) && tong + n <= TOI_DA }
 /// Cat clipboard cua nguoi dung. false: chuong trinh khac dang mo, chua cat duoc
 unsafe fn cat(h: HWND) -> bool {
     if DA_THAY.load(SeqCst) && GetClipboardOwner() == h { return true; }        // lan truoc chua tra duoc: LUU van la do cua nguoi dung
@@ -51,7 +53,7 @@ unsafe fn cat(h: HWND) -> bool {
         if !bo_qua(f, &ten) {
             let g = GetClipboardData(f);
             if f == CF_EMF { let e = if g.is_null() { null_mut() } else { CopyEnhMetaFileW(g as _, null()) }; if !e.is_null() { o.push((f, Giu::Emf(e as isize))) } }
-            else if !g.is_null() { let n = GlobalSize(g); let p = if (anh(f, &ten) && n > ANH_LON) || tong + n > TOI_DA { null_mut() } else { GlobalLock(g) as *const u8 as *mut u8 }; if !p.is_null() { tong += n; o.push((f, Giu::Khoi(std::slice::from_raw_parts(p, n).to_vec()))); GlobalUnlock(g); } }
+            else if !g.is_null() { let n = GlobalSize(g); let p = if !duoc_giu(f, &ten, n, tong) { null_mut() } else { GlobalLock(g) as *const u8 as *mut u8 }; if !p.is_null() { tong += n; o.push((f, Giu::Khoi(std::slice::from_raw_parts(p, n).to_vec()))); GlobalUnlock(g); } }
         }
         f = EnumClipboardFormats(f);
     }
@@ -259,6 +261,10 @@ mod thu {
         for c in "ag1+ ?".chars() { assert_eq!(can_dan(c as u32), None) }
         assert!(bo_qua(2, "") && bo_qua(0xc009, "DataObject") && !bo_qua(13, "") && !bo_qua(0xc100, "PNG"));
         assert!(anh(8, "") && anh(0xc100, "PNG") && anh(0xc101, "JFIF") && !anh(13, ""));
+        // N1: anh > ANH_LON bi bo, anh vua duoc giu; tong qua TOI_DA bi bo; chu nho van giu
+        assert!(duoc_giu(8, "", ANH_LON, 0) && !duoc_giu(8, "", ANH_LON + 1, 0));
+        assert!(duoc_giu(0xc100, "PNG", ANH_LON, 0) && !duoc_giu(0xc100, "PNG", ANH_LON + 1, 0));
+        assert!(duoc_giu(13, "", 1, TOI_DA - 1) && !duoc_giu(13, "", 1, TOI_DA));
     }
     /// Moi phien cua so co clipboard rieng: chay trong phien rieng thi khong dung toi clipboard, cua so cua nguoi dang ngoi may
     /// Hai phien tao cung luc la mot (Windows dat ten theo lan dang nhap) nen phai chay lan luot
