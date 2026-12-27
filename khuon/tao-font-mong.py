@@ -38,16 +38,16 @@ def ve_d(gs,fo,xien,c):
     if hoa: a,b=vach(fo,g,700)[0]; ch.append(thanh(a-190,b+330,672,735,xien))
     else: a,b=vach(fo,g,1170)[-1]; ch.append(thanh(a-330,b+150,1140,1200,xien))
     return ch,rong
-def them_moc(gs,xs,xc,fo,xien,g,hoa,cao):
+def them_moc(xs,xc,fo,xien,g,hoa,cao):
     if g in 'uU': y=cao-95
     elif g=='o': y=cao-185
     else: y=cao-215
     ph=vach(fo,g,y)[-1][1]; h=ghi(xs,xc[0x31b]); q=hop(h); s=2.35 if hoa else 2.05
     return doi(h,(s,0,s*xien,s,ph-38-s*q[0]-s*xien*q[1],y-20-s*q[1])),(95 if g in 'oO' else 45)+(35 if hoa else 0)
-def dat_cham(gs,xien,NG,g,cao,b):
+def dat_cham(gs,xien,ng,g,cao,b):
     r=ghi(gs,'period'); q=hop(r); s=.8
     if g!='y': cx=(b[0]+b[2])/2
-    else: cx=(b[0]+b[2])/2+(400 if NG else 260)
+    else: cx=(b[0]+b[2])/2+(400 if ng else 260)
     return doi(r,(s,0,0,s,cx-s*(q[0]+q[2])/2-xien*(cao/2+200),-160-s*q[3]))
 def dat_tone(gs,xs,xc,xien,cao,g,n,tone,mu,giua,m):
     if tone=='\u0309':
@@ -62,17 +62,17 @@ def dat_tone(gs,xs,xc,xien,cao,g,n,tone,mu,giua,m):
         y=m[3]+(-105 if lech else 45); cx=giua+lech+xien*(y+s*(q[3]-q[1])/2-(m[1]+m[3])/2)
         r=doi(r,(s,0,0,s,cx-s*(q[0]+q[2])/2,y-s*q[1]))
     return r
-def ve(gs,xs,xc,fo,NG,xien,c):
+def ve(gs,xs,xc,fo,ng,xien,c):
     d=U.normalize('NFD',c); g=d[0]; hoa=g.isupper(); p=set(d[1:]); tone=next((x for x in d[1:] if x in DAU),None)
     if c in 'đĐ': return ve_d(gs,fo,xien,c)
     n='dotlessi' if g=='i' and tone and tone!='\u0323' else g
     ch=[ghi(gs,n)]; rong=gs[n].width; cao=1399 if hoa else XH; b=hop(ch[0]); giua=None; mu=None; m=None
     if '\u031b' in p:       # moc: noi vao vai phai cua chu
-        h,rong_them=them_moc(gs,xs,xc,fo,xien,g,hoa,cao); ch.append(h); rong+=rong_them
+        h,rong_them=them_moc(xs,xc,fo,xien,g,hoa,cao); ch.append(h); rong+=rong_them
     if '\u0302' in p or '\u0306' in p:
         mu='\u0302' if '\u0302' in p else '\u0306'
         ch.append(dat_dau(gs,g,mu,xien,cao)); m=hop(ch[-1]); giua=(m[0]+m[2])/2
-    if tone=='\u0323': ch.append(dat_cham(gs,xien,NG,g,cao,b))
+    if tone=='\u0323': ch.append(dat_cham(gs,xien,ng,g,cao,b))
     elif tone: ch.append(dat_tone(gs,xs,xc,xien,cao,g,n,tone,mu,giua,m))
     return ch,rong
 for NG,file,xien in ((0,'cmr10',0),(1,'cmti10',.25)):

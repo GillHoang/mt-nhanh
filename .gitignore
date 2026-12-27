@@ -3,3 +3,5 @@
 /ket-qua-thu
 ~$*
 *.ky
+
+__pycache__/

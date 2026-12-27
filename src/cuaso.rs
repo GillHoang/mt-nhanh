@@ -145,21 +145,36 @@ unsafe fn ve_dong(h: HWND, k: &NMCUSTOMDRAW) {
     let cau = if bat && !ng.is_empty() { format!("{cau}  ·  Nguồn: {ng}") } else { cau }; chu(k.hdc, F::Nho, &cau, &RECT { left: x, top: y + px(33), right: phai - px(12), bottom: y + px(53) }, mau(c), DT_LEFT);
     if !cuoi && !mo && CT_DONG.load(SeqCst) != i as isize + 1 { let q = RECT { left: r.left + px(14), top: day - 1, right: r.right - px(14), bottom: day }; let s = CreateSolidBrush(mau(M::Ke)); FillRect(k.hdc, &q, s); DeleteObject(s); }
 }
-/// Ve nut va cong tac. Ve vao anh tam roi chep mot lan cho khoi nhay
-unsafe fn ve_nut(h: HWND, k: &NMCUSTOMDRAW) {
-    let i = k.hdr.idFrom; let o = k.hdr.hwndFrom; let mut r: RECT = std::mem::zeroed(); GetClientRect(o, &mut r); let (rong, cao) = (r.right, r.bottom); if rong <= 0 || cao <= 0 { return; } let dc = CreateCompatibleDC(k.hdc); let anh = CreateCompatibleBitmap(k.hdc, rong, cao); let cu = SelectObject(dc, anh);
-    let co = |x: u32| k.uItemState & x != 0; let (tat, nong, an) = (IsWindowEnabled(o) == 0, co(CDIS_HOT), co(CDIS_SELECTED)); let khung = co(CDIS_FOCUS) && SendMessageW(o, WM_QUERYUISTATE, 0, 0) as u32 & UISF_HIDEFOCUS == 0; let trong = giu(&DS).is_empty(); let t = doc_o(h, i);
-    let the = matches!(i, CN | TH | FM | NC | M1..=M3) || i == THEM && trong; FillRect(dc, &r, ve::choi(if the { M::The } else { M::Nen })); { let g = But::moi(dc); let dam = |c| if tat { c } else { ve::tron_mau(c, mau(M::Chu), if an { 16 } else if nong { 7 } else { 0 }) };
-    if matches!(i, FM | NC) {
-        let bat = SendMessageW(o, BM_GETCHECK, 0, 0) == 1; if khung { g.vien(&r, px(14), mau(M::Chinh), px(2)) } let (sw, sh) = (px(46), px(26)); let s = RECT { left: rong - px(12) - sw, top: (cao - sh) / 2, right: rong - px(12), bottom: (cao - sh) / 2 + sh }; g.cong_tac(&s, bat, !tat);
-        let hai = cao >= px(50); let q = |a: i32, b: i32| RECT { left: px(12), top: a, right: s.left - px(12), bottom: b }; chu(dc, F::Ten, &t, &if hai { q(px(8), px(30)) } else { q(0, cao) }, mau(if tat { M::Phu } else { M::Chu }), DT_LEFT);
+struct NutVe<'a> { i: usize, o: HWND, r: RECT, rong: i32, cao: i32, t: String, tat: bool, nong: bool, an: bool, khung: bool, trong: bool, g: &'a But, dc: HDC }
+impl NutVe<'_> {
+    fn dam(&self, c: COLORREF) -> COLORREF { if self.tat { c } else { ve::tron_mau(c, mau(M::Chu), if self.an { 16 } else if self.nong { 7 } else { 0 }) } }
+    fn the(&self) -> bool { matches!(self.i, CN | TH | FM | NC | M1..=M3) || self.i == THEM && self.trong }
+    unsafe fn ve_chon(&self) {
+        let (i, o, r, rong, cao, g, dc, t) = (self.i, self.o, &self.r, self.rong, self.cao, self.g, self.dc, self.t.as_str());
+        let bat = SendMessageW(o, BM_GETCHECK, 0, 0) == 1; if self.khung { g.vien(r, px(14), mau(M::Chinh), px(2)) }
+        let (sw, sh) = (px(46), px(26)); let s = RECT { left: rong - px(12) - sw, top: (cao - sh) / 2, right: rong - px(12), bottom: (cao - sh) / 2 + sh }; g.cong_tac(&s, bat, !self.tat);
+        let hai = cao >= px(50); let q = |a: i32, b: i32| RECT { left: px(12), top: a, right: s.left - px(12), bottom: b };
+        chu(dc, F::Ten, t, &if hai { q(px(8), px(30)) } else { q(0, cao) }, mau(if self.tat { M::Phu } else { M::Chu }), DT_LEFT);
         if hai { chu(dc, F::Nho, if i == FM { "Đọc thẻ [TN], [DS], [TLN], [TL] sau chữ \"Câu 1:\"" } else { "Ghi tên đề vào đầu mỗi câu của các file bạn tích" }, &q(px(30), px(50)), mau(M::Phu), DT_LEFT) }
         if i == FM { let q = RECT { left: px(12), top: cao - 1, right: rong - px(12), bottom: cao }; let s = CreateSolidBrush(mau(M::Ke)); FillRect(dc, &q, s); DeleteObject(s); }
-    } else {
-        let chinh = i == SUA && !CHAY.load(SeqCst) || i == THEM && trong || matches!(i, M1..=M3) && SendMessageW(o, BM_GETCHECK, 0, 0) == 1; let (nen, c) = if tat { (mau(M::Ke), mau(M::Phu)) } else if chinh { (mau(M::Chinh), mau(M::TrenChinh)) } else { (mau(if the { M::Nen } else { M::The }), mau(match i { SUA => M::Loi, CN => M::Chinh, _ => M::Chu })) };
-        g.the(&r, cao / 2, dam(nen)); if khung { let l = px(3); g.vien(&if chinh { RECT { left: l, top: l, right: rong - l, bottom: cao - l } } else { r }, cao / 2, mau(if chinh { M::TrenChinh } else { M::Chinh }), px(2)) }
-        if i == BA { for d in [-6, 0, 6] { let k = px(4); let (x, y) = ((rong - k) / 2, cao / 2 + px(d) - k / 2); g.the(&RECT { left: x, top: y, right: x + k, bottom: y + k }, k, c) } } else { chu(dc, if i == SUA { F::Lon } else { F::Nut }, &t, &r, c, DT_CENTER) }
-    } }
+    }
+    unsafe fn ve_thuong(&self) {
+        let (i, o, r, rong, cao, g, dc, t) = (self.i, self.o, &self.r, self.rong, self.cao, self.g, self.dc, self.t.as_str());
+        let chinh = i == SUA && !CHAY.load(SeqCst) || i == THEM && self.trong || matches!(i, M1..=M3) && SendMessageW(o, BM_GETCHECK, 0, 0) == 1;
+        let (nen, c) = if self.tat { (mau(M::Ke), mau(M::Phu)) } else if chinh { (mau(M::Chinh), mau(M::TrenChinh)) } else { (mau(if self.the() { M::Nen } else { M::The }), mau(match i { SUA => M::Loi, CN => M::Chinh, _ => M::Chu })) };
+        g.the(r, cao / 2, self.dam(nen)); if self.khung { let l = px(3); g.vien(&if chinh { RECT { left: l, top: l, right: rong - l, bottom: cao - l } } else { *r }, cao / 2, mau(if chinh { M::TrenChinh } else { M::Chinh }), px(2)) }
+        if i == BA { for d in [-6, 0, 6] { let k = px(4); let (x, y) = ((rong - k) / 2, cao / 2 + px(d) - k / 2); g.the(&RECT { left: x, top: y, right: x + k, bottom: y + k }, k, c) } } else { chu(dc, if i == SUA { F::Lon } else { F::Nut }, t, r, c, DT_CENTER) }
+    }
+}
+/// Ve nut va cong tac. Ve vao anh tam roi chep mot lan cho khoi nhay
+unsafe fn ve_nut(h: HWND, k: &NMCUSTOMDRAW) {
+    let i = k.hdr.idFrom; let o = k.hdr.hwndFrom; let mut r: RECT = std::mem::zeroed(); GetClientRect(o, &mut r); let (rong, cao) = (r.right, r.bottom); if rong <= 0 || cao <= 0 { return; }
+    let dc = CreateCompatibleDC(k.hdc); let anh = CreateCompatibleBitmap(k.hdc, rong, cao); let cu = SelectObject(dc, anh);
+    let co = |x: u32| k.uItemState & x != 0; let (tat, nong, an) = (IsWindowEnabled(o) == 0, co(CDIS_HOT), co(CDIS_SELECTED)); let khung = co(CDIS_FOCUS) && SendMessageW(o, WM_QUERYUISTATE, 0, 0) as u32 & UISF_HIDEFOCUS == 0; let trong = giu(&DS).is_empty(); let t = doc_o(h, i);
+    let g = But::moi(dc); let n = NutVe { i, o, r, rong, cao, t, tat, nong, an, khung, trong, g: &g, dc };
+    FillRect(dc, &r, ve::choi(if n.the() { M::The } else { M::Nen }));
+    if matches!(i, FM | NC) { n.ve_chon(); } else { n.ve_thuong(); }
+    drop(n); drop(g);
     BitBlt(k.hdc, 0, 0, rong, cao, dc, 0, 0, SRCCOPY); SelectObject(dc, cu); DeleteObject(anh); DeleteDC(dc);
 }
 /// Nen cua so: cac the trang bo goc va o go nguon
@@ -394,6 +409,31 @@ unsafe fn tha_file(h: HWND, a: WPARAM) {
     }
     DragFinish(d); them(h, v);
 }
+unsafe fn list_item_changed(h: HWND, b: LPARAM) -> LRESULT {
+    let k = &*(b as *const NMLISTVIEW);
+    if !DANG_VE.load(SeqCst) && k.uChanged & LVIF_STATE != 0 && (k.uNewState ^ k.uOldState) & LVIS_STATEIMAGEMASK != 0 {
+        if let Some(m) = giu(&DS).get_mut(k.iItem as usize) { m.tich = (k.uNewState & LVIS_STATEIMAGEMASK) >> 12 == 2 }
+        PostMessageW(h, M_VE, 0, 0);
+    }
+    if k.uChanged & LVIF_STATE != 0 && (k.uNewState ^ k.uOldState) & LVIS_SELECTED != 0 { PostMessageW(h, M_VE, 0, 0); }
+    0
+}
+unsafe fn list_dblclick(h: HWND, n: &NMHDR, b: LPARAM) -> LRESULT {
+    let k = &*(b as *const NMITEMACTIVATE);
+    let Ok(i) = usize::try_from(k.iItem) else { return 0 };
+    let r = o_dong(n.hwndFrom, i);
+    if vung(ve::dv(k.ptAction.x - r.left), ve::dv(r.right - r.left), NGUON_BAT.load(SeqCst)) == Vung::Dong { mo_word(h, Some(i)) }
+    0
+}
+unsafe fn list_hot_track(n: &NMHDR, b: LPARAM) -> LRESULT {
+    let k = &*(b as *const NMLISTVIEW);
+    let moi = match usize::try_from(k.iItem) {
+        Ok(i) => { let r = o_dong(n.hwndFrom, i); if vung(ve::dv(k.ptAction.x - r.left), ve::dv(r.right - r.left), NGUON_BAT.load(SeqCst)) == Vung::Nut { i as isize } else { -1 } }
+        _ => -1
+    };
+    if NONG.swap(moi, SeqCst) != moi { InvalidateRect(n.hwndFrom, null(), 0); }
+    0
+}
 unsafe fn thong_bao(h: HWND, b: LPARAM) -> LRESULT {
     let n = &*(b as *const NMHDR);
     if n.idFrom != BANG {
@@ -401,14 +441,12 @@ unsafe fn thong_bao(h: HWND, b: LPARAM) -> LRESULT {
         return 0;
     }
     match n.code {
-        LVN_ITEMCHANGED => { let k = &*(b as *const NMLISTVIEW);
-            if !DANG_VE.load(SeqCst) && k.uChanged & LVIF_STATE != 0 && (k.uNewState ^ k.uOldState) & LVIS_STATEIMAGEMASK != 0 { if let Some(m) = giu(&DS).get_mut(k.iItem as usize) { m.tich = (k.uNewState & LVIS_STATEIMAGEMASK) >> 12 == 2 } PostMessageW(h, M_VE, 0, 0); }
-            if k.uChanged & LVIF_STATE != 0 && (k.uNewState ^ k.uOldState) & LVIS_SELECTED != 0 { PostMessageW(h, M_VE, 0, 0); } 0 }
+        LVN_ITEMCHANGED => list_item_changed(h, b),
         NM_CLICK => { let k = &*(b as *const NMITEMACTIVATE); bam_dong(h, k.iItem as isize, k.ptAction); 0 }
-        NM_DBLCLK => { let k = &*(b as *const NMITEMACTIVATE); if let Ok(i) = usize::try_from(k.iItem) { let r = o_dong(n.hwndFrom, i); if vung(ve::dv(k.ptAction.x - r.left), ve::dv(r.right - r.left), NGUON_BAT.load(SeqCst)) == Vung::Dong { mo_word(h, Some(i)) } } 0 }
+        NM_DBLCLK => list_dblclick(h, n, b),
         // mui ten doi dong: chi tiet dang mo thi theo dong moi. Phim cach: mo, dong chi tiet (dang ghi nguon thi Windows dung phim nay de tich)
         LVN_KEYDOWN => { let k = &*(b as *const NMLVKEYDOWN); if k.wVKey == VK_SPACE && !NGUON_BAT.load(SeqCst) { if let Some(i) = chon(h) { doi_chi_tiet(h, i as isize) } } else { PostMessageW(h, M_THEO, 0, 0); } 0 }
-        LVN_HOTTRACK => { let k = &*(b as *const NMLISTVIEW); let moi = match usize::try_from(k.iItem) { Ok(i) => { let r = o_dong(n.hwndFrom, i); if vung(ve::dv(k.ptAction.x - r.left), ve::dv(r.right - r.left), NGUON_BAT.load(SeqCst)) == Vung::Nut { i as isize } else { -1 } } _ => -1 }; if NONG.swap(moi, SeqCst) != moi { InvalidateRect(n.hwndFrom, null(), 0); } 0 }
+        LVN_HOTTRACK => list_hot_track(n, b),
         NM_CUSTOMDRAW => { let k = &*(b as *const NMLVCUSTOMDRAW); match k.nmcd.dwDrawStage { CDDS_PREPAINT => CDRF_NOTIFYITEMDRAW as isize, CDDS_ITEMPREPAINT => { ve_dong(h, &k.nmcd); CDRF_SKIPDEFAULT as isize } _ => CDRF_DODEFAULT as isize } }
         _ => 0
     }

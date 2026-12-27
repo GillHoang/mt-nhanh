@@ -7,7 +7,7 @@ fn hop(t: &str) -> bool { t.starts_with("Euclid") || t == "Cambria" || t == "Win
 pub fn sua(m: &[u8]) -> (Option<Vec<u8>>, Vec<char>) { duyet(m).unwrap_or((None, vec![])) }
 
 type SuaFont = Vec<(usize, usize, Vec<u8>)>;
-fn sua_ky(m: &[u8], dau: usize, i: usize, kieu: &[(usize, u8, usize)], font: &[(String, usize, usize)], sua: &mut SuaFont, la: &mut Vec<char>, doi_ten: &mut Vec<(usize, usize, usize)>) -> Option<()> {
+fn sua_ky((m, dau, i): (&[u8], usize, usize), kieu: &[(usize, u8, usize)], font: &[(String, usize, usize)], sua: &mut SuaFont, la: &mut Vec<char>, doi_ten: &mut Vec<(usize, usize, usize)>) -> Option<()> {
     let o = m[dau + 1]; let vtf = dau + 2 + day(m, dau + 2, o)?; let tf = m[vtf];
     if tf >= 0x80 { return Some(()); }
     let ma = if o & 0x20 == 0 { u16_(m, vtf + 1)? as u32 } else { 0 }; let c = char::from_u32(ma).unwrap_or('?');
@@ -31,7 +31,7 @@ fn duyet(m: &[u8]) -> Option<(Option<Vec<u8>>, Vec<char>)> {
         if t == 18 { return None; }
         i = ban_ghi(m, i)?.0;
         match t {
-            2 => sua_ky(m, dau, i, &kieu, &font, &mut sua, &mut la, &mut doi_ten)?,
+            2 => sua_ky((m, dau, i), &kieu, &font, &mut sua, &mut la, &mut doi_ten)?,
             8 => kieu.push((so(m, dau + 1)?.0, m[i - 1], i - 1)),
             9 => sua.push((dau, i, vec![])),
             17 => { let a = so(m, dau + 1)?.1; font.push((String::from_utf8_lossy(&m[a..i - 1]).into_owned(), a, i - 1)) }

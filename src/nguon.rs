@@ -92,6 +92,25 @@ fn moc_nguon(c: &Cay, t: &[Kt], s: &str, tu_dong: bool, co_cau: bool) -> Option<
     let k = s.char_indices().nth(e).map_or(s.len(), |x| x.0);
     Some((e, k, cau))
 }
+fn giu_trang(c: &Cay, i: usize, sua: &mut Vec<Sua>) { if c.tt(i, "xml:space").is_none() { let x = (c.n[i].ten.1, c.n[i].ten.1, r#" xml:space="preserve""#.to_string()); if !sua.contains(&x) { sua.push(x) } } }
+fn xoa_cu(t: &[Kt], e: usize, cu: Option<usize>) -> Vec<(usize, usize, usize)> {
+    let mut xoa: Vec<(usize, usize, usize)> = vec![];
+    if let Some(b) = cu { for x in &t[e..b] { match xoa.last_mut() { Some(l) if l.2 == x.nut => l.1 = x.b, _ => xoa.push((x.a, x.b, x.nut)) } } }
+    xoa
+}
+fn dat_moi(c: &Cay, t: &[Kt], e: usize, moi: String, xoa: &mut Vec<(usize, usize, usize)>, sua: &mut Vec<Sua>) {
+    if e >= t.len() { let r = c.to_tien(t[t.len() - 1].nut, "w:r").unwrap_or(t[t.len() - 1].nut); sua.push((c.n[r].cuoi, c.n[r].cuoi, moi)); return; }
+    let x = &t[e]; let r = c.to_tien(x.nut, "w:r").filter(|&r| c.n[x.nut].cha == r || c.ten(x.nut) != "m:oMath");
+    match r {
+        None => sua.push((c.n[x.nut].dau, c.n[x.nut].dau, moi)),
+        Some(r) if !t[..e].iter().any(|y| c.to_tien(y.nut, "w:r") == Some(r)) => sua.push((c.n[r].dau, c.n[r].dau, moi)),
+        Some(r) => {
+            let q = c.con(r, "w:rPr").map_or("", |q| c.tho(q)); let la_t = c.ten(x.nut) == "w:t"; if la_t { giu_trang(c, x.nut, sua) }
+            let tach = if moi.is_empty() { String::new() } else if la_t { format!(r#"</w:t></w:r>{moi}<w:r>{q}<w:t xml:space="preserve">"#) } else { format!("</w:r>{moi}<w:r>{q}") };
+            let den = if la_t { xoa.first().filter(|d| d.2 == x.nut).map(|d| d.1) } else { None }; if den.is_some() { xoa.remove(0); } sua.push((x.a, den.unwrap_or(x.a), tach))
+        }
+    }
+}
 struct Tim<'a, 'b> { c: &'a Cay<'a>, kieu_so: &'b std::collections::HashMap<String, (String, String)>, so: &'b mut So, che: &'b Che, doi: bool, sua: Vec<Sua>, bao: Bao, nay: Option<String>, co_cau: bool }
 impl<'a, 'b> Tim<'a, 'b> {
     fn v(&self, i: usize, t: &str) -> Option<String> { self.c.con(i, t).and_then(|x| self.c.tt(x, "w:val")) }
@@ -114,22 +133,10 @@ impl<'a, 'b> Tim<'a, 'b> {
         let rpr = |i: usize| c.to_tien(i, "w:r").and_then(|r| c.con(r, "w:rPr")); let mau_chu = t[e.min(t.len() - 1)..].iter().find(|x| c.ten(x.nut) == "w:t").or(t.iter().rfind(|x| c.ten(x.nut) == "w:t")).and_then(|x| rpr(x.nut));
         let lay = |k: &str| mau_chu.and_then(|q| c.con(q, k)).map_or("", |x| c.tho(x)); let truoc = e > 0 && !t[e - 1].c.is_whitespace();
         let moi = if ten.is_empty() { String::new() } else { format!(r#"<w:r><w:rPr>{}<w:b/><w:bCs/><w:color w:val="{MAU}"/>{}{}</w:rPr><w:t xml:space="preserve">{}({}) </w:t></w:r>"#, lay("w:rFonts"), lay("w:sz"), lay("w:szCs"), if truoc { " " } else { "" }, thoat(ten)) };
-        let giu_trang = |i: usize, sua: &mut Vec<Sua>| if c.tt(i, "xml:space").is_none() { let x = (c.n[i].ten.1, c.n[i].ten.1, r#" xml:space="preserve""#.to_string()); if !sua.contains(&x) { sua.push(x) } };
         // xoa nguon cu, moi w:t mot doan lien
-        let mut xoa: Vec<(usize, usize, usize)> = vec![]; if let Some(b) = cu { for x in &t[e..b] { match xoa.last_mut() { Some(l) if l.2 == x.nut => l.1 = x.b, _ => xoa.push((x.a, x.b, x.nut)) } } }
-        if e >= t.len() { let r = c.to_tien(t[t.len() - 1].nut, "w:r").unwrap_or(t[t.len() - 1].nut); self.sua.push((c.n[r].cuoi, c.n[r].cuoi, moi)) } else {
-            let x = &t[e]; let r = c.to_tien(x.nut, "w:r").filter(|&r| c.n[x.nut].cha == r || c.ten(x.nut) != "m:oMath");
-            match r {
-                None => self.sua.push((c.n[x.nut].dau, c.n[x.nut].dau, moi)),
-                Some(r) if !t[..e].iter().any(|y| c.to_tien(y.nut, "w:r") == Some(r)) => self.sua.push((c.n[r].dau, c.n[r].dau, moi)),
-                Some(r) => {
-                    let q = c.con(r, "w:rPr").map_or("", |q| c.tho(q)); let la_t = c.ten(x.nut) == "w:t"; if la_t { giu_trang(x.nut, &mut self.sua) }
-                    let tach = if moi.is_empty() { String::new() } else if la_t { format!(r#"</w:t></w:r>{moi}<w:r>{q}<w:t xml:space="preserve">"#) } else { format!("</w:r>{moi}<w:r>{q}") };
-                    let den = if la_t { xoa.first().filter(|d| d.2 == x.nut).map(|d| d.1) } else { None }; if den.is_some() { xoa.remove(0); } self.sua.push((x.a, den.unwrap_or(x.a), tach))
-                }
-            }
-        }
-        for (a, b, i) in xoa { giu_trang(i, &mut self.sua); self.sua.push((a, b, String::new())) }
+        let mut xoa = xoa_cu(t, e, cu);
+        dat_moi(c, t, e, moi, &mut xoa, &mut self.sua);
+        for (a, b, i) in xoa { giu_trang(c, i, &mut self.sua); self.sua.push((a, b, String::new())) }
         if cu.is_some() { self.bao.thay += 1 } else { self.bao.moi += 1 }
     }
     fn doan(&mut self, p: usize) {

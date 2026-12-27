@@ -276,23 +276,49 @@ impl Doc<'_> {
         Ok(o)
     }
 }
+struct Rut<'a, 'b> { d: Doc<'a>, t: &'a [Tok], xuong: bool, sau: usize, o: &'b mut Vec<Tok>, i: usize, toan: Option<&'static str> }
+impl Rut<'_, '_> {
+    fn bat_toan(&mut self) -> bool {
+        for (mo, dong) in [("$$", "$$"), ("$", "$"), ("\\(", "\\)"), ("\\[", "\\]")] {
+            if self.d.co(self.i, mo) { self.toan = Some(dong); self.o.extend_from_slice(&self.t[self.i..self.i + mo.len()]); self.i += mo.len(); return true; }
+        }
+        false
+    }
+    fn trong_toan(&mut self, m: &'static str) {
+        let n = if self.d.co(self.i, m) { self.toan = None; m.len() } else if self.t[self.i].c == '\\' { 2.min(self.t.len() - self.i) } else { 1 };
+        self.o.extend(self.t[self.i..self.i + n].iter().map(|x| if x.trang() { Tok { c: ' ', la: La::Chu, ..x.clone() } } else { x.clone() }));
+        self.i += n;
+    }
+    fn cheo(&mut self) -> bool {
+        let (i, t, d, o) = (self.i, self.t, &self.d, &mut *self.o);
+        let k = &t[i];
+        for (l, the) in [("\\textbf", "b"), ("\\textit", "i"), ("\\emph", "i"), ("\\text", ""), ("\\textrm", ""), ("\\textnormal", ""), ("\\mbox", ""), ("\\makecell", "x"), ("\\shortstack", "x"), ("\\thead", "x")] {
+            if d.lenh(i, l) {
+                let mut n = i + l.len(); if the == "x" { d.tuy(&mut n) }
+                let Some(r) = d.tham(&mut n) else { continue };
+                let a = o.len(); rut(&t[r.0..r.1], self.xuong || the == "x", o, self.sau + 1);
+                if the == "b" || the == "i" { for x in &mut o[a..] { x.rpr = them_kieu(&x.rpr, the) } }
+                self.i = n; return true;
+            }
+        }
+        for l in ["\\centering", "\\raggedright", "\\raggedleft", "\\arraybackslash"] { if d.lenh(i, l) { self.i += l.len(); return true; } }
+        if self.xuong && d.co(i, "\\\\") { self.o.push(Tok { c: '\n', la: La::Xuong, ..k.clone() }); self.i += 2; return true; }
+        if t.get(i + 1).is_some_and(|x| "%&#_".contains(x.c)) { self.o.push(Tok { ..t[i + 1].clone() }); self.i += 2; return true; }
+        false
+    }
+}
 /// Bo lenh trinh bay cua TeX ngoai cong thuc: \textbf, \makecell, \%... Trong cong thuc giu nguyen tung chu
 fn rut(t: &[Tok], xuong: bool, o: &mut Vec<Tok>, sau: usize) {
     if sau > 100 { o.extend_from_slice(t); return; }
-    let d = Doc { t }; let (mut i, mut toan) = (0, None::<&str>);
-    'n: while i < t.len() {
-        let k = &t[i]; if !matches!(k.la, La::Chu | La::Het) { o.push(k.clone()); i += 1; continue; }
-        if k.c.is_whitespace() { if o.last().is_none_or(|x| x.c != ' ') { o.push(Tok { c: ' ', la: La::Chu, ..k.clone() }) } i += 1; continue; }
-        if let Some(m) = toan { let n = if d.co(i, m) { toan = None; m.len() } else if k.c == '\\' { 2.min(t.len() - i) } else { 1 }; o.extend(t[i..i + n].iter().map(|x| if x.trang() { Tok { c: ' ', la: La::Chu, ..x.clone() } } else { x.clone() })); i += n; continue; }
-        for (mo, dong) in [("$$", "$$"), ("$", "$"), ("\\(", "\\)"), ("\\[", "\\]")] { if d.co(i, mo) { toan = Some(dong); o.extend_from_slice(&t[i..i + mo.len()]); i += mo.len(); continue 'n; } }
-        if k.c == '\\' {
-            for (l, the) in [("\\textbf", "b"), ("\\textit", "i"), ("\\emph", "i"), ("\\text", ""), ("\\textrm", ""), ("\\textnormal", ""), ("\\mbox", ""), ("\\makecell", "x"), ("\\shortstack", "x"), ("\\thead", "x")] { if d.lenh(i, l) {
-                let mut n = i + l.len(); if the == "x" { d.tuy(&mut n) } let Some(r) = d.tham(&mut n) else { continue }; let a = o.len(); rut(&t[r.0..r.1], xuong || the == "x", o, sau + 1); if the == "b" || the == "i" { for x in &mut o[a..] { x.rpr = them_kieu(&x.rpr, the) } } i = n; continue 'n; } }
-            for l in ["\\centering", "\\raggedright", "\\raggedleft", "\\arraybackslash"] { if d.lenh(i, l) { i += l.len(); continue 'n; } }
-            if xuong && d.co(i, "\\\\") { o.push(Tok { c: '\n', la: La::Xuong, ..k.clone() }); i += 2; continue; }
-            if t.get(i + 1).is_some_and(|x| "%&#_".contains(x.c)) { o.push(Tok { ..t[i + 1].clone() }); i += 2; continue; }
-        }
-        o.push(k.clone()); i += 1;
+    let mut r = Rut { d: Doc { t }, t, xuong, sau, o, i: 0, toan: None };
+    while r.i < t.len() {
+        let k = &t[r.i];
+        if !matches!(k.la, La::Chu | La::Het) { r.o.push(k.clone()); r.i += 1; continue; }
+        if k.c.is_whitespace() { if r.o.last().is_none_or(|x| x.c != ' ') { r.o.push(Tok { c: ' ', la: La::Chu, ..k.clone() }) } r.i += 1; continue; }
+        if let Some(m) = r.toan { r.trong_toan(m); continue; }
+        if r.bat_toan() { continue; }
+        if k.c == '\\' && r.cheo() { continue; }
+        r.o.push(k.clone()); r.i += 1;
     }
 }
 /// Ruot { ... } trong khai bao cot

@@ -412,11 +412,19 @@ impl Tex {
     fn atom_(&mut self) -> R<Muc> {
         let k = self.lay()?; let k = ten_khac(&k);
         if let Some(x) = LENH_NGOAC.iter().find(|x| x.0 == k) { return Ok(if x.2 { Muc::Mo(x.1) } else { Muc::Dong(x.1) }); }
-        let b = match k {
+        match k {
             "(" => return Ok(Muc::Mo('(')), "[" => return Ok(Muc::Mo('[')), "\\{" => return Ok(Muc::Mo('{')),
             ")" => return Ok(Muc::Dong(')')), "]" => return Ok(Muc::Dong(']')), "\\}" => return Ok(Muc::Dong('}')),
             "}" => return Err("thừa }".into()),
-            "{" => { self.i -= 1; self.grp()? }
+            "{" => { self.i -= 1; return Ok(Muc::B(self.grp()?)); }
+            _ => {}
+        }
+        if let Some(b) = self.atom_lenh1(&k)? { return Ok(Muc::B(b)); }
+        if let Some(b) = self.atom_lenh2(&k)? { return Ok(Muc::B(b)); }
+        Ok(Muc::B(self.atom_khac(&k)?))
+    }
+    fn atom_lenh1(&mut self, k: &str) -> R<Option<B>> {
+        let b = match k {
             "\\tri" => { let g = self.grp()?; tm(4, 3, &[dong(&g), fc(0xec07), fc(0xec08)].concat()) }
             "\\he" => { let h = self.rows()?; mot_ben('{', &hang(&h)) }
             "\\hoac" => { let h = self.rows()?; mot_ben('[', &hang(&h)) }
@@ -437,9 +445,16 @@ impl Tex {
             "\\cancel" | "\\bcancel" | "\\xcancel" => { let g = self.grp()?; tm(36, match k { "\\cancel" => 2, "\\bcancel" => 4, _ => 6 }, &dong(&g)) }
             "\\overset" => { let dk = self.nho()?; let g = self.grp()?; self.b.tren(&g, &dk) }
             "\\overbrace" | "\\underbrace" => { let g = self.grp()?; let (lo, up) = self.can_tren_duoi()?; self.b.ngoac_ngang(k == "\\overbrace", &g, up.or(lo)) }
+            "\\underset" => { let dk = self.nho()?; let g = self.grp()?; self.b.duoi(&g, &dk) }
+            _ => return Ok(None),
+        };
+        Ok(Some(b))
+    }
+    fn atom_lenh2(&mut self, k: &str) -> R<Option<B>> {
+        let b = match k {
             "\\textcolor" | "\\color" => {
                 let c = self.tho()?; let c = mau_ten(&c).ok_or(format!("chưa hỗ trợ màu {c}"))?; self.trong();
-                if k == "\\color" && !self.la("{") { return Ok(Muc::B(self.b.mau(c))); }
+                if k == "\\color" && !self.la("{") { return Ok(Some(self.b.mau(c))); }
                 let cu = self.b.dang; let a = self.b.mau(c); let g = self.grp()?; self.b.dang = cu; [a, g, vec![15, cu]].concat()
             }
             "\\hspace" | "\\hspace*" => { self.tho()?; CACH.to_vec() }
@@ -454,9 +469,8 @@ impl Tex {
             "\\overrightarrow" | "\\vec" => { let g = self.grp()?; tm(31, 2, &[dong(&g), fc(0x20d7)].concat()) }
             "\\widehat" => { let g = self.grp()?; tm(33, 0, &[dong(&g), fc(0x302)].concat()) }
             "\\int" | "\\sum" | "\\prod" | "\\coprod" | "\\bigcup" | "\\bigcap" => { let (lo, up) = self.can_tren_duoi()?; let g = if self.la("{") { self.grp()? } else { vec![] };
-                if (k.starts_with("\\big") || k == "\\coprod") && lo.is_none() && up.is_none() { let (m, o) = match k { "\\bigcup" => (0x22c3, 0x55), "\\bigcap" => (0x22c2, 0x49), _ => (0x2210, 0x43) }; return Ok(Muc::B([ch(0x8b, m, o, 0, &[]), g].concat())); }        // khuon khong can lam MathType sap
+                if (k.starts_with("\\big") || k == "\\coprod") && lo.is_none() && up.is_none() { let (m, o) = match k { "\\bigcup" => (0x22c3, 0x55), "\\bigcap" => (0x22c2, 0x49), _ => (0x2210, 0x43) }; return Ok(Some([ch(0x8b, m, o, 0, &[]), g].concat())); }        // khuon khong can lam MathType sap
                 self.b.lon(match k { "\\int" => '∫', "\\sum" => '∑', "\\prod" => '∏', "\\coprod" => '∐', "\\bigcup" => '⋃', _ => '⋂' }, lo, up, &g)? }
-            "\\underset" => { let dk = self.nho()?; let g = self.grp()?; self.b.duoi(&g, &dk) }
             "\\mathop" | "\\mathrel" | "\\mathbin" | "\\mathord" | "\\mathopen" | "\\mathclose" | "\\mathinner" | "\\smash" | "\\mathbf" | "\\boldsymbol" | "\\mathit" => self.grp()?,
             "\\text" => { let t = self.tho()?; self.b.chu(&t)? }
             "\\mathrm" => { let t = self.tho()?; if la_ham(t.trim()) { ham(t.trim()) } else { self.b.chu(&t)? } }
@@ -465,20 +479,22 @@ impl Tex {
             "\\setminus" => ch(0x81, 0x5c, 0x5c, 0, &[]),
             "\\sim" => ch(0x82, 0x7e, 0x7e, 0, &[]),
             "\\%" => ch(0x82, 0x25, 0x25, 0, &[]),
-            _ => {
-                if let Some(b) = self.them(k)? { return Ok(Muc::B(b)); }
-                let t = k.strip_prefix('\\');
-                if let Some(t) = t {
-                    if la_ham(t) { let f = ham(t); if ["lim", "max", "min", "Max", "Min", "sup", "inf", "gcd", "det", "Pr"].contains(&t) { self.duoi_ham(f)? } else { f }
-                    } else if let Some(x) = GR.iter().find(|x| x.0 == t) { ch(0x84, x.1 as u16, x.2, 0, &[]) }
-                    else if let Some(x) = GRH.iter().find(|x| x.0 == t) { ch(0x85, x.1 as u16, x.2, 0, &[]) }
-                    else { self.b.ten(k).ok_or(format!("chưa hỗ trợ lệnh {k}"))? }
-                } else if let Some(x) = sym(k) { x }
-                else if k.chars().any(tieng_viet) || crate::viet::co_viet(k) { return Err("chữ tiếng Việt trong $...$ phải nằm trong \\text{...}".into()) }
-                else { let mut o = vec![]; for c in k.chars() { o.extend(self.b.ky(c).ok_or(format!("chưa hỗ trợ ký hiệu \"{c}\""))?) } o }
-            }
+            _ => return Ok(None),
         };
-        Ok(Muc::B(b))
+        Ok(Some(b))
+    }
+    fn atom_khac(&mut self, k: &str) -> R<B> {
+        if let Some(b) = self.them(k)? { return Ok(b); }
+        let Some(t) = k.strip_prefix('\\') else {
+            if let Some(x) = sym(k) { return Ok(x); }
+            if k.chars().any(tieng_viet) || crate::viet::co_viet(k) { return Err("chữ tiếng Việt trong $...$ phải nằm trong \\text{...}".into()); }
+            let mut o = vec![]; for c in k.chars() { o.extend(self.b.ky(c).ok_or(format!("chưa hỗ trợ ký hiệu \"{c}\""))?) } return Ok(o);
+        };
+        if la_ham(t) {
+            let f = ham(t); if ["lim", "max", "min", "Max", "Min", "sup", "inf", "gcd", "det", "Pr"].contains(&t) { self.duoi_ham(f) } else { Ok(f) }
+        } else if let Some(x) = GR.iter().find(|x| x.0 == t) { Ok(ch(0x84, x.1 as u16, x.2, 0, &[])) }
+        else if let Some(x) = GRH.iter().find(|x| x.0 == t) { Ok(ch(0x85, x.1 as u16, x.2, 0, &[])) }
+        else { self.b.ten(k).ok_or(format!("chưa hỗ trợ lệnh {k}").into()) }
     }
     /// Cac lenh it gap. De rieng, khong gop vao atom_: khung ham do ma phinh len thi cong thuc long nhau tran ngan xep
     #[inline(never)] fn them(&mut self, k: &str) -> R<Option<B>> {
@@ -555,8 +571,15 @@ impl<'a> Om<'a> {
     }
     fn nut(&mut self, i: usize, o: &mut Vec<Muc>) -> R<()> { if self.sau >= SAU { return Err(QUA_SAU.into()); } self.sau += 1; let r = self.nut_(i, o); self.sau -= 1; r }
     fn nut_(&mut self, i: usize, o: &mut Vec<Muc>) -> R<()> {
-        let b = match self.c.ten(i) {
-            "m:r" => return self.run(i, o),
+        let c = self.c; let k = c.ten(i);
+        if k == "m:r" { return self.run(i, o); }
+        if let Some(r) = self.nut_chiso(i, o, k)? { if let Some(b) = r { o.push(Muc::B(b)); } return Ok(()); }
+        if let Some(r) = self.nut_ngoac(i, o, k)? { if let Some(b) = r { o.push(Muc::B(b)); } return Ok(()); }
+        if let Some(r) = self.nut_khac(i, k)? { if let Some(b) = r { o.push(Muc::B(b)); } return Ok(()); }
+        Err(format!("chưa hỗ trợ <{k}>"))
+    }
+    fn nut_chiso(&mut self, i: usize, o: &mut Vec<Muc>, k: &str) -> R<Option<Option<B>>> {
+        let b = match k {
             "m:f" => {
                 let (a, d) = (self.t(i, "m:num")?, self.t(i, "m:den")?);
                 match self.pr(i, "m:fPr", "m:type").as_deref() { Some("lin") | Some("skw") => [a, ch(0x82, 0x2f, 0x2f, 0, &[]), d].concat(), Some("noBar") => chong(&[a, d]), _ => tm(11, 0, &[dong(&a), dong(&d)].concat()) }
@@ -576,6 +599,12 @@ impl<'a> Om<'a> {
             "m:sPre" => { let a = self.nho(i, "m:sub")?; let s = self.nho(i, "m:sup")?; let e = self.t(i, "m:e")?; let d = |x: B| if x.is_empty() { NUL.to_vec() } else { dong(&x) }; [tm(29, 1, &[self.b.co(1), d(a), d(s)].concat()), self.b.co(0), e].concat() }
             "m:phant" => if self.pr(i, "m:phantPr", "m:show").is_some_and(|v| v == "0" || v == "off" || v == "false") { CACH.to_vec() } else { self.t(i, "m:e")? },
             "m:rad" => { let e = self.t(i, "m:e")?; let d = self.nho(i, "m:deg")?; self.b.can(&e, if d.is_empty() || self.bat(i, "m:radPr", "m:degHide") { None } else { Some(d) }) }
+            _ => return Ok(None),
+        };
+        Ok(Some(Some(b)))
+    }
+    fn nut_ngoac(&mut self, i: usize, o: &mut Vec<Muc>, k: &str) -> R<Option<Option<B>>> {
+        let b = match k {
             "m:d" => {
                 let (mo, dg) = (self.pr(i, "m:dPr", "m:begChr"), self.pr(i, "m:dPr", "m:endChr"));
                 let co = |k: &str| self.c.con(i, "m:dPr").and_then(|p| self.c.con(p, k)).is_some_and(|x| self.c.tt(x, "m:val").is_none());
@@ -613,6 +642,7 @@ impl<'a> Om<'a> {
                 [f, self.t(i, "m:e")?].concat()
             }
             "m:limLow" => { let e = self.t(i, "m:e")?; let l = self.nho(i, "m:lim")?; self.b.duoi(&e, &l) }
+            "m:limUpp" => { let e = self.t(i, "m:e")?; let l = self.nho(i, "m:lim")?; self.b.tren(&e, &l) }
             "m:bar" => { let e = self.t(i, "m:e")?; tm(if self.pr(i, "m:barPr", "m:pos").as_deref() == Some("top") { 13 } else { 12 }, 0, &dong(&e)) }
             "m:acc" => {
                 let e = self.t(i, "m:e")?;
@@ -627,12 +657,17 @@ impl<'a> Om<'a> {
             "m:groupChr" => {
                 let tren = self.pr(i, "m:groupChrPr", "m:pos").as_deref() == Some("top"); let c = self.pr(i, "m:groupChrPr", "m:chr").and_then(|x| x.chars().next());
                 // chu nam tren mui ten: mui ten dai co chu, nhu \\xrightarrow
-                if let (Some(c @ ('→' | '←' | '↔' | '⇒' | '⇐' | '⇔' | '⇌' | '⇄' | '=')), false) = (c, tren) { let e = self.nho(i, "m:e")?; o.push(Muc::B(self.b.mui_ten(c, &e, None))); return Ok(()); }
+                if let (Some(c @ ('→' | '←' | '↔' | '⇒' | '⇐' | '⇔' | '⇌' | '⇄' | '=')), false) = (c, tren) { let e = self.nho(i, "m:e")?; o.push(Muc::B(self.b.mui_ten(c, &e, None))); return Ok(Some(None)); }
                 let e = self.t(i, "m:e")?;
-                if let (Some(c @ ('←' | '↔')), true) = (c, tren) { o.push(Muc::B(tm(31, if c == '←' { 1 } else { 3 }, &[dong(&e), fc(if c == '←' { 0x20d6 } else { 0x20e1 })].concat()))); return Ok(()); }
+                if let (Some(c @ ('←' | '↔')), true) = (c, tren) { o.push(Muc::B(tm(31, if c == '←' { 1 } else { 3 }, &[dong(&e), fc(if c == '←' { 0x20d6 } else { 0x20e1 })].concat()))); return Ok(Some(None)); }
                 match (self.pr(i, "m:groupChrPr", "m:chr").as_deref(), tren) { (None | Some("⏟"), false) => self.b.ngoac_ngang(false, &e, None), (Some("⏞"), true) => self.b.ngoac_ngang(true, &e, None), (Some("⏜" | "⌢"), true) => tm(34, 0, &[dong(&e), fc(0x2322)].concat()), _ => return Err("có ký hiệu lạ trên đầu chữ".into()) }
             }
-            "m:limUpp" => { let e = self.t(i, "m:e")?; let l = self.nho(i, "m:lim")?; self.b.tren(&e, &l) }
+            _ => return Ok(None),
+        };
+        Ok(Some(Some(b)))
+    }
+    fn nut_khac(&mut self, i: usize, k: &str) -> R<Option<Option<B>>> {
+        let b = match k {
             "m:eqArr" => { let mut h = vec![]; for x in self.c.n[i].con.clone() { if self.c.ten(x) == "m:e" { h.push(self.day(x)?) } } chong(&h) }
             "m:m" => {
                 let mut h = vec![];
@@ -642,10 +677,10 @@ impl<'a> Om<'a> {
             "m:box" => self.t(i, "m:e")?,
             "m:borderBox" => { let e = self.t(i, "m:e")?; tm(37, 0x1e, &dong(&e)) }
             "m:oMath" | "m:e" | "w:ins" | "w:smartTag" => self.day(i)?,
-            t if t.ends_with("Pr") || t.starts_with("w:bookmark") || t.starts_with("w:proofErr") || t == "w:del" => return Ok(()),
-            t => return Err(format!("chưa hỗ trợ <{t}>")),
+            t if t.ends_with("Pr") || t.starts_with("w:bookmark") || t.starts_with("w:proofErr") || t == "w:del" => return Ok(Some(None)),
+            _ => return Ok(None),
         };
-        o.push(Muc::B(b)); Ok(())
+        Ok(Some(Some(b)))
     }
 }
 
