@@ -248,6 +248,24 @@ pub fn chay() -> i32 {
     }
     0
 }
+/// Cửa sổ ẩn giữ clipboard/móc phím đang chạy chưa; trả PID tiến trình giữ nó
+pub fn dang_chay_pid() -> Option<u32> {
+    unsafe {
+        let h = FindWindowExW(HWND_MESSAGE, null_mut(), w(LOP).as_ptr(), null_mut());
+        if h.is_null() { return None; }
+        let mut p = 0; GetWindowThreadProcessId(h, &mut p);
+        (p != 0).then_some(p)
+    }
+}
+/// Thử đặt rồi gỡ ngay một móc bàn phím toàn cục (cùng loại móc mà gõ Việt dùng) để kiểm tra quyền/AV có chặn không
+pub fn kiem_hook() -> Result<(), u32> {
+    unsafe extern "system" fn mo(_: i32, _: WPARAM, _: LPARAM) -> LRESULT { 0 }
+    unsafe {
+        let h = SetWindowsHookExW(WH_KEYBOARD_LL, Some(mo), GetModuleHandleW(null()), 0);
+        if h.is_null() { return Err(GetLastError()); }
+        UnhookWindowsHookEx(h); Ok(())
+    }
+}
 /// Tat ban dang chay ngam de thay hoac go file exe
 pub fn tat() {
     unsafe {

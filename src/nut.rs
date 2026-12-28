@@ -81,8 +81,8 @@ pub fn word_dang_chay() -> bool {
         CloseHandle(s); co_word
     }
 }
-/// Xoa muc Word danh dau vo hieu hoa (DisabledItems) chi cho file MT Nhanh.dotm, de Word tai lai nut sau cap nhat
-pub fn xoa_disabled() -> usize {
+/// Dem/xoa muc Word danh dau vo hieu hoa (DisabledItems) chi cho file MT Nhanh.dotm
+fn quet_disabled(xoa: bool) -> usize {
     use windows_sys::Win32::System::Registry::*;
     let mut tong = 0;
     unsafe {
@@ -105,7 +105,10 @@ pub fn xoa_disabled() -> usize {
                 let mut data = vec![0u8; dl as usize + 2]; let mut dl2 = dl;
                 let doc = RegQueryValueExW(k, ten_gia.as_ptr(), std::ptr::null(), &mut kieu, data.as_mut_ptr(), &mut dl2) == 0;
                 let chu = if doc { String::from_utf16_lossy(&data[..dl2 as usize / 2 * 2].chunks_exact(2).map(|x| u16::from_le_bytes([x[0], x[1]])).collect::<Vec<_>>()).to_lowercase() } else { String::new() };
-                if chu.contains("mt nhanh.dotm") && RegDeleteValueW(k, ten_gia.as_ptr()) == 0 { tong += 1; continue; }
+                if chu.contains("mt nhanh.dotm") {
+                    if !xoa { tong += 1; }
+                    else if RegDeleteValueW(k, ten_gia.as_ptr()) == 0 { tong += 1; continue; }
+                }
                 j += 1;
             }
             RegCloseKey(k);
@@ -114,6 +117,8 @@ pub fn xoa_disabled() -> usize {
     }
     tong
 }
+pub fn xoa_disabled() -> usize { quet_disabled(true) }
+pub fn dem_disabled() -> usize { quet_disabled(false) }
 /// Tu tao lai nut Word khi mo TDE Tools ban cai (khong can cap nhat): sua .dotm thieu/cu khi Word da dong
 pub fn sua_neu_can() {
     let Ok(exe) = std::env::current_exe() else { return };

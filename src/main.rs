@@ -3,7 +3,7 @@
 // FFI trong word.rs/caidat.rs/mt.rs dung kieu va vtable COM/VARIANT 64-bit: chi dung tren Windows x86_64
 #[cfg(not(all(target_os = "windows", target_arch = "x86_64")))]
 compile_error!("TDE Tools chỉ hỗ trợ Windows x86_64");
-mod bang; mod bangviet; mod caidat; mod capnhat; mod chandoan; mod cuaso; mod docx; mod dot; mod font; mod form; mod goi; mod goviet; mod hodo; mod nguon; mod chuky; mod ketqua; mod kieu; mod kyhieu; mod lo; mod loi; mod loinoi; mod mt; mod mtef; mod ngoac; mod nhatky; mod nut; mod paths; mod taicho; mod text; mod ve; mod viet; mod word; mod xemtruoc; mod xml;
+mod bang; mod bangviet; mod caidat; mod capnhat; mod chandoan; mod cuaso; mod doctor; mod docx; mod dot; mod font; mod form; mod goi; mod goviet; mod hodo; mod nguon; mod chuky; mod ketqua; mod kieu; mod kyhieu; mod lo; mod loi; mod loinoi; mod mt; mod mtef; mod ngoac; mod nhatky; mod nut; mod paths; mod taicho; mod text; mod ve; mod viet; mod word; mod xemtruoc; mod xml;
 use ketqua::{noi, Can, Tin, Viec};
 use loi::{Loi, Ma};
 use std::{path::{Path, PathBuf}, time::Instant};
@@ -262,7 +262,7 @@ fn lay_tuy_chon(a: &mut Vec<String>, k: &str) -> Result<Option<String>, String> 
     Ok(Some(v))
 }
 fn in_giup() {
-    println!("TDE TOOLS\n  mt-nhanh                          mở cửa sổ\n  mt-nhanh --sua file.docx          sửa thẳng vào file, có sao lưu\n  mt-nhanh --sua --theo file.docx   công thức theo màu và cỡ chữ của Word\n  mt-nhanh --sua --format sach file.docx     xếp cả file theo format Soạn sách\n  mt-nhanh --sua --format tam-duc file.docx  theo Form Tâm Đức\n  mt-nhanh --sua --format de-on file.docx    theo format Đề ôn (đổi qua lại giữa ba loại được)\n  mt-nhanh --sua --chi-nguon --nguon \"GK2 25-26 THPT Duy Tân\" file.docx  ghi nguồn vào đầu mỗi câu (auto: theo tên file; --thay-nguon: thay nguồn cũ; --doi-nguon \"nguồn cũ\": chỉ đổi đúng nguồn đó; tên trống: xoá)\n  mt-nhanh --moi file.docx          ghi thành file_MathType.docx\n  mt-nhanh file.docx --ra moi.docx  ghi thành file khác\n  mt-nhanh --kiem file.docx         chỉ kiểm, không sửa: còn công thức nào chưa đúng chuẩn không\n  mt-nhanh --xem-truoc file.docx    xem trước nhanh, không ghi file (0 sạch, 1 có cảnh báo, 2 lỗi mở file)\n  mt-nhanh --xem-truoc --format sach file.docx  xem trước đầy đủ theo format (có gọi MathType)\n  mt-nhanh --hoan-tac file.docx     khôi phục bản sao lưu gần nhất (--ban file để chọn bản khác)\n  mt-nhanh --chan-doan [file.txt]   xuất thông tin chẩn đoán lỗi (không ghi file thì in ra màn hình; có file thì ghi đè)\nThêm vào lệnh nào cũng được:\n  --pdf    xuất luôn PDF cạnh file Word (Word chạy ngầm, bản PDF cũ cùng tên được đổi tên thành ... (cũ).pdf)\n  --json   in kết quả thành một đối tượng JSON cho chương trình khác đọc\nMã thoát: 0 xong, 1 xong nhưng có chỗ cần xem lại, 2 không làm được. Xem số bản: mt-nhanh --ban");
+    println!("TDE TOOLS\n  mt-nhanh                          mở cửa sổ\n  mt-nhanh --sua file.docx          sửa thẳng vào file, có sao lưu\n  mt-nhanh --sua --theo file.docx   công thức theo màu và cỡ chữ của Word\n  mt-nhanh --sua --format sach file.docx     xếp cả file theo format Soạn sách\n  mt-nhanh --sua --format tam-duc file.docx  theo Form Tâm Đức\n  mt-nhanh --sua --format de-on file.docx    theo format Đề ôn (đổi qua lại giữa ba loại được)\n  mt-nhanh --sua --chi-nguon --nguon \"GK2 25-26 THPT Duy Tân\" file.docx  ghi nguồn vào đầu mỗi câu (auto: theo tên file; --thay-nguon: thay nguồn cũ; --doi-nguon \"nguồn cũ\": chỉ đổi đúng nguồn đó; tên trống: xoá)\n  mt-nhanh --moi file.docx          ghi thành file_MathType.docx\n  mt-nhanh file.docx --ra moi.docx  ghi thành file khác\n  mt-nhanh --kiem file.docx         chỉ kiểm, không sửa: còn công thức nào chưa đúng chuẩn không\n  mt-nhanh --xem-truoc file.docx    xem trước nhanh, không ghi file (0 sạch, 1 có cảnh báo, 2 lỗi mở file)\n  mt-nhanh --xem-truoc --format sach file.docx  xem trước đầy đủ theo format (có gọi MathType)\n  mt-nhanh --hoan-tac file.docx     khôi phục bản sao lưu gần nhất (--ban file để chọn bản khác)\n  mt-nhanh --chan-doan [file.txt]   xuất thông tin chẩn đoán lỗi (không ghi file thì in ra màn hình; có file thì ghi đè)\n  mt-nhanh --doctor                 kiểm tra vì sao không gõ được tiếng Việt trong MathType (lưu doctor.txt)\nThêm vào lệnh nào cũng được:\n  --pdf    xuất luôn PDF cạnh file Word (Word chạy ngầm, bản PDF cũ cùng tên được đổi tên thành ... (cũ).pdf)\n  --json   in kết quả thành một đối tượng JSON cho chương trình khác đọc\nMã thoát: 0 xong, 1 xong nhưng có chỗ cần xem lại, 2 không làm được. Xem số bản: mt-nhanh --ban");
 }
 /// Cac lenh he thong chay thang, khong mo file Word
 fn lenh_he_thong(a: &[String]) -> Option<i32> {
@@ -271,6 +271,7 @@ fn lenh_he_thong(a: &[String]) -> Option<i32> {
         "--go-viet" => Some(goviet::chay()),
         "--thu-mt" => Some(!mt::May::thu() as i32),
         "--ket-qua" => { cuaso::ket_qua(a.get(1).and_then(|x| x.parse().ok()).unwrap_or(0)); Some(0) }
+        "--doctor" => Some(doctor::chay()),
         "--ban" | "--version" => { println!("{}", caidat::BAN); Some(0) }
         "--cai" => Some(caidat::cai(im, !a.iter().any(|x| x == "--khong-viet"))),
         "--cap-nhat" => Some(caidat::cap_nhat()),
@@ -429,7 +430,7 @@ fn chay(mut a: Vec<String>) -> i32 {
 }
 /// Khong don cache cu trong cac tien trinh con ngan hoac lenh chi doc (dot, xem truoc, go viet, chan doan...): chi GUI va lenh sua moi don
 fn can_don_cache(a: &[String]) -> bool {
-    let nhanh = ["--dot", "--xem-truoc", "--go-viet", "--ban", "--version", "--chan-doan", "--hoan-tac", "--tao-khoa", "--ky", "--thu-mt", "--ket-qua", "--giup"];
+    let nhanh = ["--dot", "--xem-truoc", "--go-viet", "--ban", "--version", "--chan-doan", "--doctor", "--hoan-tac", "--tao-khoa", "--ky", "--thu-mt", "--ket-qua", "--giup"];
     !a.iter().any(|x| nhanh.contains(&x.as_str()))
 }
 fn main() {
