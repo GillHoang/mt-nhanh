@@ -61,14 +61,74 @@ fn du_an(exe: &str) -> Result<B, String> {
     f.flush().map_err(e)?; Ok(f.into_inner().into_inner())
 }
 
-/// Dau van tay cua nut, nam trong ghi chu cua customUI14.xml
-fn dau(exe: &Path) -> String { let mut h = crc32fast::Hasher::new(); for b in [include_bytes!("nut.rs") as &[u8], include_bytes!("../khuon/nut.vba"), include_bytes!("../khuon/nut.png"), exe.to_string_lossy().as_bytes()] { h.update(b) } format!("<!-- mtn {:08x} -->", h.finalize()) }
+/// Phien ban noi dung nut: chi tang khi nut.vba / customUI / logo thay doi thuc su
+const PHIEN_BAN_NUT: &str = "2";
+/// Dau van tay cua nut, nam trong ghi chu cua customUI14.xml. Khong bam vao ma nguon nut.rs (chi sua cach ghi file khong can tao lai .dotm)
+fn dau(exe: &Path) -> String { let mut h = crc32fast::Hasher::new(); for b in [PHIEN_BAN_NUT.as_bytes(), include_bytes!("../khuon/nut.vba"), include_bytes!("../khuon/nut.png"), exe.to_string_lossy().as_bytes()] { h.update(b) } format!("<!-- mtn {:08x} -->", h.finalize()) }
 /// File nut dang cai co dung la nut nay khong
 pub fn giong(f: &Path, exe: &Path) -> bool {
     let doc = || -> Option<String> { let mut z = zip::ZipArchive::new(Cursor::new(std::fs::read(f).ok()?)).ok()?; let mut s = String::new(); std::io::Read::read_to_string(&mut z.by_name("customUI/customUI14.xml").ok()?, &mut s).ok()?; Some(s) };
     doc().is_some_and(|s| s.contains(&dau(exe)))
 }
 
+/// Word dang mo (process winword.exe) thi khong dung vao file .dotm dang duoc Word giu
+pub fn word_dang_chay() -> bool {
+    use windows_sys::Win32::{Foundation::{CloseHandle, INVALID_HANDLE_VALUE}, System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS}};
+    unsafe {
+        let s = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0); if s == INVALID_HANDLE_VALUE { return false; }
+        let mut e: PROCESSENTRY32W = std::mem::zeroed(); e.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32; let mut co = Process32FirstW(s, &mut e); let mut co_word = false;
+        while co != 0 { if String::from_utf16_lossy(&e.szExeFile).split('\0').next().unwrap_or("").eq_ignore_ascii_case("winword.exe") { co_word = true; break; } co = Process32NextW(s, &mut e); }
+        CloseHandle(s); co_word
+    }
+}
+/// Xoa muc Word danh dau vo hieu hoa (DisabledItems) chi cho file MT Nhanh.dotm, de Word tai lai nut sau cap nhat
+pub fn xoa_disabled() -> usize {
+    use windows_sys::Win32::System::Registry::*;
+    let mut tong = 0;
+    unsafe {
+        let mut goc: HKEY = std::ptr::null_mut();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, crate::taicho::w(r"Software\Microsoft\Office").as_ptr(), 0, KEY_READ | KEY_WRITE, &mut goc) != 0 { return 0; }
+        let mut i = 0u32;
+        loop {
+            let mut ten = [0u16; 64]; let mut n = ten.len() as u32;
+            if RegEnumKeyExW(goc, i, ten.as_mut_ptr(), &mut n, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) != 0 { break; }
+            i += 1;
+            let ver = String::from_utf16_lossy(&ten[..n as usize]);
+            let duong = format!(r"{ver}\Word\Resiliency\DisabledItems");
+            let mut k: HKEY = std::ptr::null_mut();
+            if RegOpenKeyExW(goc, crate::taicho::w(&duong).as_ptr(), 0, KEY_READ | KEY_WRITE, &mut k) != 0 { continue; }
+            let mut j = 0u32;
+            loop {
+                let mut vn = [0u16; 256]; let mut vn_len = vn.len() as u32; let (mut kieu, mut dl) = (0u32, 0u32);
+                if RegEnumValueW(k, j, vn.as_mut_ptr(), &mut vn_len, std::ptr::null_mut(), &mut kieu, std::ptr::null_mut(), &mut dl) != 0 { break; }
+                let ten_gia = crate::taicho::w(&String::from_utf16_lossy(&vn[..vn_len as usize]));
+                let mut data = vec![0u8; dl as usize + 2]; let mut dl2 = dl;
+                let doc = RegQueryValueExW(k, ten_gia.as_ptr(), std::ptr::null(), &mut kieu, data.as_mut_ptr(), &mut dl2) == 0;
+                let chu = if doc { String::from_utf16_lossy(&data[..dl2 as usize / 2 * 2].chunks_exact(2).map(|x| u16::from_le_bytes([x[0], x[1]])).collect::<Vec<_>>()).to_lowercase() } else { String::new() };
+                if chu.contains("mt nhanh.dotm") && RegDeleteValueW(k, ten_gia.as_ptr()) == 0 { tong += 1; continue; }
+                j += 1;
+            }
+            RegCloseKey(k);
+        }
+        RegCloseKey(goc);
+    }
+    tong
+}
+/// Tu tao lai nut Word khi mo TDE Tools ban cai (khong can cap nhat): sua .dotm thieu/cu khi Word da dong
+pub fn sua_neu_can() {
+    let Ok(exe) = std::env::current_exe() else { return };
+    let trong_may_cai = exe.file_name().is_some_and(|x| x.eq_ignore_ascii_case("MT-Nhanh.exe")) && exe.parent().and_then(Path::file_name).is_some_and(|x| x.eq_ignore_ascii_case("MT Nhanh"));
+    if !trong_may_cai { return; }
+    let _ = xoa_disabled();
+    let Ok(dir) = cho_cai() else { return };
+    let f = dir.join(TEN);
+    if giong(&f, &exe) { return; }
+    if word_dang_chay() { crate::nhatky::ghi("nút Word cần tạo lại nhưng Word đang mở, để lần sau"); return; }
+    match tao(&f, &exe) {
+        Ok(()) => crate::nhatky::ghi("tự tạo lại nút Word khi mở TDE Tools"),
+        Err(e) => crate::nhatky::ghi(&format!("tự tạo lại nút Word lỗi: {e}")),
+    }
+}
 pub fn tao(ra: &Path, exe: &Path) -> Result<(), crate::loi::Loi> {
     let vba = du_an(&exe.to_string_lossy())?;
     const X: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"; const R: &str = "http://schemas.openxmlformats.org";

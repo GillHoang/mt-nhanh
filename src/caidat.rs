@@ -112,7 +112,10 @@ fn cai_that(im: bool, tv: bool) -> Result<bool, Loi> {
     ghi_so(&exe)?; cai_lenh(&g, &exe);
     if tv { viet::cai()? } else { viet::go() }
     if nut::giong(&nut_f, &exe) { return Ok(doi); }       // nut y het dang nam san: khoi bat dong Word
-    kien_nhan(im, || nut::tao(&nut_f, &exe)).map(|_| doi)
+    if nut::word_dang_chay() && nut_f.exists() { crate::nhatky::ghi("Word đang mở, giữ nút Word cũ và để lần mở TDE Tools sau tự tạo lại"); return Ok(doi); }
+    kien_nhan(im, || nut::tao(&nut_f, &exe))?;
+    let bo = nut::xoa_disabled(); if bo > 0 { crate::nhatky::ghi(&format!("đã xoá {bo} mục Word vô hiệu hoá nút cũ")); }
+    Ok(doi)
 }
 /// Bo cai do chinh TDE Tools tai ve: nguoi dung da bam Cap nhat nen khong hoi lai, giu nguyen lua chon tieng Viet cu
 pub fn cap_nhat() -> i32 {

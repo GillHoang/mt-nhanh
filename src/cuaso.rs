@@ -936,6 +936,7 @@ pub fn tu_word(f: PathBuf, theo: bool, form: Option<Mau>, nguon: bool, sau: bool
 }
 
 pub fn mo(v: Vec<PathBuf>) {
+    crate::nut::sua_neu_can();
     unsafe {
         let k = INITCOMMONCONTROLSEX { dwSize: 8, dwICC: ICC_LISTVIEW_CLASSES | ICC_STANDARD_CLASSES }; InitCommonControlsEx(&k);
         let ten = w("MTNhanhCuaSo"); let hi = GetModuleHandleW(null()); let mut c: WNDCLASSW = std::mem::zeroed(); c.lpfnWndProc = Some(xu_ly); c.hInstance = hi; c.lpszClassName = ten.as_ptr(); c.hbrBackground = ve::choi(M::Nen); c.hCursor = LoadCursorW(std::ptr::null_mut(), IDC_ARROW); c.hIcon = LoadIconW(hi, 1 as _); RegisterClassW(&c);

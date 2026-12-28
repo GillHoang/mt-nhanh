@@ -4,6 +4,9 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+    ignore:
+      # 0.10: 0.17 đổi cấu trúc CFB, Word một số máy không nạp nút .dotm
+      - dependency-name: "cfb"
     groups:
       cargo-minor:
         patterns: ["*"]

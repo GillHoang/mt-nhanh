@@ -19,6 +19,7 @@ Dùng khi người dùng báo lỗi chung chung; mục tiêu là lấy đúng d�
 | Công thức dài bị tràn lề | Cảnh báo trong tổng kết/xem trước | Tách công thức làm hai hoặc giảm cỡ chữ; bản gốc vẫn trong `Sao lưu MathType`. |
 | Bộ nhớ đệm hỏng / MathType vẽ sai sau khi sửa cache | Dung lượng `congthuc-5.kho` bất thường hoặc lỗi lặp lại mọi file | Đóng TDE Tools, xoá `%LOCALAPPDATA%\MTNhanh\congthuc-5.kho` (và file `congthuc-*.kho` cũ) rồi mở lại; lần đầu sẽ chậm hơn do vẽ lại. |
 | Cập nhật báo sai chữ ký / không tải được | File chẩn đoán có `tải ... lỗi ...`; mạng có bị chặn GitHub không? | Tải `TDE-Tools-Setup-v<bản>.exe` và `.exe.ky` tại mục Releases, đặt cạnh nhau, chạy exe; không nhận bản thiếu chữ ký. |
+| Mất nhóm nút Tâm Đức trên thẻ Home của Word | `%APPDATA%\Microsoft\Word\STARTUP\MT Nhanh.dotm` còn không; Word có đang mở lúc cập nhật? | Đóng hết Word rồi mở TDE Tools một lần để tự tạo lại nút (`nut::sua_neu_can`), sau đó mở lại Word. Nếu vẫn thiếu, chạy lại bộ cài bản mới khi Word đã đóng. |
 | Bản mới cài xong nhưng thiếu nút trong Word | Word còn chạy ngầm/tiến trình cũ? | Khởi động lại máy hoặc đóng winword.exe rồi mở lại Word; gỡ rồi cài lại nếu vẫn thiếu. |
 | Xuất PDF lỗi | Word có cài không? File có đang mở? Bản PDF cũ có tồn tại? | Đóng file, thử lại; bản PDF cũ được đổi tên `... (cũ).pdf` chứ không mất. |
 
