@@ -41,6 +41,20 @@ pub fn ghi_thay(p: &Path, b: &[u8]) -> std::io::Result<()> {
     let r = unsafe { MoveFileExW(wp(&tam).as_ptr(), wp(p).as_ptr(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) };
     if r == 0 { let e = std::io::Error::last_os_error(); let _ = fs::remove_file(&tam); Err(e) } else { Ok(()) }
 }
+/// Ghi file cấu hình/font/nút đang có thể bị Word/MathType giữ: thử thay nguyên tử, rồi ghi đè tại chỗ;
+/// nếu vẫn bị giữ và file cũ còn đó thì giữ bản cũ (trả Ok(false)) để cập nhật không dừng giữa chừng.
+pub fn ghi_thay_mem(p: &Path, b: &[u8]) -> std::io::Result<bool> {
+    let bi_giu = |e: &std::io::Error| matches!(e.raw_os_error(), Some(5 | 32 | 33));
+    match ghi_thay(p, b) {
+        Ok(()) => Ok(true),
+        Err(e) if bi_giu(&e) => match fs::write(p, b) {
+            Ok(()) => Ok(true),
+            Err(e2) if bi_giu(&e2) && p.exists() => Ok(false),
+            Err(e2) => Err(e2),
+        },
+        Err(e) => Err(e),
+    }
+}
 pub fn ra_mo(p: &Path) -> Loi { Loi::moi(Ma::RaDangMo, format!("{} đang mở, hãy đóng rồi chạy lại", p.display())) }
 /// Ghi file ket qua o cho nguoi goi chon. Dang co chuong trinh giu file cu thi bao dung ma
 pub fn ghi_ra(p: &Path, b: &[u8]) -> Result<(), Loi> { ghi_chac(p, b).map_err(|e| if matches!(e.raw_os_error(), Some(5 | 32 | 33)) { ra_mo(p) } else { format!("không ghi được {}: {e}", p.display()).into() }) }

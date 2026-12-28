@@ -85,7 +85,13 @@ pub fn tao(ra: &Path, exe: &Path) -> Result<(), crate::loi::Loi> {
     ];
     let e = |e: zip::result::ZipError| e.to_string(); let mut z = zip::ZipWriter::new(Cursor::new(vec![]));
     for (t, b) in phan { z.start_file(t, zip::write::SimpleFileOptions::default()).map_err(e)?; z.write_all(&b).map_err(|e| e.to_string())? }
-    crate::taicho::ghi_thay(ra, &z.finish().map_err(e)?.into_inner()).map_err(|e| if matches!(e.raw_os_error(), Some(32 | 33)) { crate::loi::Loi::moi(crate::loi::Ma::DangMo, "Word đang mở. Hãy đóng hết Word rồi thử lại.\n\nNếu không thấy cửa sổ Word nào thì có Word chạy ngầm: hãy khởi động lại máy rồi cài lại.") } else { format!("không ghi được {}: {e}", ra.display()).into() })
+    let b = z.finish().map_err(e)?.into_inner();
+    match crate::taicho::ghi_thay_mem(ra, &b) {
+        Ok(true) => Ok(()),
+        Ok(false) => { crate::nhatky::ghi(&format!("nút Word đang được dùng, giữ bản cũ: {}", ra.display())); Ok(()) }
+        Err(e) if matches!(e.raw_os_error(), Some(32 | 33)) => Err(crate::loi::Loi::moi(crate::loi::Ma::DangMo, "Word đang mở. Hãy đóng hết Word rồi thử lại.\n\nNếu không thấy cửa sổ Word nào thì có Word chạy ngầm: hãy khởi động lại máy rồi cài lại.")),
+        Err(e) => Err(format!("không ghi được {}: {e}", ra.display()).into()),
+    }
 }
 
 #[cfg(test)]
@@ -136,6 +142,14 @@ mod thu {
         let mut z = zip::ZipArchive::new(Cursor::new(std::fs::read(&ra).unwrap())).unwrap();
         for t in ["word/vbaProject.bin", "customUI/customUI14.xml", "customUI/logo.png", "[Content_Types].xml"] { assert!(z.by_name(t).is_ok(), "{t}"); }
         let mut s = String::new(); z.by_name("customUI/customUI14.xml").unwrap().read_to_string(&mut s).unwrap(); assert!(s.contains("MTNhanh_Nap") && s.contains("MTNhanh_Bam") && s.contains("mtn "));
+        std::fs::remove_dir_all(&g).unwrap();
+    }
+    #[test] fn tao_nut_khi_word_giu_file() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let g = std::env::temp_dir().join(format!("mtn_nutkhoa_{}", std::process::id())); let _ = std::fs::remove_dir_all(&g); std::fs::create_dir_all(&g).unwrap();
+        let exe = g.join("MT-Nhanh.exe"); let ra = g.join("nut.dotm"); std::fs::write(&ra, b"cu").unwrap();
+        { let _h = std::fs::OpenOptions::new().read(true).share_mode(1).open(&ra).unwrap(); tao(&ra, &exe).unwrap(); assert_eq!(std::fs::read(&ra).unwrap(), b"cu"); }
+        tao(&ra, &exe).unwrap(); assert!(giong(&ra, &exe));
         std::fs::remove_dir_all(&g).unwrap();
     }
 }

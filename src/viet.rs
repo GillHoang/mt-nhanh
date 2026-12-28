@@ -174,18 +174,7 @@ fn bao_font() { unsafe { SendMessageTimeoutW(HWND_BROADCAST, WM_FONTCHANGE, 0, 0
 /// Ghi file font: ưu tiên thay nguyên tử; nếu Word/MathType đang giữ file thì thử ghi đè tại chỗ như bản cũ,
 /// cuối cùng vẫn không được mà file cũ còn đó (font chỉ khác metadata) thì giữ bản cũ để cập nhật không gãy.
 /// Trả về false khi giữ bản cũ.
-fn dat_font(f: &Path, ttf: &[u8]) -> std::io::Result<bool> {
-    let bi_giu = |e: &std::io::Error| matches!(e.raw_os_error(), Some(5 | 32 | 33));
-    match crate::taicho::ghi_thay(f, ttf) {
-        Ok(()) => Ok(true),
-        Err(e) if bi_giu(&e) => match fs::write(f, ttf) {
-            Ok(()) => Ok(true),
-            Err(e2) if bi_giu(&e2) && f.exists() => Ok(false),
-            Err(e2) => Err(e2),
-        },
-        Err(e) => Err(e),
-    }
-}
+fn dat_font(f: &Path, ttf: &[u8]) -> std::io::Result<bool> { crate::taicho::ghi_thay_mem(f, ttf) }
 pub fn cai() -> Result<(), String> {
     let g = cho()?; let e = |e: std::io::Error| format!("không cài được font tiếng Việt: {e}");
     fs::create_dir_all(&g).map_err(e)?; let _ = fs::write(g.join("MTNhanhViet-OFL.txt"), GIAY_PHEP); let _ = fs::write(g.join("MTNhanhMong-LICENSE.txt"), GIAY_PHEP_MONG);
