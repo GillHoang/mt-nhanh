@@ -9,8 +9,10 @@ const TOI_DA: u64 = if cfg!(test) { 1 << 20 } else { 64 << 20 };
 const TOI_DA_NP: u64 = if cfg!(test) { 4 << 20 } else { 256 << 20 };
 /// Tổng dung lượng giải nén khai báo của cả file (XML + media + tệp nhúng): chặn file nhiều phần nhỏ cộng lại thành quá lớn
 pub const TONG_TOI_DA: u64 = if cfg!(test) { 8 << 20 } else { 256 << 20 };
-/// Số phần tối đa trong một file .docx
-pub const SO_PHAN_TOI_DA: usize = if cfg!(test) { 64 } else { 1000 };
+/// Số phần tối đa trong file người dùng: sách nhiều công thức sau khi thay MathType có thể ~2 phần/công thức (WMF + OLE), thực tế đã gặp 9.599 phần
+pub const SO_PHAN_TOI_DA_MAY: usize = 50_000;
+/// Số phần tối đa trong một file .docx (bản test dùng ngưỡng nhỏ để chạy nhanh)
+pub const SO_PHAN_TOI_DA: usize = if cfg!(test) { 64 } else { SO_PHAN_TOI_DA_MAY };
 fn la_xml_hoac_rels(t: &str) -> bool { let b = t.as_bytes(); (b.len() >= 4 && b[b.len() - 4..].eq_ignore_ascii_case(b".xml")) || (b.len() >= 5 && b[b.len() - 5..].eq_ignore_ascii_case(b".rels")) }
 fn gioi_han(t: &str) -> u64 { if la_xml_hoac_rels(t) { TOI_DA } else { TOI_DA_NP } }
 pub type Zip<'a> = ZipArchive<Cursor<&'a [u8]>>;
@@ -91,6 +93,8 @@ mod thu {
         let n = (SO_PHAN_TOI_DA / 2).max(2); let co = TONG_TOI_DA as usize / n + 1024;
         for i in 0..n { z.start_file(format!("word/t{i}.xml"), zip::write::SimpleFileOptions::default()).unwrap(); z.write_all(&vec![b' '; co]).unwrap(); }
         let b = z.finish().unwrap().into_inner(); assert!(mo(&b).err().is_some_and(|e| e.chu.contains("quá lớn")));
+        // sách thật 8.164 công thức sinh ~9.599 phần (mỗi công thức WMF + OLE) phải mở được
+        assert!(kiem_ngan_sach_voi(9_599, 64 << 20, SO_PHAN_TOI_DA_MAY, 256 << 20).is_ok());
     }
     #[test] fn duong_dan() {
         assert_eq!(duong("word/document.xml", "media/a.png"), "word/media/a.png"); assert_eq!(duong("word/document.xml", "../x/a.bin"), "x/a.bin"); assert_eq!(duong("word/document.xml", "/word/./a"), "word/./a"); assert_eq!(ten_rels("word/document.xml"), "word/_rels/document.xml.rels");
