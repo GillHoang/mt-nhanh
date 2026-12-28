@@ -37,7 +37,7 @@ pub fn ghi_chac(p: &Path, b: &[u8]) -> std::io::Result<()> { let mut f = fs::Fil
 pub fn ghi_thay(p: &Path, b: &[u8]) -> std::io::Result<()> {
     let ten = p.file_name().unwrap_or_default().to_string_lossy();
     let tam = p.with_file_name(format!("~mtn-{}-{}.tmp", std::process::id(), ten));
-    ghi_chac(&tam, b)?;
+    if let Err(e) = ghi_chac(&tam, b) { let _ = fs::remove_file(&tam); return Err(e); }
     let r = unsafe { MoveFileExW(wp(&tam).as_ptr(), wp(p).as_ptr(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) };
     if r == 0 { let e = std::io::Error::last_os_error(); let _ = fs::remove_file(&tam); Err(e) } else { Ok(()) }
 }

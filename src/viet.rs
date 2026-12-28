@@ -1,7 +1,7 @@
 //! Chu Viet trong cong thuc. MathType chi ve duoc bang ma Tay Au, nen moi chu Viet nam o mot o cua font rieng (be rong lay theo Palatino Linotype).
 //! Anh trong Word thi doi sang Palatino Linotype that cua Windows: may khong cai TDE Tools van xem va in dung.
 use crate::{bangviet::BANG, taicho::w};
-use std::{collections::HashMap, fs, path::PathBuf, ptr::null_mut, sync::OnceLock};
+use std::{collections::HashMap, fs, path::{Path, PathBuf}, ptr::null_mut, sync::OnceLock};
 use windows_sys::Win32::{Graphics::Gdi::*, System::Registry::*, UI::WindowsAndMessaging::*};
 
 /// Chu thuong va chu hoa hai font: mot font thi thieu o, phai dung ca nhung o MathType tuong la dau phep tinh nen gian chu
@@ -171,17 +171,37 @@ fn cho() -> Result<PathBuf, String> { Ok(PathBuf::from(std::env::var_os("LOCALAP
 pub fn da_cai() -> bool { cho().is_ok_and(|g| FONT[..MONG].iter().all(|t| g.join(format!("{t}.ttf")).exists())) }
 /// MathType, Word dang mo cung nhan ra font ngay
 fn bao_font() { unsafe { SendMessageTimeoutW(HWND_BROADCAST, WM_FONTCHANGE, 0, 0, SMTO_ABORTIFHUNG, 1000, null_mut()); } }
+/// Ghi file font: ưu tiên thay nguyên tử; nếu Word/MathType đang giữ file thì thử ghi đè tại chỗ như bản cũ,
+/// cuối cùng vẫn không được mà file cũ còn đó (font chỉ khác metadata) thì giữ bản cũ để cập nhật không gãy.
+/// Trả về false khi giữ bản cũ.
+fn dat_font(f: &Path, ttf: &[u8]) -> std::io::Result<bool> {
+    let bi_giu = |e: &std::io::Error| matches!(e.raw_os_error(), Some(5 | 32 | 33));
+    match crate::taicho::ghi_thay(f, ttf) {
+        Ok(()) => Ok(true),
+        Err(e) if bi_giu(&e) => match fs::write(f, ttf) {
+            Ok(()) => Ok(true),
+            Err(e2) if bi_giu(&e2) && f.exists() => Ok(false),
+            Err(e2) => Err(e2),
+        },
+        Err(e) => Err(e),
+    }
+}
 pub fn cai() -> Result<(), String> {
     let g = cho()?; let e = |e: std::io::Error| format!("không cài được font tiếng Việt: {e}");
     fs::create_dir_all(&g).map_err(e)?; let _ = fs::write(g.join("MTNhanhViet-OFL.txt"), GIAY_PHEP); let _ = fs::write(g.join("MTNhanhMong-LICENSE.txt"), GIAY_PHEP_MONG);
+    let mut giu_cu = vec![];
     for (ten, muc, ttf) in moi_font() {
-        let f = g.join(ten); let v = w(&f.to_string_lossy());
-        if fs::read(&f).ok().as_deref() != Some(ttf) { unsafe { RemoveFontResourceW(v.as_ptr()) }; crate::taicho::ghi_thay(&f, ttf).map_err(e)? }
+        let f = g.join(&ten); let v = w(&f.to_string_lossy());
+        if fs::read(&f).ok().as_deref() != Some(ttf) {
+            unsafe { RemoveFontResourceW(v.as_ptr()) };
+            if !dat_font(&f, ttf).map_err(e)? { giu_cu.push(ten.clone()); }
+        }
         unsafe {
             if RegSetKeyValueW(HKEY_CURRENT_USER, w(KHOA).as_ptr(), w(&muc).as_ptr(), REG_SZ, v.as_ptr() as _, v.len() as u32 * 2) != 0 { return Err("không ghi được font tiếng Việt vào Windows".into()); }
             if AddFontResourceW(v.as_ptr()) == 0 { return Err("Windows không nhận font tiếng Việt".into()); }
         }
     }
+    if !giu_cu.is_empty() { crate::nhatky::ghi(&format!("font tiếng Việt đang được chương trình khác dùng, giữ bản cũ: {}", giu_cu.join(", "))); }
     bao_font(); Ok(())
 }
 pub fn go() {
@@ -193,6 +213,15 @@ pub fn go() {
 #[cfg(test)]
 mod thu {
     use super::*;
+    #[test] fn dat_font_khi_bi_giu() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let g = std::env::temp_dir().join(format!("mtn_font_{}", std::process::id())); let _ = fs::remove_dir_all(&g); fs::create_dir_all(&g).unwrap();
+        let f = g.join("a.ttf"); fs::write(&f, b"cu").unwrap();
+        { let _h = fs::OpenOptions::new().read(true).share_mode(1).open(&f).unwrap(); assert!(!dat_font(&f, b"moi").unwrap()); assert_eq!(fs::read(&f).unwrap(), b"cu"); }
+        assert!(dat_font(&f, b"moi").unwrap()); assert_eq!(fs::read(&f).unwrap(), b"moi");
+        assert_eq!(fs::read_dir(&g).unwrap().count(), 1, "không để lại file tạm");
+        fs::remove_dir_all(&g).unwrap();
+    }
     /// Can MathType: cargo test anh_mong -- --ignored
     #[test] #[ignore] fn anh_mong() {
         for t in ["viet2", "viet2i", "viet3", "viet3i"] { assert!(unsafe { AddFontResourceW(w(&format!(r"{}\khuon\{t}.ttf", env!("CARGO_MANIFEST_DIR"))).as_ptr()) } > 0); }
