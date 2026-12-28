@@ -25,6 +25,28 @@ static CHO_KIEU: AtomicU32 = AtomicU32::new(0);             // kieu chu con phai
 static CUA_MT: AtomicIsize = AtomicIsize::new(0); static LUC_CHO: AtomicU32 = AtomicU32::new(0);        // cua so MathType va luc bat dau cho cua CHO_KIEU
 /// Clipboard cua nguoi dung: (dinh dang, du lieu)
 static LUU: Mutex<Vec<(u32, Giu)>> = Mutex::new(vec![]);
+/// Trang thai chan doan (khong ghi noi dung chu): de doctor doc khi may khong go duoc
+static MOC_DANG_BAT: AtomicBool = AtomicBool::new(false);
+static MOC_DA_BAT: AtomicBool = AtomicBool::new(false);
+static MOC_LOI: AtomicU32 = AtomicU32::new(0);
+static DEM_PHIM: AtomicU32 = AtomicU32::new(0);
+static DEM_PACKET: AtomicU32 = AtomicU32::new(0);
+static DEM_VIET: AtomicU32 = AtomicU32::new(0);
+static DEM_DAN_OK: AtomicU32 = AtomicU32::new(0);
+static DEM_DAN_LOI: AtomicU32 = AtomicU32::new(0);
+static LUC_GHI: AtomicU32 = AtomicU32::new(0);
+fn ghi_trang_thai(ngay: bool) {
+    if cfg!(test) { return; }
+    let bay_gio = unsafe { GetTickCount() };
+    if !ngay && bay_gio.wrapping_sub(LUC_GHI.load(SeqCst)) < 500 { return; }
+    LUC_GHI.store(bay_gio, SeqCst);
+    let Some(g) = crate::paths::du_lieu() else { return };
+    let _ = std::fs::create_dir_all(&g);
+    let s = format!("pid={}\nmoc_bat={}\nmoc_da_bat={}\nmoc_loi={}\nmath_type={}\nphim_trong_mt={}\nvk_packet={}\nky_tu_viet={}\ndan_ok={}\ndan_loi={}\n",
+        std::process::id(), MOC_DANG_BAT.load(SeqCst) as u8, MOC_DA_BAT.load(SeqCst) as u8, MOC_LOI.load(SeqCst), DANG_MT.load(SeqCst) as u8,
+        DEM_PHIM.load(SeqCst), DEM_PACKET.load(SeqCst), DEM_VIET.load(SeqCst), DEM_DAN_OK.load(SeqCst), DEM_DAN_LOI.load(SeqCst));
+    let _ = std::fs::write(g.join("go-viet.txt"), s);
+}
 enum Giu { Khoi(Vec<u8>), Emf(isize) }
 impl Drop for Giu {
     fn drop(&mut self) {
@@ -91,6 +113,7 @@ fn cong_thuc(c: char, ng: bool) -> Option<Vec<u8>> {
 unsafe fn doi_cua_so(h: HWND) {
     let (cua, mt) = (CUA.load(SeqCst) as HWND, la_mt(h)); if DANG_MT.swap(mt, SeqCst) == mt { return; }
     PostThreadMessageW(LUONG.load(SeqCst), M_MOC, mt as usize, 0); if mt { cat(cua); } else { tra(cua) }
+    ghi_trang_thai(true);
 }
 /// Mo Insert Inline: MathType ra truoc, Windows bao tiep "Word ra truoc" roi MathType lai o truoc ma khong bao nua. Nghe moi loi bao thi go mat moc phim,
 /// chu Viet thanh ?. Nen con tu nhin cua so dang o truoc theo nhip. Khong co cua so nao (dang chuyen) thi giu nguyen
@@ -204,14 +227,17 @@ unsafe fn xu_ly_phim(k: &KBDLLHOOKSTRUCT, a: WPARAM) -> LRESULT {
     if k.dwExtraInfo == DAU { return 0; }
     let xuong = a as u32 == WM_KEYDOWN || a as u32 == WM_SYSKEYDOWN;
     if !la_mt(GetForegroundWindow()) { return -1; }
+    DEM_PHIM.fetch_add(1, SeqCst);
     // Unikey xoa chu cu bang phim lui roi moi gui chu moi. MathType dang xoa thi menu bao Math thoang qua, nen phai nho kieu tu truoc phim lui dau tien
     let (doc, luc) = (|| match CHO_KIEU.load(SeqCst) { 0 => kieu(GetMenu(GetForegroundWindow())).unwrap_or(0), k => k }, LUC_LUI.load(SeqCst)); let lui = luc != 0 && k.time.wrapping_sub(luc) < 300;
     if xuong && k.vkCode == VK_BACK as u32 { if !lui { KIEU_LUI.store(doc(), SeqCst); } LUC_LUI.store(k.time.max(1), SeqCst); }
     else if xuong { LUC_LUI.store(0, SeqCst); }
-    if k.vkCode != VK_PACKET as u32 { return -1; }
-    let Some(c) = can_dan(k.scanCode) else { return -1 };
-    if !xuong { return 1; }
-    DANG_DAN.store(true, SeqCst); let x = dan(GetForegroundWindow(), c, if lui { KIEU_LUI.load(SeqCst) } else { doc() }); DANG_DAN.store(false, SeqCst); PostMessageW(CUA.load(SeqCst) as HWND, M_XONG, 0, 0); if x { 1 } else { -1 }
+    if k.vkCode != VK_PACKET as u32 { ghi_trang_thai(false); return -1; }
+    DEM_PACKET.fetch_add(1, SeqCst);
+    let Some(c) = can_dan(k.scanCode) else { ghi_trang_thai(false); return -1 };
+    if !xuong { ghi_trang_thai(false); return 1; }
+    DEM_VIET.fetch_add(1, SeqCst);
+    DANG_DAN.store(true, SeqCst); let x = dan(GetForegroundWindow(), c, if lui { KIEU_LUI.load(SeqCst) } else { doc() }); DANG_DAN.store(false, SeqCst); if x { DEM_DAN_OK.fetch_add(1, SeqCst); } else { DEM_DAN_LOI.fetch_add(1, SeqCst); } ghi_trang_thai(true); PostMessageW(CUA.load(SeqCst) as HWND, M_XONG, 0, 0); if x { 1 } else { -1 }
 }
 unsafe extern "system" fn moc(n: i32, a: WPARAM, b: LPARAM) -> LRESULT {
     if n == HC_ACTION as i32 {
@@ -228,8 +254,10 @@ unsafe fn luong_moc() {
         if !k.is_null() { UnhookWindowsHookEx(k); k = null_mut() }
         if m.wParam != 0 {
             k = SetWindowsHookExW(WH_KEYBOARD_LL, Some(moc), GetModuleHandleW(null()), 0);
-            if k.is_null() { crate::nhatky::ghi(&format!("gõ Việt: không đặt được móc phím, mã {}", GetLastError())) }
-        }
+            MOC_DANG_BAT.store(!k.is_null(), SeqCst); if !k.is_null() { MOC_DA_BAT.store(true, SeqCst); }
+            if k.is_null() { let ma = GetLastError(); MOC_LOI.store(ma, SeqCst); crate::nhatky::ghi(&format!("gõ Việt: không đặt được móc phím, mã {ma}")); }
+        } else { MOC_DANG_BAT.store(false, SeqCst); }
+        ghi_trang_thai(true);
     }
 }
 
@@ -243,7 +271,7 @@ pub fn chay() -> i32 {
         let h = CreateWindowExW(0, ten.as_ptr(), ten.as_ptr(), 0, 0, 0, 0, 0, HWND_MESSAGE, null_mut(), hi, null()); if h.is_null() { return 2; } CUA.store(h as isize, SeqCst);
         std::thread::spawn(|| luong_moc()); while LUONG.load(SeqCst) == 0 { Sleep(1) }
         AddClipboardFormatListener(h); SetTimer(h, 1, 20_000, None); SetTimer(h, 2, NHIP, None);
-        if SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, null_mut(), Some(truoc_mat), 0, 0, WINEVENT_OUTOFCONTEXT).is_null() { return 2; } doi_cua_so(GetForegroundWindow());
+        if SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, null_mut(), Some(truoc_mat), 0, 0, WINEVENT_OUTOFCONTEXT).is_null() { return 2; } doi_cua_so(GetForegroundWindow()); ghi_trang_thai(true);
         let mut m: MSG = std::mem::zeroed(); while GetMessageW(&mut m, null_mut(), 0, 0) > 0 { DispatchMessageW(&m); }
     }
     0

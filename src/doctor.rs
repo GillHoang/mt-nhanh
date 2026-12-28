@@ -2,9 +2,56 @@
 //! Không sửa gì trừ việc thử khởi động `--go-viet` khi Word đang mở mà tiến trình ẩn chưa chạy.
 use crate::{goviet, nhatky, nut, paths, viet};
 use std::{fs, path::{Path, PathBuf}, process::Command, time::{Duration, Instant}};
-use windows_sys::Win32::{Foundation::{CloseHandle, HWND, INVALID_HANDLE_VALUE, LPARAM}, System::Threading::*, UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetForegroundWindow, GetWindowThreadProcessId, IsWindowVisible}};
+use windows_sys::Win32::{Foundation::{CloseHandle, HWND, INVALID_HANDLE_VALUE, LPARAM}, Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY}, System::Threading::*, UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetForegroundWindow, GetWindowThreadProcessId, IsWindowVisible}};
 
 fn exe_cai() -> Option<PathBuf> { Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(r"Programs\MT Nhanh\MT-Nhanh.exe")) }
+fn elev_pid(p: u32) -> Option<bool> {
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, p); if h.is_null() { return None; }
+        let mut tok = std::ptr::null_mut(); if OpenProcessToken(h, TOKEN_QUERY, &mut tok) == 0 { CloseHandle(h); return None; }
+        let mut e = TOKEN_ELEVATION::default(); let mut n = 0u32;
+        let ok = GetTokenInformation(tok, TokenElevation, &mut e as *mut _ as *mut _, std::mem::size_of::<TOKEN_ELEVATION>() as u32, &mut n) != 0;
+        CloseHandle(tok); CloseHandle(h); ok.then_some(e.TokenIsElevated != 0)
+    }
+}
+fn bo_go() -> Vec<(String, u32)> {
+    let mut v = vec![];
+    for ten in ["UnikeyNT.exe", "Unikey.exe", "Unikey64.exe", "EVKey.exe", "VietKey.exe", "vietkey.exe"] { for p in pid_bang_ten(ten) { v.push((ten.to_string(), p)); } }
+    v
+}
+fn kiem_quyen(d: &mut Vec<String>, gov: Option<u32>) -> bool {
+    let cur = elev_pid(std::process::id());
+    let mut ds = vec![("TDE Tools".to_string(), cur)];
+    if let Some(p) = gov { ds.push(("TDEGoViet".into(), elev_pid(p))); }
+    if let Some(p) = pid_bang_ten("winword.exe").first() { ds.push(("Word".into(), elev_pid(*p))); }
+    if let Some(p) = pid_bang_ten("MathType.exe").first() { ds.push(("MathType".into(), elev_pid(*p))); }
+    let mo = |x: Option<bool>| match x { Some(true) => "quản trị", Some(false) => "thường", None => "không rõ" };
+    d.push(format!("[THÔNG TIN] Quyền tiến trình: {}", ds.iter().map(|(n, e)| format!("{n} {}", mo(*e))).collect::<Vec<_>>().join(", ")));
+    let lech: Vec<_> = ds.iter().filter(|(n, e)| n != "TDE Tools" && e.is_some() && cur.is_some() && *e != cur).collect();
+    let mut loi = false;
+    if !lech.is_empty() { loi = true; d.push(format!("[LỖI] Lệch quyền quản trị giữa TDE Tools ({}) và {}: Windows chặn gửi phím/clipboard; hãy chạy Word/MathType/TDE Tools cùng quyền", mo(cur), lech.iter().map(|(n, e)| format!("{n} {}", mo(*e))).collect::<Vec<_>>().join(", "))); }
+    let bo = bo_go();
+    if bo.is_empty() { d.push("[CẢNH BÁO] Không thấy Unikey/EVKey/VietKey đang chạy; kiểm tra bộ gõ tiếng Việt (bỏ qua nếu dùng bộ gõ khác)".into()); }
+    else { d.push(format!("[OK] Bộ gõ đang chạy: {}", bo.iter().map(|(n, p)| format!("{n} (PID {p})")).collect::<Vec<_>>().join(", "))); }
+    loi
+}
+fn trang_thai_go_viet(d: &mut Vec<String>, pid: u32) -> bool {
+    let Some(g) = paths::du_lieu() else { return false };
+    let Ok(t) = fs::read_to_string(g.join("go-viet.txt")) else { d.push("[CẢNH BÁO] Chưa có go-viet.txt (bản cũ hoặc tiến trình chưa kịp ghi trạng thái)".into()); return false; };
+    if !t.lines().any(|l| l == format!("pid={pid}")) { d.push("[CẢNH BÁO] File go-viet.txt không khớp PID TDEGoViet đang chạy (file cũ)".into()); return false; }
+    d.push("--- Trạng thái TDEGoViet ---".into()); for l in t.lines() { d.push(format!("  {l}")); }
+    let lay = |k: &str| t.lines().find_map(|l| l.strip_prefix(&format!("{k}="))).unwrap_or("");
+    let so = |k: &str| lay(k).parse::<u32>().unwrap_or(0);
+    let mut loi = false;
+    if lay("moc_da_bat") != "1" { loi = true; d.push("[LỖI] TDEGoViet chưa từng bật được móc bàn phím (moc_da_bat khác 1): xem moc_loi/nhật ký".into()); }
+    if so("moc_loi") != 0 { loi = true; d.push(format!("[LỖI] TDEGoViet không đặt được móc phím (mã {})", so("moc_loi"))); }
+    if so("phim_trong_mt") == 0 { d.push("[THÔNG TIN] TDEGoViet chưa nhận phím nào khi MathType ở trước: hãy click vào MathType, gõ thử vài chữ rồi chạy lại doctor".into()); }
+    else if so("vk_packet") == 0 { loi = true; d.push("[LỖI] Có phím vào MathType nhưng không thấy VK_PACKET của bộ gõ tiếng Việt: kiểm tra Unikey/EVKey đang bật tiếng Việt/Unicode hoặc bộ gõ khác".into()); }
+    else if so("ky_tu_viet") == 0 { loi = true; d.push("[CẢNH BÁO] Có VK_PACKET nhưng không nhận ra ký tự tiếng Việt nào (bộ gõ đang tắt tiếng Việt hoặc gửi kiểu khác)".into()); }
+    else if so("dan_loi") > 0 { loi = true; d.push(format!("[LỖI] Có {} lần dán ký tự Việt thất bại (dan_loi): kiểm tra clipboard/quyền/MathType bận", so("dan_loi"))); }
+    else if so("dan_ok") > 0 { d.push("[OK] TDEGoViet đã dán thành công ký tự Việt; nếu MathType vẫn không hiện đúng, gửi file này để xem tiếp".into()); }
+    loi
+}
 fn pid_bang_ten(ten: &str) -> Vec<u32> {
     use windows_sys::Win32::{Foundation::CloseHandle as Dong, System::Diagnostics::ToolHelp::*};
     unsafe {
@@ -121,6 +168,9 @@ pub fn chay() -> i32 {
     co_van_de |= kiem_font_moc(&mut d);
     co_van_de |= kiem_mathtype(&mut d);
     co_van_de |= kiem_goviet(&mut d, exe.as_deref(), word);
+    let gov_pid = goviet::dang_chay_pid();
+    co_van_de |= kiem_quyen(&mut d, gov_pid);
+    if let Some(pid) = gov_pid { co_van_de |= trang_thai_go_viet(&mut d, pid); }
     them_nhat_ky(&mut d);
     if let Some(g) = paths::du_lieu() {
         let _ = fs::create_dir_all(&g); let p = g.join("doctor.txt");
